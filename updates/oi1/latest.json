@@ -1,18 +1,18 @@
 {
-  "version": "0.1.520",
-  "notes": "Office In 1 0.1.520",
-  "pub_date": "2026-12-14T00:45:29Z",
+  "version": "0.1.538",
+  "notes": "Office In 1 0.1.538",
+  "pub_date": "2026-12-15T00:15:05Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRUk5DTjVqRzA3Z0NvaGpSbzk3dUVIaG5sVEpaekh1Mk0wcC9wSmdzanlJMnN3QXdPN3pPWTJWdnhNRUVyTWJmMklEK2tjQWlHWnFTOFp2cC9PQTlsRDNnL3FESDU1QmdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjAzODkxCWZpbGU6T2ZmaWNlIEluIDFfMC4xLjUyMF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjUyMApKSVQ4U2dXanJCMXY2UUszZWNGeE9kcko1SlpaMUVEOU02dGU3UUVUZEltakxONlRTMW9ZUlpvUzZwQ1JKcnp1cktWcGxBcjdrOXhwNW9Lekt0Uk5BQT09Cg==",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRUk5DTjVqRzA3Z01hY0EwY3c0R3ZRbnM2MWEvTmdVajZ2dmdyTkgwaXpWaDNUN0FCNHJqb1NUNDhGN1NRTXZBNjI3a3h4TzdId2JJR0FKS0ZiWFpNNmZKZ05Nc3dqUHdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Mjg4MzM3CWZpbGU6T2ZmaWNlIEluIDFfMC4xLjUzOF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjUzOAovYTNub0gyYnNjaVVxMjlvakNiQnNZVlRmRFBORjBWYldsb1hEdHBsbWd0eXFybzZVcnpGaWhKY0ZSSGdzRTlyNFZaaVdpY0xuTTgxTGh4UTBubFpBUT09Cg==",
       "url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1-Setup.exe"
     },
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRUk5DTjVqRzA3Z0xMK3ZuNEVhK0t4L2MxWjFLR29CNUxCSUYvTFBwcnRWYmhOejVZNlN4dzlBTmN2dktKcHYzNnVRMis1dUlka0V4OGltbCtQSjlycUgyR0dQZUIzbWdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjA0MDUzCWZpbGU6T2ZmaWNlIEluIDEuYXBwLnRhci5negl2ZXJzaW9uOjAuMS41MjAKc3FDZzczWUExT2d4RGYrNTBNK29FUHBXeGh6ZU5GdFBlcGF6d0pOcENtNVpEOXJhMjZDeWhwYnZQM2w3TnJzc2NyVDRKTmIzY2VWR0x0K1BZZmt4Qmc9PQo=",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRUk5DTjVqRzA3Z0lVVUQwVVpjL3ZiOFlxbStSWDRrTFpvUHBkMDlwR0xqSzNpVm9CVjhDYnpMdVBIdGZrRk8rSnpmTjhPZXpMTkpHMkpZTGJKNUFqTnEwMFRVS2t5U0E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Mjg4NDA3CWZpbGU6T2ZmaWNlIEluIDEuYXBwLnRhci5negl2ZXJzaW9uOjAuMS41MzgKNzgybXpMQTJRL3JyV3E3L1BaYm9ib3QyTFFQS2JMTXJ5NGdpSTlyTWc5REVyekJFVnpmMzc0UXJ4Y1RYeXVRNVFSaXJ4czk4MkNVYnlYUmMrL1dCQmc9PQo=",
       "url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1-mac.app.tar.gz"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRUk5DTjVqRzA3Z0xMK3ZuNEVhK0t4L2MxWjFLR29CNUxCSUYvTFBwcnRWYmhOejVZNlN4dzlBTmN2dktKcHYzNnVRMis1dUlka0V4OGltbCtQSjlycUgyR0dQZUIzbWdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjA0MDUzCWZpbGU6T2ZmaWNlIEluIDEuYXBwLnRhci5negl2ZXJzaW9uOjAuMS41MjAKc3FDZzczWUExT2d4RGYrNTBNK29FUHBXeGh6ZU5GdFBlcGF6d0pOcENtNVpEOXJhMjZDeWhwYnZQM2w3TnJzc2NyVDRKTmIzY2VWR0x0K1BZZmt4Qmc9PQo=",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRUk5DTjVqRzA3Z0lVVUQwVVpjL3ZiOFlxbStSWDRrTFpvUHBkMDlwR0xqSzNpVm9CVjhDYnpMdVBIdGZrRk8rSnpmTjhPZXpMTkpHMkpZTGJKNUFqTnEwMFRVS2t5U0E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Mjg4NDA3CWZpbGU6T2ZmaWNlIEluIDEuYXBwLnRhci5negl2ZXJzaW9uOjAuMS41MzgKNzgybXpMQTJRL3JyV3E3L1BaYm9ib3QyTFFQS2JMTXJ5NGdpSTlyTWc5REVyekJFVnpmMzc0UXJ4Y1RYeXVRNVFSaXJ4czk4MkNVYnlYUmMrL1dCQmc9PQo=",
       "url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1-mac.app.tar.gz"
     }
   }
