@@ -25,8 +25,9 @@ await browser.close();
 const problems = [...errors.map((e) => "Erreur dans la page : " + e)];
 if (cards.length !== apps.length) problems.push(`${cards.length} cartes affichées pour ${apps.length} apps.`);
 for (const a of apps) {
-  const c = cards.find((x) => x.name === a.name);
-  if (!c) { problems.push(`${a.name} : carte absente.`); continue; }
+  const shown = a.label || a.name; // the hub shows "label" when an app has one (In 1 Suite)
+  const c = cards.find((x) => x.name === shown);
+  if (!c) { problems.push(`${shown} : carte absente.`); continue; }
   if (a.factory) {
     for (const t of ["Web", "APK", "Windows", "Mac"]) if (!c.on.includes(t)) problems.push(`${a.name} : bouton ${t} absent ou pas prêt.`);
   } else if (c.on.length === 0) {
