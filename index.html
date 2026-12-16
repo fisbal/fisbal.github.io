@@ -127,6 +127,7 @@ const CLAUDE = [
 ];
 
 function nameHTML(n) {
+  if (/^In 1\b/.test(n)) return 'In <span class="os">1</span>' + esc(n.slice(4)); // In 1 Suite: the 1 in gold, like its wordmark
   const i = n.lastIndexOf("OS");
   if (i > 0 && (i + 2 === n.length || n[i + 2] === " ")) return esc(n.slice(0, i)) + '<span class="os">OS</span>' + esc(n.slice(i + 2));
   return esc(n);
@@ -172,14 +173,14 @@ function row(a, rel, known) {
   const date = rel && rel.date;
   const meta = date ? `<p class="meta">${isNew(date) ? '<span class="new">● Nouveau · </span>' : ""}Mis à jour le ${fmt(date)}</p>` : "";
   return `<div class="app"><img class="logo" src="${esc(a.icon || "icons/hub.png")}" alt="" loading="lazy">` +
-    `<div class="info"><h3 class="name">${nameHTML(a.name)}</h3><p class="desc">${esc(a.desc || "")}</p>${meta}</div>` +
+    `<div class="info"><h3 class="name">${nameHTML(a.label || a.name)}</h3><p class="desc">${esc(a.desc || "")}</p>${meta}</div>` +
     `<div class="btns">${btns}</div></div>`;
 }
 
 let APPS = [], RELS = {}, KNOWN = false;
 function render() {
   const q = document.getElementById("q").value.trim().toLowerCase();
-  const list = q ? APPS.filter(a => (a.name + " " + (a.desc || "")).toLowerCase().includes(q)) : APPS;
+  const list = q ? APPS.filter(a => (a.name + " " + (a.label || "") + " " + (a.desc || "")).toLowerCase().includes(q)) : APPS;
   document.getElementById("apps").innerHTML = list.map(a => row(a, relFor(a), KNOWN)).join("") || '<p class="empty">Aucune app trouvée.</p>';
 }
 function relFor(a) {

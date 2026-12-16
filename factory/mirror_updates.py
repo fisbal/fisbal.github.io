@@ -28,7 +28,7 @@ HUB = "fisbal/fisbal.github.io"
 DL = f"https://github.com/{HUB}/releases/download"
 
 # id on the hub -> source repo
-# Only Office In 1 is private (Martin, 2026-11-01): the other apps keep updating from their own public repos.
+# Only In 1 Suite (repo oi1) is private (Martin, 2026-11-01): the other apps keep updating from their own public repos.
 # Add an app here before making its repo private.
 APPS = {
     "oi1": "fisbal/oi1",

@@ -1,5 +1,5 @@
 /* ===================== TechFix — languages =====================
-   Same five languages as Office In 1: English, Français, Español, Português, Deutsch.
+   Same five languages as In 1 Suite: English, Français, Español, Português, Deutsch.
    The device language is picked the first time; the user's choice is remembered.
 
    How it works (no big rewrite of the app needed):

@@ -7,13 +7,13 @@
 <!--HEAD-END-->
 <title>Budget ++</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Tes comptes paie par paie, au style Office In 1.">
+<meta name="description" content="Tes comptes paie par paie, au style In 1 Suite.">
 <meta name="theme-color" content="#F4F1E8">
 <link rel="icon" href="../icons/budgetplus.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Manrope:wght@400;500;600;700;800&display=swap">
 <style>
-/* Layout: Office In 1 shell — brand bar + ribbon tabs on desktop, bottom dock on phone; one column of panels; floating "+ Dépense" */
+/* Layout: In 1 Suite shell — brand bar + ribbon tabs on desktop, bottom dock on phone; one column of panels; floating "+ Dépense" */
 :root{
   --bg:#F4F1E8; --surface:#FFFDF8; --sunk:#ECE8DC; --ink:#22261E; --muted:#6C6F63; --line:#E2DDCE;
   --green:#1E6A44; --green-soft:#DDEBDF; --gold:#B8913A; --gold-soft:#F3E8C8; --gold-hi:#E2C676;
@@ -51,6 +51,7 @@ header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background
   background:linear-gradient(145deg,var(--gold-hi),var(--gold) 70%);color:#2A2210;font-family:var(--f-brand);font-size:22px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.12)}
 .brand{font-family:var(--f-brand);font-size:22px;white-space:nowrap}
 .brand small{color:var(--gold);font-size:14px;margin-left:1px}
+.brand .one{color:var(--gold)}
 .doc-pill{display:flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border:1.5px solid var(--green);border-radius:14px;background:var(--surface);min-width:0}
 .doc-pill i{width:24px;height:24px;border-radius:7px;background:var(--green);color:#fff;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:13px;flex:none}
 .doc-pill span{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -261,7 +262,7 @@ nav.dock{display:none}
   <div class="wrap">
     <div class="bar">
       <div class="logo" aria-hidden="true">1</div>
-      <div class="brand">Office In<small> 1</small></div>
+      <div class="brand">In <span class="one">1</span> Suite</div>
       <div class="doc-pill"><i>$</i><span>Budget <b>++</b> · Comptes</span></div>
       <div class="spacer"></div>
       <div class="sync" id="sync"><b></b><span>Ouverture…</span></div>

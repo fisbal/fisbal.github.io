@@ -13,6 +13,8 @@ with open(os.path.join(ROOT, "apps.json"), encoding="utf-8") as f:
 
 
 def name_html(name):
+    if name.startswith("In 1 ") or name == "In 1":  # In 1 Suite: the 1 in gold, like its wordmark
+        return "In <b>1</b>" + html.escape(name[4:])
     i = name.rfind("OS")
     if i > 0 and (i + 2 == len(name) or name[i + 2] == " "):
         return html.escape(name[:i]) + "<b>OS</b>" + html.escape(name[i + 2:])
@@ -27,8 +29,8 @@ for a in APPS:
     if not web or not web.startswith("/") or web == "/":
         continue
     page = (TEMPLATE
-            .replace("{{NAME_HTML}}", name_html(a["name"]))
-            .replace("{{NAME}}", html.escape(a["name"]))
+            .replace("{{NAME_HTML}}", name_html(a.get("label") or a["name"]))
+            .replace("{{NAME}}", html.escape(a.get("label") or a["name"]))
             .replace("{{DESC}}", html.escape(a.get("desc", "")))
             .replace("{{ICON}}", a.get("icon", "icons/hub.png"))
             .replace("{{BG}}", a.get("bg", "#0b0a08"))
