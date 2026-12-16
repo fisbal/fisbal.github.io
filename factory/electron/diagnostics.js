@@ -71,6 +71,17 @@ $ErrorActionPreference = 'SilentlyContinue'
 function CountEv($log, $prov, $ids, $days) {
   try { return @(Get-WinEvent -FilterHashtable @{ LogName = $log; ProviderName = $prov; Id = $ids; StartTime = (Get-Date).AddDays(-$days) } -MaxEvents 500 -ErrorAction Stop).Count } catch { return 0 }
 }
+# Evidence counted only since the start that matters: the window, or the last repair of that kind
+# (TechFix's repair log, injected as $TFSince), or — for updates — the last successful install.
+$r_since = @{}
+function StartFor($key, $days) {
+  $start = (Get-Date).AddDays(-$days)
+  if ($TFSince -and $TFSince[$key] -and $TFSince[$key] -gt $start) { $start = $TFSince[$key]; $script:r_since[$key] = $start.ToString('o') }
+  return $start
+}
+function CountSince($log, $prov, $ids, $start) {
+  try { return @(Get-WinEvent -FilterHashtable @{ LogName = $log; ProviderName = $prov; Id = $ids; StartTime = $start } -MaxEvents 500 -ErrorAction Stop).Count } catch { return 0 }
+}
 $r = @{}
 $os = Get-CimInstance Win32_OperatingSystem
 $cs = Get-CimInstance Win32_ComputerSystem
@@ -90,6 +101,14 @@ $r.diskHealth = @(Get-PhysicalDisk | ForEach-Object {
      wear = $c.Wear; temp = $c.Temperature; tempMax = $c.TemperatureMax; readErr = $c.ReadErrorsUncorrected; writeErr = $c.WriteErrorsUncorrected; hours = $c.PowerOnHours }
 })
 
+# Updates: failures only count after the last SUCCESSFUL install (event 19) — if updates work
+# again, old failures are history — and after TechFix's last update repair.
+$wuStart = StartFor 'wu' 30
+try {
+  $okUp = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WindowsUpdateClient'; Id = 19; StartTime = $wuStart } -MaxEvents 1 -ErrorAction Stop
+  if ($okUp) { $wuStart = $okUp.TimeCreated; $r_since['wuOk'] = $wuStart.ToString('o') }
+} catch { }
+
 # Event-log evidence (counts only)
 $r.ev = @{
   diskErr    = (CountEv 'System' @('disk') @(7, 11, 51, 153) 14)
@@ -97,11 +116,12 @@ $r.ev = @{
   storReset  = (CountEv 'System' @('storahci', 'stornvme', 'iaStorA', 'iaStorAC', 'iaStorAVC') @(129) 14)
   whea       = (CountEv 'System' @('Microsoft-Windows-WHEA-Logger') @(1, 17, 18, 19, 20, 46, 47) 30)
   kernelPower = (CountEv 'System' @('Microsoft-Windows-Kernel-Power') @(41) 30)
-  bugcheck   = (CountEv 'System' @('Microsoft-Windows-WER-SystemErrorReporting', 'BugCheck') @(1001) 30)
+  bugcheck   = (CountSince 'System' @('Microsoft-Windows-WER-SystemErrorReporting', 'BugCheck') @(1001) (StartFor 'bsod' 30))
   unexpected = (CountEv 'System' @('EventLog') @(6008) 30)
-  wuFail     = (CountEv 'System' @('Microsoft-Windows-WindowsUpdateClient') @(20) 30)
-  tdr        = (CountEv 'System' @('Display') @(4101) 30)
+  wuFail     = (CountSince 'System' @('Microsoft-Windows-WindowsUpdateClient') @(20) $wuStart)
+  tdr        = (CountSince 'System' @('Display') @(4101) (StartFor 'tdr' 30))
 }
+$r.evSince = $r_since
 try {
   $crash = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; Id = 1000; StartTime = (Get-Date).AddDays(-7) } -MaxEvents 300 -ErrorAction Stop)
   $r.appCrashes = @($crash | ForEach-Object { [string]$_.Properties[0].Value } | Group-Object | Sort-Object Count -Descending | Select-Object -First 3 | ForEach-Object { @{ app = $_.Name; count = $_.Count } })
@@ -148,7 +168,7 @@ $r.pagefileAuto = [bool]$cs.AutomaticManagedPagefile
 try { $r.pagefileCount = @(Get-CimInstance Win32_PageFileUsage).Count } catch { }
 try { $r.memCompression = [bool](Get-MMAgent -ErrorAction Stop).MemoryCompression } catch { }
 try {
-  $lm = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Resource-Exhaustion-Detector'; Id = 2004; StartTime = (Get-Date).AddDays(-30) } -MaxEvents 50 -ErrorAction Stop)
+  $lm = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Resource-Exhaustion-Detector'; Id = 2004; StartTime = (StartFor 'lowmem' 30) } -MaxEvents 50 -ErrorAction Stop)
   $r.lowMem = @{ count = $lm.Count; culprits = @($lm | ForEach-Object { [regex]::Matches([string]$_.Message, '([\w .\-]+\.exe) \(\d+\)') | Select-Object -First 1 | ForEach-Object { $_.Groups[1].Value.Trim() } } | Group-Object | Sort-Object Count -Descending | Select-Object -First 3 | ForEach-Object { $_.Name }) }
 } catch { $r.lowMem = @{ count = 0; culprits = @() } }
 try {
@@ -197,6 +217,7 @@ try { $r.programs = @(Get-ItemProperty $uk -ErrorAction SilentlyContinue | Where
 try { $r.puaThreats = @(Get-MpThreat -ErrorAction Stop | Where-Object { $_.IsActive -and ($_.ThreatName -match '^PUA:|Adware|BrowserModifier|SoftwareBundler|PUADlManager') } | Select-Object -First 10 | ForEach-Object { [string]$_.ThreatName }) } catch { $r.puaThreats = @() }
 try { $r.puaSetting = [int](Get-MpPreference -ErrorAction Stop).PUAProtection } catch { $r.puaSetting = $null }
 
+$r.evSince = $r_since
 $r | ConvertTo-Json -Depth 6 -Compress
 `;
 
@@ -257,7 +278,7 @@ function buildSystemFindings(d) {
   const sticks = arr(d.dimms).filter((x) => num(x.gb));
   const installedGB = sticks.reduce((a, x) => a + x.gb, 0);
   const lowMem = d.lowMem || {};
-  if ((lowMem.count || 0) > 0) add("mem_low_events", lowMem.count >= 3 ? "high" : "medium", { count: lowMem.count, names: arr(lowMem.culprits).join(", ") || "?" }, "win-mem-01", "memory-report", d.pagefileAuto === false ? "pagefile-auto" : null, `Windows ran low on memory ${lowMem.count} time(s) in 30 days`);
+  if ((lowMem.count || 0) > 0) add("mem_low_events", lowMem.count >= 3 ? "high" : "medium", Object.assign({ count: lowMem.count, names: arr(lowMem.culprits).join(", ") || "?" }, sinceP("lowmem")), "win-mem-01", "memory-report", d.pagefileAuto === false ? "pagefile-auto" : null, `Windows ran low on memory ${lowMem.count} time(s) in 30 days`);
   if (d.commit && d.commit.limitKB && d.commit.limitKB > 0) {
     const cPct = (1 - d.commit.freeKB / d.commit.limitKB) * 100;
     if (cPct >= 90) add("commit_high", "high", { pct: Math.round(cPct) }, "win-mem-01", "memory-report", d.pagefileAuto === false ? "pagefile-auto" : null, `Committed memory is ${cPct.toFixed(0)}% of the limit`);
@@ -276,14 +297,19 @@ function buildSystemFindings(d) {
 
   const devs = arr(d.problemDevices);
   if (devs.length) add("driver_errors", "high", { count: devs.length, names: devs.slice(0, 3).map((x) => x.name).join(", ") }, "win-vista-04", null, "rescan-devices", `${devs.length} device(s) reporting a driver error in Device Manager`);
-  if ((ev.bugcheck || 0) > 0) add("bsod", (ev.bugcheck >= 2 ? "high" : "medium"), { count: ev.bugcheck }, "win-7-03", null, "sfc-scan", `${ev.bugcheck} blue-screen crash(es) in the last 30 days`);
+  const since = d.evSince || {};
+  const sinceP = (k) => since[k] ? { since: String(since[k]).slice(0, 10) } : {};
+  if ((ev.bugcheck || 0) > 0) add("bsod", (ev.bugcheck >= 2 ? "high" : "medium"), Object.assign({ count: ev.bugcheck }, sinceP("bsod")), "win-7-03", null, "sfc-scan", `${ev.bugcheck} blue-screen crash(es) in the last 30 days`);
   if ((ev.kernelPower || 0) > 0) add("kernel_power", ev.kernelPower >= 2 ? "high" : "medium", { count: ev.kernelPower }, "gen-pow-04", null, null, `${ev.kernelPower} unexpected power loss / hard reset(s) in the last 30 days`);
   if ((ev.whea || 0) > 0) add("whea", "high", { count: ev.whea }, "gen-pow-04", null, null, `${ev.whea} hardware error report(s) (WHEA) in the last 30 days`);
   if ((ev.tdr || 0) >= 2) add("gpu_tdr", "medium", { count: ev.tdr }, "win-10-11", "open-windows-update", null, `${ev.tdr} display-driver reset(s) in the last 30 days`);
   for (const c of arr(d.appCrashes)) {
     if (c.count >= 3) add("app_crash", "medium", { app: c.app, count: c.count }, null, null, null, `${c.app} crashed ${c.count} times in 7 days`);
   }
-  if (num(d.stability) != null && d.stability < 5) add("stability_low", "medium", { index: d.stability }, "win-10-03", null, "dism-restore", `Windows stability index is ${d.stability}/10`);
+  // The stability index is a slow rolling average: after a system repair with no blue screen
+  // since, a low index is the past recovering, not a current problem.
+  const stabilityRecovering = !!since.bsod && !(ev.bugcheck > 0);
+  if (num(d.stability) != null && d.stability < 5 && !stabilityRecovering) add("stability_low", "medium", { index: d.stability }, "win-10-03", null, "dism-restore", `Windows stability index is ${d.stability}/10`);
 
   const stopped = arr(d.stoppedServices);
   if (stopped.length) add("services_stopped", "high", { names: stopped.join(", ") }, null, "start-core-services", null, `Core Windows service(s) not running: ${stopped.join(", ")}`);
@@ -306,7 +332,7 @@ function buildSystemFindings(d) {
   const sysDisk = arr(d.disks).find((x) => String(x.id || "").toUpperCase() === sysDrive);
   const sysFull = !!(sysDisk && sysDisk.sizeBytes && sysDisk.freeBytes / sysDisk.sizeBytes < 0.1);
   // Updates can't install on a full system drive — free space first, a reset alone won't help.
-  if ((ev.wuFail || 0) >= 2) add("wu_failures", "medium", { count: ev.wuFail }, "win-7-01", sysFull ? "clear-windows-temp" : "restart-wuauserv", sysFull ? ["free-update-space", "reset-windows-update"] : "reset-windows-update", `${ev.wuFail} failed Windows Update installs in 30 days`);
+  if ((ev.wuFail || 0) >= 2) add("wu_failures", "medium", Object.assign({ count: ev.wuFail }, since.wuOk ? { since: String(since.wuOk).slice(0, 10), kind: "ok" } : sinceP("wu")), "win-7-01", sysFull ? "clear-windows-temp" : "restart-wuauserv", sysFull ? ["free-update-space", "reset-windows-update"] : "reset-windows-update", `${ev.wuFail} failed Windows Update installs in 30 days`);
   if (num(d.daysSinceUpdate) != null && d.daysSinceUpdate > 45) add("update_stale", d.daysSinceUpdate > 90 ? "high" : "medium", { days: d.daysSinceUpdate }, "win-10-12", "open-windows-update", null, `No update installed for ${d.daysSinceUpdate} days`);
   for (const g of arr(d.gpus)) {
     if (num(g.ageDays) != null && g.ageDays > 730 && !/basic display|remote|virtual|hyper-v/i.test(g.name || "")) add("gpu_driver_old", "low", { name: g.name, years: Math.floor(g.ageDays / 365) }, "win-10-11", "open-windows-update", null, `Graphics driver for ${g.name} is ${Math.floor(g.ageDays / 365)} years old`);
@@ -408,7 +434,7 @@ function buildSystemForecast(d) {
     else if (health <= 70) add("fc_battery", "watch", { health: Math.round(health) }, "gen-pow-03");
   }
   if ((ev.wuFail || 0) >= 3 || (num(d.daysSinceUpdate) != null && d.daysSinceUpdate > 60)) add("fc_updates", "likely", {}, "win-10-07", "reset-windows-update");
-  if (num(d.stability) != null && d.stability < 6) add("fc_instability", d.stability < 4 ? "likely" : "watch", { index: d.stability }, "win-10-03", "dism-restore");
+  if (num(d.stability) != null && d.stability < 6 && !(d.evSince && d.evSince.bsod && !((d.ev || {}).bugcheck > 0))) add("fc_instability", d.stability < 4 ? "likely" : "watch", { index: d.stability }, "win-10-03", "dism-restore");
   if (d.memory && d.memory.totalKB) {
     const usedPct = (1 - d.memory.freeKB / d.memory.totalKB) * 100;
     if (usedPct >= 85 || arr(d.pagefile).some((p) => p.allocated > 0 && p.current / p.allocated >= 0.8)) add("fc_slowdown", "likely", {}, "win-11-04");
@@ -417,9 +443,16 @@ function buildSystemForecast(d) {
   return out;
 }
 
+const fixlog = require("./fixlog");
+// $TFSince = @{ wu = [datetime]'…'; … } — only ISO dates TechFix wrote itself, re-checked here.
+function sincePrelude(map) {
+  const parts = Object.entries(map || {}).filter(([k, v]) => /^[a-z]+$/.test(k) && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v))
+    .map(([k, v]) => `${k} = [datetime]::Parse('${v}', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()`);
+  return "$TFSince = @{ " + parts.join("; ") + " }\n";
+}
 async function scan() {
   if (!WIN) return { supported: false, platform: process.platform, message: "Native diagnostics are implemented for Windows only right now." };
-  const { ok, out, err } = await runPS1(SCAN_PS, 120000);
+  const { ok, out, err } = await runPS1(sincePrelude(fixlog.since()) + SCAN_PS, 120000);
   const data = parseJsonTail(out);
   if (!data) return { supported: true, platform: "win32", error: ok ? "Could not parse scan output" : (err || "PowerShell scan failed") };
   const findings = buildSystemFindings(data);

@@ -88,6 +88,7 @@ async function close(name, force) {
   const d = tail(r.out);
   if (!d) return { state: "failed", code: "proc_no_result", params: { name } };
   const freed = d.freedMB >= 1024 ? (d.freedMB / 1024).toFixed(1) + " GB" : d.freedMB + " MB";
+  if (d.was && d.left < d.was) { try { require("./fixlog").mark("proc-close"); } catch (_) { } }
   if (!d.was || !d.left) return { state: "fixed", code: force ? "proc_forced" : "proc_closed", params: { name, freed } };
   if (d.left < d.was) return { state: "partial", code: "proc_partly", params: { name, left: d.left, freed }, canForce: !force };
   // Still running: a program with no window can't be asked nicely; an elevated one can't be stopped from here.

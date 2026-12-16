@@ -63,10 +63,17 @@ const NATIVE_DETAIL = {
   hosts_hijack:"{count} line(s), for example {sample}.", hosts_custom:"{count} custom line(s) — normal for ad blockers.",
   proxy_set:"Traffic goes through {server}.", winhttp_proxy:"Windows services use a proxy.",
   startup_suspicious:"{names}", task_suspicious:"{names}", process_suspicious:"{names}",
-  security_updates_pending:"{count} security update(s) not installed yet."
+  security_updates_pending:"{count} security update(s) not installed yet.",
+  // Counted only since the last repair / last successful update (factory/electron/fixlog.js).
+  "wu_failures@ok":"{count} failed update install(s) since the last successful one ({since}) — the problem came back.",
+  "wu_failures@since":"{count} failed update install(s) since TechFix's repair on {since} — the problem came back.",
+  "bsod@since":"{count} blue-screen crash(es) since TechFix's repair on {since} — the problem came back.",
+  "mem_low_events@since":"Windows ran out of memory {count} time(s) since {since}. Biggest user: {names}."
 };
 function nativeDetail(f){
-  const tpl = f && NATIVE_DETAIL[f.code];
+  const p = (f && f.params) || {};
+  const alt = p.since ? NATIVE_DETAIL[f.code + "@" + (p.kind || "since")] : null;
+  const tpl = alt || (f && NATIVE_DETAIL[f.code]);
   return tpl ? T(tpl, f.params || {}) : (f && f.detail) || "";
 }
 

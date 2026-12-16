@@ -630,8 +630,11 @@ async function fixPlan(rawIds, onProgress) {
     poll();
     fs.unlink(prog, () => {});
   }
-  return ids.map((id) => results[id] || Object.assign({ id, ok: false, label: FIXES[id].label },
+  const final = ids.map((id) => results[id] || Object.assign({ id, ok: false, label: FIXES[id].label },
     FIXES[id].admin && adminCancelled ? V("cancelled", "cancelled") : V("failed", "no_result")));
+  // Remember successful repairs: the next scans count the evidence only from now on.
+  try { require("./fixlog").record(final); } catch (_) { }
+  return final;
 }
 
 // Old single-step call kept for older pages.

@@ -1295,7 +1295,11 @@ window.TF_STRINGS.fr = {
 "Bluetooth": "Bluetooth",
 "Mobile network": "Réseau mobile",
 "Play Protect": "Play Protect",
-"Accounts": "Comptes"
+"Accounts": "Comptes",
+"{count} failed update install(s) since the last successful one ({since}) — the problem came back.": "{count} installation(s) de mise à jour échouée(s) depuis la dernière réussie ({since}) — le problème est revenu.",
+"{count} failed update install(s) since TechFix's repair on {since} — the problem came back.": "{count} installation(s) de mise à jour échouée(s) depuis la réparation TechFix du {since} — le problème est revenu.",
+"{count} blue-screen crash(es) since TechFix's repair on {since} — the problem came back.": "{count} écran(s) bleu(s) depuis la réparation TechFix du {since} — le problème est revenu.",
+"Windows ran out of memory {count} time(s) since {since}. Biggest user: {names}.": "Windows a manqué de mémoire {count} fois depuis le {since}. Plus gros consommateur : {names}."
 };
 window.TF_STRINGS.es = {
 "Chromebook detected": "Chromebook detectado",
@@ -2595,7 +2599,11 @@ window.TF_STRINGS.es = {
 "Bluetooth": "Bluetooth",
 "Mobile network": "Red móvil",
 "Play Protect": "Play Protect",
-"Accounts": "Cuentas"
+"Accounts": "Cuentas",
+"{count} failed update install(s) since the last successful one ({since}) — the problem came back.": "{count} instalación(es) de actualización fallida(s) desde la última correcta ({since}) — el problema volvió.",
+"{count} failed update install(s) since TechFix's repair on {since} — the problem came back.": "{count} instalación(es) fallida(s) desde la reparación de TechFix del {since} — el problema volvió.",
+"{count} blue-screen crash(es) since TechFix's repair on {since} — the problem came back.": "{count} pantalla(s) azul(es) desde la reparación de TechFix del {since} — el problema volvió.",
+"Windows ran out of memory {count} time(s) since {since}. Biggest user: {names}.": "Windows se quedó sin memoria {count} vez/veces desde el {since}. Mayor consumidor: {names}."
 };
 window.TF_STRINGS.pt = {
 "Chromebook detected": "Chromebook detectado",
@@ -3892,7 +3900,11 @@ window.TF_STRINGS.pt = {
 "Bluetooth": "Bluetooth",
 "Mobile network": "Rede móvel",
 "Play Protect": "Play Protect",
-"Accounts": "Contas"
+"Accounts": "Contas",
+"{count} failed update install(s) since the last successful one ({since}) — the problem came back.": "{count} instalação(ões) de atualização com falha desde a última bem-sucedida ({since}) — o problema voltou.",
+"{count} failed update install(s) since TechFix's repair on {since} — the problem came back.": "{count} instalação(ões) com falha desde o reparo do TechFix em {since} — o problema voltou.",
+"{count} blue-screen crash(es) since TechFix's repair on {since} — the problem came back.": "{count} tela(s) azul(is) desde o reparo do TechFix em {since} — o problema voltou.",
+"Windows ran out of memory {count} time(s) since {since}. Biggest user: {names}.": "O Windows ficou sem memória {count} vez(es) desde {since}. Maior consumidor: {names}."
 };
 window.TF_STRINGS.de = {
 "Chromebook detected": "Chromebook erkannt",
@@ -5186,5 +5198,9 @@ window.TF_STRINGS.de = {
 "Bluetooth": "Bluetooth",
 "Mobile network": "Mobilfunknetz",
 "Play Protect": "Play Protect",
-"Accounts": "Konten"
+"Accounts": "Konten",
+"{count} failed update install(s) since the last successful one ({since}) — the problem came back.": "{count} fehlgeschlagene Update-Installation(en) seit der letzten erfolgreichen ({since}) — das Problem ist zurück.",
+"{count} failed update install(s) since TechFix's repair on {since} — the problem came back.": "{count} fehlgeschlagene Update-Installation(en) seit der TechFix-Reparatur am {since} — das Problem ist zurück.",
+"{count} blue-screen crash(es) since TechFix's repair on {since} — the problem came back.": "{count} Bluescreen(s) seit der TechFix-Reparatur am {since} — das Problem ist zurück.",
+"Windows ran out of memory {count} time(s) since {since}. Biggest user: {names}.": "Windows ging seit dem {since} {count}-mal der Arbeitsspeicher aus. Größter Verbraucher: {names}."
 };
