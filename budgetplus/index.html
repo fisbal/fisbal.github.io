@@ -209,6 +209,25 @@ table.sheet{border-collapse:separate;border-spacing:0;font-size:13.5px;min-width
 .sheetdlg .help{font-size:12.5px;color:var(--muted);margin:0}
 .sheetdlg .acts{display:flex;gap:10px;justify-content:flex-end}
 
+/* Outils */
+.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;align-items:start}
+.calc .screen{background:var(--sunk);border-radius:14px;padding:12px 14px;margin-bottom:10px;text-align:right;min-height:78px;display:grid;align-content:end}
+.calc .cexpr{font-size:15px;color:var(--muted);word-break:break-all;min-height:20px}
+.calc .cres{font-family:var(--f-brand);font-size:34px;line-height:1.15;word-break:break-all}
+.calc .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.key{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:14px 0;font-size:20px;font-weight:700;touch-action:manipulation}
+.key:active{transform:scale(.97)} .key.fn{background:var(--sunk)} .key.op{background:var(--gold-soft);border-color:var(--gold)} .key.eq{background:var(--green);border-color:var(--green);color:#fff}
+.mini{font-size:13px;margin:14px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.hist{display:grid;gap:2px;max-height:220px;overflow:auto}
+.hrow{display:flex;justify-content:space-between;gap:10px;border:0;background:none;padding:6px 8px;border-radius:8px;text-align:left;font-size:13.5px}
+.hrow:hover{background:var(--sunk)} .hrow span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tout{margin-top:12px;padding:12px;border-radius:12px;background:var(--sunk);display:grid;gap:6px}
+.trow{display:flex;justify-content:space-between;gap:10px;font-size:14px} .trow.big{font-size:18px;border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
+.trow.big b{font-family:var(--f-brand);font-size:24px}
+.fxrow{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:end;margin-top:10px} .btn.swap{padding:9px 12px;font-size:18px}
+.fxbig{font-size:16px} .fxbig b{font-family:var(--f-brand);font-size:28px;display:block}
+.quick{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:4px 14px;margin-top:8px;font-size:13px}
+.panel .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 nav.dock{display:none}
 @media (max-width:760px){
   .hero{grid-template-columns:1fr 1fr}
@@ -253,6 +272,7 @@ nav.dock{display:none}
       <button role="tab" data-v="periods" aria-selected="false">Paies</button>
       <button role="tab" data-v="sheet" aria-selected="false">Grille</button>
       <button role="tab" data-v="insights" aria-selected="false" class="gold">● Analyse et « Et si… »</button>
+      <button role="tab" data-v="tools" aria-selected="false">Outils</button>
       <button role="tab" data-v="settings" aria-selected="false">Réglages</button>
     </div>
   </div>
@@ -267,6 +287,7 @@ nav.dock{display:none}
   <button data-v="periods" aria-selected="false"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Paies</button>
   <button data-v="sheet" aria-selected="false"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></svg>Grille</button>
   <button data-v="insights" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Et si…</button>
+  <button data-v="tools" aria-selected="false"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 11h2M12 11h0M16 11h0M8 15h0M12 15h0M16 15v3M8 18h0M12 18h0"/></svg>Outils</button>
   <button data-v="settings" aria-selected="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Réglages</button>
 </nav>
 <div id="modalRoot"></div>
@@ -438,6 +459,7 @@ async function flushHub(){
 function render(){
   document.querySelectorAll('[data-v]').forEach(b=>{if(b.closest('.ribbon,.dock'))b.setAttribute('aria-selected',b.dataset.v===view);});
   $('#fab').hidden=!S||!S.periods.length;
+  if(view==='tools'){app.innerHTML=vTools();toolsAfter();return;}
   if(!S){app.innerHTML=view==='settings'?vSettings():vWelcome();return;}
   if(!S.periods.length&&view!=='sheet'&&view!=='settings'){app.innerHTML=vWelcome(true);return;}
   const rows=running();
@@ -1187,6 +1209,7 @@ document.addEventListener('click',e=>{
   }
   const t=e.target.closest('button,[data-v]'); if(!t)return;
   const d=t.dataset;
+  if(view==='tools'&&toolsClick(t))return;
   if(d.v){view=d.v;ui={edit:null,dateEdit:null,confirm:null,openForm:null};render();scrollTo({top:0});return;}
   if(d.new!==undefined){newBudget();return;}
   if(d.unsync!==undefined){SYNC={};try{localStorage.removeItem(SYNC_KEY)}catch(err){}remoteSha=null;setSync('ok','Enregistré sur cet appareil');render();toast('Synchro déconnectée');return;}
@@ -1249,6 +1272,175 @@ document.addEventListener('submit',e=>{
 addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files'))e.preventDefault();});
 addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files;if(f&&f.length){e.preventDefault();importFile({files:f});}});
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(!S)return;if(view==='home')drawChart($('#chart'),running());if(view==='insights')updateSim();},150);});
+
+/* ---------- Outils : Calculatrice ++, taxes de vente, convertisseur de devises ---------- */
+/* Sales tax rates in force in 2026 (ARC / Revenu Québec): GST 5 % everywhere; QST 9.975 %; HST 13 % ON, 14 % NS, 15 % NB NL PE; PST 7 % BC, RST 7 % MB, PST 6 % SK. */
+const PROV=[['QC','Québec',[['TPS',5],['TVQ',9.975]]],['ON','Ontario',[['TVH',13]]],['NB','Nouveau-Brunswick',[['TVH',15]]],['NS','Nouvelle-Écosse',[['TVH',14]]],
+  ['NL','Terre-Neuve-et-Labrador',[['TVH',15]]],['PE','Île-du-Prince-Édouard',[['TVH',15]]],['BC','Colombie-Britannique',[['TPS',5],['TVP',7]]],['MB','Manitoba',[['TPS',5],['TVD',7]]],
+  ['SK','Saskatchewan',[['TPS',5],['TVP',6]]],['AB','Alberta',[['TPS',5]]],['YT','Yukon',[['TPS',5]]],['NT','Territoires du Nord-Ouest',[['TPS',5]]],['NU','Nunavut',[['TPS',5]]],['XX','Sans taxe (épicerie de base…)',[]]];
+const CUR=[['CAD','Dollar canadien'],['USD','Dollar américain'],['EUR','Euro'],['XAF','Franc CFA BEAC (Cameroun…)'],['XOF','Franc CFA BCEAO'],['GBP','Livre sterling'],['CHF','Franc suisse'],
+  ['MXN','Peso mexicain'],['CUP','Peso cubain'],['DOP','Peso dominicain'],['HTG','Gourde haïtienne'],['MAD','Dirham marocain'],['DZD','Dinar algérien'],['TND','Dinar tunisien'],['NGN','Naira nigérian'],
+  ['CDF','Franc congolais'],['JPY','Yen japonais'],['CNY','Yuan chinois'],['INR','Roupie indienne'],['PHP','Peso philippin'],['KRW','Won sud-coréen'],['AED','Dirham des Émirats'],['AUD','Dollar australien'],['BRL','Réal brésilien']];
+/* Offline fallback, units per 1 CAD: EUR 1.5412 CAD (Banque de France, 4 Dec 2026), EUR 1.0827 USD (3 Dec 2026); CFA francs are pegged at 655.957 per euro. */
+const FX_SNAPSHOT={date:'2026-12-04',source:'taux de secours (début déc. 2026)',rates:{CAD:1,USD:1/1.4235,EUR:1/1.5412,XAF:655.957/1.5412,XOF:655.957/1.5412}};
+const TOOLS_KEY='budgetplus-tools', FX_KEY='budgetplus-fx';
+let tools={expr:'',last:null,hist:[],prov:'QC',taxMode:'add',tip:0,fxAmt:'100',fxFrom:'USD',fxTo:'CAD',fxFee:0,fxCustom:''};
+try{Object.assign(tools,JSON.parse(localStorage.getItem(TOOLS_KEY)||'{}'));}catch(e){}
+let FX=FX_SNAPSHOT; try{const c=JSON.parse(localStorage.getItem(FX_KEY)||'null');if(c&&c.rates&&c.rates.USD)FX=c;}catch(e){}
+let fxLoading=false;
+const saveTools=()=>{try{localStorage.setItem(TOOLS_KEY,JSON.stringify({...tools,expr:tools.expr,hist:tools.hist.slice(0,12)}));}catch(e){}};
+const r2=v=>Math.round((v+Number.EPSILON)*100)/100;
+const nf=(v,max=10)=>isFinite(v)?new Intl.NumberFormat('fr-CA',{maximumFractionDigits:max}).format(v):'—';
+const parseAmt=s=>{const v=cellNum(String(s||'').trim());return isFinite(v)?v:NaN;};
+
+/* A calculator that never uses eval: numbers, + − × ÷, parentheses, and % the way a till does it (200 + 15 % = 230). */
+function calcEval(src){
+  const s=String(src).replace(/\s+/g,'').replace(/[x×*]/g,'*').replace(/[÷:/]/g,'/').replace(/[−–]/g,'-'); let i=0;
+  const num=()=>{const m=s.slice(i).match(/^(\d+(?:[.,]\d*)?|[.,]\d+)/);if(!m)throw 0;i+=m[0].length;return parseFloat(m[0].replace(',','.'));};
+  const prim=()=>{let v;if(s[i]==='('){i++;v=add().v;if(s[i]===')')i++;}else if(s[i]==='-'){i++;const p=prim();return{v:-p.v,pct:p.pct};}else if(s[i]==='+'){i++;return prim();}else v=num();
+    if(s[i]==='%'){i++;return{v,pct:true};}return{v,pct:false};};
+  const mul=()=>{let a=prim();let v=a.v,pct=a.pct,ops=0;
+    while(s[i]==='*'||s[i]==='/'){const o=s[i++];const b=prim();const bv=b.pct?b.v/100:b.v;if(pct){v=v/100;pct=false;}v=o==='*'?v*bv:v/bv;ops++;}
+    return{v,pct:ops?false:pct};};
+  const add=()=>{let a=mul();let v=a.pct?a.v/100:a.v;
+    while(s[i]==='+'||s[i]==='-'){const o=s[i++];const b=mul();const bv=b.pct?v*b.v/100:b.v;v=o==='+'?v+bv:v-bv;}
+    return{v};};
+  if(!s)return NaN; let out; try{out=add().v;if(i<s.length)return NaN;}catch(e){return NaN;}
+  return isFinite(out)?Math.round(out*1e10)/1e10:NaN;
+}
+function calcKey(k){
+  const e=tools.expr;
+  if(k==='C'){tools.expr='';tools.last=null;}
+  else if(k==='back')tools.expr=e.slice(0,-1);
+  else if(k==='='){const v=calcEval(e);if(!isNaN(v)){tools.hist.unshift({e,v});tools.hist=tools.hist.slice(0,12);tools.last=v;tools.expr=String(v).replace('.',',');}else toast('Calcul incomplet');}
+  else if(k==='neg'){const m=e.match(/(-?)([\d,.]+)$/);tools.expr=m?e.slice(0,e.length-m[0].length)+(m[1]?'':'-')+m[2]:e+'-';}
+  else{ if(tools.last!==null&&/^[\d,(]$/.test(k)&&e===String(tools.last).replace('.',','))tools.expr=''; tools.last=null;
+    const ops='+-×÷'; if(ops.includes(k)&&ops.includes(e.slice(-1))&&!(k==='-'&&e.slice(-1)!=='-'))tools.expr=e.slice(0,-1)+k; else tools.expr=(tools.expr||'')+k;}
+  saveTools(); paintCalc();
+}
+function calcValue(){const v=calcEval(tools.expr);return isNaN(v)?(tools.last??NaN):v;}
+function paintCalc(){
+  const ex=$('#calcExpr'),res=$('#calcRes'),h=$('#calcHist'); if(!ex)return;
+  ex.textContent=tools.expr||'0'; const v=calcEval(tools.expr); res.textContent=isNaN(v)?(tools.expr?'…':'0'):'= '+nf(v);
+  if(h)h.innerHTML=tools.hist.length?tools.hist.map((x,i)=>`<button class="hrow" data-hist="${i}"><span>${esc(x.e)}</span><b>${nf(x.v)}</b></button>`).join(''):'<p class="sub" style="margin:0">Tes calculs s’affichent ici. Touche une ligne pour la reprendre.</p>';
+}
+/* Taxes: add them to a price, or take them out of a price with taxes included. Each tax is rounded to the cent, as on a receipt. */
+function taxCalc(amount,prov,mode){
+  const P=PROV.find(p=>p[0]===prov)||PROV[0]; const rates=P[2]; const R=rates.reduce((a,x)=>a+x[1],0);
+  let base=mode==='remove'?r2(amount/(1+R/100)):r2(amount);
+  const lines=rates.map(([n,r])=>[n,r,r2(base*r/100)]);
+  let total=r2(base+lines.reduce((a,x)=>a+x[2],0));
+  if(mode==='remove'&&total!==r2(amount)){base=r2(base+r2(amount)-total);total=r2(amount);} // keep the receipt total exact
+  return{P,base,lines,total,R};
+}
+function paintTax(){
+  const out=$('#taxOut'); if(!out)return;
+  const a=parseAmt($('#txAmt').value); if(!(a>0)){out.innerHTML='<p class="sub" style="margin:0">Entre un montant.</p>';return;}
+  const t=taxCalc(a,tools.prov,tools.taxMode); const tipBase=t.base, tip=r2(tipBase*tools.tip/100), grand=r2(t.total+tip);
+  out.innerHTML=`<div class="trow"><span>${tools.taxMode==='remove'?'Prix avant taxes':'Montant'}</span><b>${money2(t.base)}</b></div>
+    ${t.lines.map(([n,r,v])=>`<div class="trow"><span>${n} (${nf(r,3)} %)</span><b>${money2(v)}</b></div>`).join('')||'<div class="trow"><span>Aucune taxe</span><b>0,00 $</b></div>'}
+    ${tip?`<div class="trow"><span>Pourboire ${nf(tools.tip)} % (sur le prix avant taxes)</span><b>${money2(tip)}</b></div>`:''}
+    <div class="trow big"><span>Total à payer</span><b>${money2(grand)}</b></div>
+    <p class="sub" style="margin:6px 0 0">${esc(t.P[1])} : ${nf(t.R,3)} % de taxes en tout${t.R?' · '+esc(t.lines.map(x=>x[0]).join(' + ')):''}.</p>`;
+  out.dataset.total=grand; out.dataset.base=t.base;
+}
+const money2=v=>new Intl.NumberFormat('fr-CA',{style:'currency',currency:'CAD',minimumFractionDigits:2}).format(v);
+/* Currencies: live reference rates (open.er-api.com, then Frankfurter / central banks), kept for offline use; bank card fee option. */
+async function loadFx(force){
+  if(fxLoading)return; if(!HUB){return;} // inside Claude the page may not call other sites: fallback rates only
+  if(!force&&FX.at&&Date.now()-FX.at<6*3600e3)return;
+  fxLoading=true; paintFx();
+  const tries=[
+    async()=>{const j=await (await fetch('https://open.er-api.com/v6/latest/CAD',{cache:'no-store'})).json();if(j.result!=='success'||!j.rates)throw 0;
+      return{rates:j.rates,date:new Date(j.time_last_update_unix*1000).toISOString().slice(0,10),source:'open.er-api.com'};},
+    async()=>{const j=await (await fetch('https://api.frankfurter.dev/v1/latest?base=CAD',{cache:'no-store'})).json();if(!j.rates)throw 0;
+      return{rates:{...j.rates,CAD:1},date:j.date,source:'Frankfurter (BCE)'};},
+  ];
+  for(const t of tries){try{const r=await t();r.rates.CAD=1;if(r.rates.EUR){r.rates.XAF=r.rates.XAF||r.rates.EUR*655.957;r.rates.XOF=r.rates.XOF||r.rates.EUR*655.957;}
+    FX={...r,at:Date.now()};try{localStorage.setItem(FX_KEY,JSON.stringify(FX));}catch(e){}break;}catch(e){}}
+  fxLoading=false; paintFx();
+}
+function fxRate(from,to){const R=FX.rates;if(!(from in R)||!(to in R))return NaN;return R[to]/R[from];}
+function paintFx(){
+  const out=$('#fxOut'); if(!out)return;
+  const a=parseAmt(tools.fxAmt), from=tools.fxFrom, to=tools.fxTo;
+  const custom=parseAmt(tools.fxCustom); let rate=custom>0?custom:fxRate(from,to);
+  // a card or a counter always costs you: a foreign price costs more dollars, dollars buy less of the other currency
+  const fee=tools.fxFee/100, adj=(f,t)=>t==='CAD'&&f!=='CAD'?1+fee:1/(1+fee); const eff=isFinite(rate)?rate*adj(from,to):NaN;
+  const missing=!isFinite(rate);
+  const when=FX.date?new Date(FX.date+'T12:00').toLocaleDateString('fr-CA',{day:'numeric',month:'long',year:'numeric'}):'';
+  out.innerHTML=missing?`<p class="sub" style="margin:0">Pas de taux pour ${from} → ${to} ${HUB?'hors ligne':'ici'}. Entre ton taux à droite (celui de ta banque), ou ouvre Budget ++ du hub avec Internet.</p>`
+   :`<div class="fxbig">${nf(a>0?a:0,2)} ${from} = <b>${nf((a>0?a:0)*eff,2)} ${to}</b></div>
+    <p class="sub" style="margin:4px 0 0">1 ${from} = ${nf(eff,6)} ${to} · 1 ${to} = ${nf(1/eff,6)} ${from}${fee?` · frais de carte ${nf(tools.fxFee)} % inclus (sans frais : ${nf((a>0?a:0)*rate,2)} ${to})`:''}</p>
+    <p class="sub" style="margin:2px 0 0">${custom>0?'Ton taux personnalisé':FX.at?`Taux de référence ${esc(FX.source||'')}${when?' du '+when:''}`:`Taux de secours du ${when} (hors ligne)`}${fxLoading?' · mise à jour…':''}${!HUB&&!custom?' · taux en direct dans l’app du hub':''}</p>`;
+  const q=$('#fxQuick'); if(q){const base=a>0?a:1;
+    q.innerHTML=['CAD','USD','EUR','XAF','GBP','MXN'].filter(c=>c!==from&&isFinite(fxRate(from,c))).map(c=>`<div class="trow"><span>${c}</span><b>${nf(base*fxRate(from,c)*adj(from,c),2)}</b></div>`).join('');}
+  const amt=a>0?a:0; out.dataset.cad=isFinite(eff)?(to==='CAD'?amt*eff:from==='CAD'?amt:isFinite(fxRate(from,'CAD'))?amt*fxRate(from,'CAD')*adj(from,'CAD'):''):'';
+}
+function vTools(){
+  const keys=[['C','C','fn'],['(','(','fn'],[')',')','fn'],['÷','÷','op'],['7','7'],['8','8'],['9','9'],['×','×','op'],['4','4'],['5','5'],['6','6'],['-','−','op'],['1','1'],['2','2'],['3','3'],['+','+','op'],['%','%','fn'],['0','0'],[',',','],['=','=','eq']];
+  const curOpt=sel=>CUR.map(([c,n])=>`<option value="${c}" ${c===sel?'selected':''}>${c} — ${esc(n)}</option>`).join('');
+  return `<section class="view" id="tools"><div class="tools">
+  <div class="panel calc"><h2>Calculatrice ++</h2><p class="sub">Les pourcentages comme à la caisse : <b>200 + 15 %</b> donne 230. Tu peux aussi taper au clavier.</p>
+   <div class="screen" aria-live="polite"><div id="calcExpr" class="cexpr"></div><div id="calcRes" class="cres"></div></div>
+   <div class="keys">${keys.map(([k,l,c])=>`<button class="key ${c||''}" data-ck="${esc(k)}" aria-label="${esc(l)}">${l}</button>`).join('')}</div>
+   <div class="toolbar" style="margin:10px 0 0"><button class="btn sm" data-ck="back">⌫ Effacer</button><button class="btn sm" data-ck="neg">±</button>
+    <button class="btn gold sm" data-cact="tax">+ Taxes</button><button class="btn sm" data-cact="fx">Convertir</button><button class="btn pri sm" data-cact="budget">Ajouter au budget</button></div>
+   <h3 class="mini">Historique</h3><div id="calcHist" class="hist"></div></div>
+  <div class="panel"><h2>Taxes de vente</h2><p class="sub">Ajoute les taxes à un prix, ou retire-les d’un prix taxes incluses. Taux 2026 de l’ARC et de Revenu Québec.</p>
+   <div class="seg" role="group" aria-label="Sens"><button type="button" data-txmode="add" aria-pressed="${tools.taxMode==='add'}">Ajouter les taxes</button><button type="button" data-txmode="remove" aria-pressed="${tools.taxMode==='remove'}">Retirer les taxes</button></div>
+   <div class="row2" style="margin-top:10px"><label class="field">${tools.taxMode==='remove'?'Prix taxes incluses ($)':'Prix avant taxes ($)'}<input id="txAmt" inputmode="decimal" placeholder="0,00" value="${esc(tools.txAmt||'')}"></label>
+    <label class="field">Province<select id="txProv">${PROV.map(([c,n])=>`<option value="${c}" ${c===tools.prov?'selected':''}>${esc(n)}</option>`).join('')}</select></label></div>
+   <div class="field" style="margin-top:10px">Pourboire<div class="chips">${[0,10,15,18,20].map(p=>`<button class="chip ${tools.tip===p?'y':''}" data-tip="${p}" style="border:1px solid var(--line);background:${tools.tip===p?'':'var(--surface)'}">${p?p+' %':'Aucun'}</button>`).join('')}</div></div>
+   <div id="taxOut" class="tout"></div>
+   <div class="toolbar" style="margin:10px 0 0"><button class="btn sm" data-txcalc>Mettre dans la calculatrice</button><button class="btn pri sm" data-txbudget>Ajouter au budget</button></div></div>
+  <div class="panel"><h2>Convertisseur de devises</h2><p class="sub">Taux de référence des banques centrales, mis à jour chaque jour et gardés pour le mode hors ligne.</p>
+   <label class="field">Montant<input id="fxAmt" inputmode="decimal" value="${esc(tools.fxAmt)}"></label>
+   <div class="fxrow"><label class="field">De<select id="fxFrom">${curOpt(tools.fxFrom)}</select></label><button class="btn swap" data-fxswap aria-label="Inverser">⇄</button><label class="field">Vers<select id="fxTo">${curOpt(tools.fxTo)}</select></label></div>
+   <div class="row2" style="margin-top:10px"><label class="field">Payer avec<select id="fxFee"><option value="0" ${!tools.fxFee?'selected':''}>Taux réel (sans frais)</option><option value="2.5" ${tools.fxFee==2.5?'selected':''}>Carte de crédit (+2,5 %)</option><option value="3" ${tools.fxFee==3?'selected':''}>Comptoir / bureau de change (≈3 %)</option></select></label>
+    <label class="field">Mon taux (optionnel)<input id="fxCustom" inputmode="decimal" placeholder="taux de ma banque" value="${esc(tools.fxCustom)}"></label></div>
+   <div id="fxOut" class="tout"></div><div id="fxQuick" class="quick"></div>
+   <div class="toolbar" style="margin:10px 0 0">${HUB?'<button class="btn sm" data-fxrefresh>Mettre les taux à jour</button>':''}<button class="btn pri sm" data-fxbudget>Ajouter au budget (en $ CA)</button></div></div>
+  </div></section>`;
+}
+function toolsAfter(){paintCalc();paintTax();paintFx();loadFx(false);}
+function toolToBudget(amount,name){
+  if(!S||!S.periods.length){toast('Crée ou importe d’abord un budget');return;}
+  if(!(amount>0)){toast('Rien à ajouter');return;}
+  openExpense(); modal.amount=String(r2(amount)).replace('.',','); modal.name=name||''; renderModal(true);
+}
+function toolsClick(t){
+  const d=t.dataset;
+  if(d.ck!==undefined){calcKey(d.ck);return true;}
+  if(d.hist!==undefined){const h=tools.hist[+d.hist];if(h){tools.expr=h.e;tools.last=null;saveTools();paintCalc();}return true;}
+  if(d.cact){const v=calcValue();
+    if(d.cact==='tax'){if(!(v>0)){toast('Calcule d’abord un montant');return true;}tools.txAmt=String(r2(v)).replace('.',',');tools.taxMode='add';saveTools();render();$('#txAmt')&&$('#txAmt').scrollIntoView({block:'center',behavior:'smooth'});return true;}
+    if(d.cact==='fx'){if(v>0){tools.fxAmt=String(r2(v)).replace('.',',');saveTools();render();$('#fxAmt')&&$('#fxAmt').scrollIntoView({block:'center',behavior:'smooth'});}return true;}
+    if(d.cact==='budget'){toolToBudget(v,'');return true;}}
+  if(d.txmode){tools.taxMode=d.txmode;saveTools();render();return true;}
+  if(d.tip!==undefined){tools.tip=+d.tip;saveTools();render();return true;}
+  if(d.txcalc!==undefined){const o=$('#taxOut');if(o&&o.dataset.total){tools.expr=String(o.dataset.total).replace('.',',');tools.last=null;saveTools();paintCalc();$('#calcExpr').scrollIntoView({block:'center',behavior:'smooth'});}return true;}
+  if(d.txbudget!==undefined){const o=$('#taxOut');toolToBudget(o&&+o.dataset.total,'Achat (taxes incluses)');return true;}
+  if(d.fxswap!==undefined){[tools.fxFrom,tools.fxTo]=[tools.fxTo,tools.fxFrom];tools.fxCustom='';saveTools();render();return true;}
+  if(d.fxrefresh!==undefined){loadFx(true);return true;}
+  if(d.fxbudget!==undefined){const o=$('#fxOut');toolToBudget(o&&+o.dataset.cad,tools.fxFrom!=='CAD'?`Achat en ${tools.fxFrom}`:'');return true;}
+  return false;
+}
+function toolsInput(el){
+  if(el.id==='txAmt'){tools.txAmt=el.value;saveTools();paintTax();}
+  else if(el.id==='txProv'){tools.prov=el.value;saveTools();paintTax();}
+  else if(el.id==='fxAmt'){tools.fxAmt=el.value;saveTools();paintFx();}
+  else if(el.id==='fxFrom'||el.id==='fxTo'){tools[el.id]=el.value;tools.fxCustom='';const c=$('#fxCustom');if(c)c.value='';saveTools();paintFx();}
+  else if(el.id==='fxFee'){tools.fxFee=+el.value;saveTools();paintFx();}
+  else if(el.id==='fxCustom'){tools.fxCustom=el.value;saveTools();paintFx();}
+}
+addEventListener('input',e=>{if(view==='tools'&&e.target.closest&&e.target.closest('#tools'))toolsInput(e.target);});
+addEventListener('change',e=>{if(view==='tools'&&e.target.closest&&e.target.closest('#tools'))toolsInput(e.target);});
+addEventListener('keydown',e=>{
+  if(view!=='tools'||modal||e.ctrlKey||e.metaKey||e.altKey)return; const tg=e.target; if(tg&&tg.matches&&tg.matches('input,select,textarea'))return;
+  const map={'*':'×','x':'×','/':'÷','Enter':'=','=':'=','Backspace':'back','Escape':'C','Delete':'C','.':',',',':','};
+  const k=/^[0-9()+\-%]$/.test(e.key)?e.key:map[e.key]; if(!k)return; e.preventDefault(); calcKey(k);
+});
 
 /* ---------- boot ---------- */
 try{const c=localStorage.getItem(CACHE);if(c)S=migrate(JSON.parse(c));}catch(e){}
