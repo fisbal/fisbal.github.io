@@ -511,6 +511,49 @@ if (@(Get-MpThreat -ErrorAction SilentlyContinue | Where-Object IsActive).Count)
       return V(g(r.before, "pua") === 1 ? "ok" : "fixed", g(r.before, "pua") === 1 ? "pua_clean" : "pua_on_clean");
     }
   },
+  // The shield's "Harden Windows": Defender's own extra layers, in one administrator approval.
+  // Network protection blocks dangerous sites for EVERY app (browsers, games, mail…) using Microsoft's
+  // reputation service; PUA blocking stops adware bundles; a higher cloud level blocks unknown files
+  // faster. Nothing here sends files to anyone that Defender wasn't already allowed to send.
+  "shield-harden": {
+    label: "Harden Windows' antivirus (network protection, unwanted apps, cloud blocking)", tier: "safe", admin: true, timeoutMs: 5 * 60000,
+    check: String.raw`$p = Get-MpPreference; $s = Get-MpComputerStatus
+@{ mode = [string]$s.AMRunningMode; pua = [int]$p.PUAProtection; net = [int]$p.EnableNetworkProtection; cloud = [int]$p.CloudBlockLevel; maps = [int]$p.MAPSReporting; rt = [bool]$s.RealTimeProtectionEnabled }`,
+    run: String.raw`if ((Get-MpComputerStatus).AMRunningMode -ne 'Normal') { throw 'Microsoft Defender is not the active antivirus' }
+Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction SilentlyContinue
+Set-MpPreference -PUAProtection Enabled -ErrorAction Stop
+Set-MpPreference -EnableNetworkProtection Enabled -ErrorAction Stop
+if ((Get-MpPreference).MAPSReporting -eq 0) { Set-MpPreference -MAPSReporting Advanced -ErrorAction SilentlyContinue }
+Set-MpPreference -CloudBlockLevel High -ErrorAction SilentlyContinue
+Update-MpSignature -ErrorAction SilentlyContinue`,
+    judge: (r) => {
+      if (g(r.before, "mode") && g(r.before, "mode") !== "Normal") return V("failed", "defender_not_active", { mode: g(r.before, "mode") });
+      if (r.err && !g(r.after, "net")) return V("failed", "harden_failed", { msg: String(r.err).slice(0, 160) });
+      const ok = g(r.after, "pua") === 1 && g(r.after, "net") === 1;
+      const was = g(r.before, "pua") === 1 && g(r.before, "net") === 1 && g(r.before, "cloud") >= 2;
+      return ok ? V(was ? "ok" : "fixed", was ? "harden_already" : "hardened") : V("partial", "harden_partial");
+    }
+  },
+  // Ransomware protection of Documents, Pictures, Desktop… (Controlled Folder Access). Off by default:
+  // an unknown program that saves into those folders is blocked until allowed in Windows Security.
+  "cfa-on": {
+    label: "Protect my folders against ransomware (Controlled Folder Access)", tier: "risky", admin: true, timeoutMs: 120000,
+    check: String.raw`@{ cfa = [int](Get-MpPreference).EnableControlledFolderAccess }`,
+    run: String.raw`Set-MpPreference -EnableControlledFolderAccess Enabled -ErrorAction Stop`,
+    judge: (r) => (g(r.after, "cfa") === 1 ? V(g(r.before, "cfa") === 1 ? "ok" : "fixed", "cfa_on") : V("failed", "cfa_failed", { msg: String(r.err || "").slice(0, 160) }))
+  },
+  "cfa-off": {
+    label: "Turn off ransomware folder protection", tier: "risky", admin: true, timeoutMs: 120000,
+    check: String.raw`@{ cfa = [int](Get-MpPreference).EnableControlledFolderAccess }`,
+    run: String.raw`Set-MpPreference -EnableControlledFolderAccess Disabled -ErrorAction Stop`,
+    judge: (r) => (g(r.after, "cfa") === 0 ? V("fixed", "cfa_off") : V("failed", "cfa_failed", { msg: String(r.err || "").slice(0, 160) }))
+  },
+  "realtime-on": {
+    label: "Turn Microsoft Defender real-time protection back on", tier: "safe", admin: true, timeoutMs: 120000,
+    check: String.raw`@{ rt = [bool](Get-MpComputerStatus).RealTimeProtectionEnabled }`,
+    run: String.raw`Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop`,
+    judge: (r) => (g(r.after, "rt") === true ? V(g(r.before, "rt") === true ? "ok" : "fixed", "realtime_on") : V("failed", "realtime_blocked"))
+  },
   "pua-on": { label: "Block potentially unwanted apps (adware, bundled junk)", tier: "risky", admin: true, cmd: "Set-MpPreference -PUAProtection Enabled", check: `@{ v = [int](Get-MpPreference).PUAProtection }`, run: `Set-MpPreference -PUAProtection Enabled -ErrorAction Stop`, judge: judgeSetting(1) },
   "cfa-on": { label: "Turn on ransomware protection (Controlled Folder Access)", tier: "risky", admin: true, cmd: "Set-MpPreference -EnableControlledFolderAccess Enabled", check: `@{ v = [int](Get-MpPreference).EnableControlledFolderAccess }`, run: `Set-MpPreference -EnableControlledFolderAccess Enabled -ErrorAction Stop`, judge: judgeSetting(1) },
   "uac-on": { label: "Turn User Account Control back on (needs a reboot)", tier: "risky", admin: true, cmd: "Set-ItemProperty HKLM:\\…\\Policies\\System EnableLUA 1", check: regCheck("HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", "EnableLUA"), run: `Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' -Name EnableLUA -Value 1 -Type DWord -ErrorAction Stop`, judge: judgeSetting(1, true) },

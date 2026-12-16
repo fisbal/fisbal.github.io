@@ -1526,6 +1526,7 @@ function rerenderAll(){
   if(typeof autoRerender === "function") autoRerender();
   if(typeof thLocalInit === "function") thLocalInit();
   if(typeof tfrRender === "function") tfrRender();
+  if(typeof shRerender === "function") shRerender();
 }
 
 function boot(initial){

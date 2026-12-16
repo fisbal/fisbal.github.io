@@ -18,6 +18,7 @@ if (connect) connect.init(cfg);
 // Same opt-in: automatic mode (background checks, safe auto-repairs, nightly maintenance task).
 const auto = cfg.diagnostics && process.platform === "win32" ? require("./auto") : null;
 const START_HIDDEN = !!(auto && auto.startedHidden());
+const shield = cfg.diagnostics && process.platform === "win32" ? require("./shield") : null;
 const BAR = 36;
 const MAC = process.platform === "darwin";
 const LOCAL = !cfg.url;
@@ -177,6 +178,12 @@ if (diagnostics) {
     if (op === "last") return auto.lastResult();
     return { error: "unknown" };
   });
+  // The shield: state, settings, quarantine, link/text checks (see shield.js).
+  ipcMain.handle("techfix:shield", async (e, op, payload) => {
+    if (!fromOurView(e)) return { error: "unauthorized" };
+    if (!shield) return { supported: false };
+    return shield.handle(String(op || ""), payload && typeof payload === "object" ? payload : {});
+  });
   // "Close a program": the user's heaviest programs, closed normally or (confirmed) forced.
   ipcMain.handle("techfix:proc", async (e, op, payload) => {
     if (!fromOurView(e)) return { error: "unauthorized" };
@@ -222,6 +229,9 @@ app.whenReady().then(() => {
   createWindow();
   updater.start();
   if (auto) auto.init({ diagnostics, repair: require("./repair"), getWin: () => win, showWin,
+    send: (ch, d) => { try { if (view && !view.webContents.isDestroyed()) view.webContents.send(ch, d); } catch (_) {} } });
+  // Always-on shield (downloads, clipboard, USB keys, start-up programs) while TechFix is installed.
+  if (shield) shield.init({ getWin: () => win, showWin, background: (on) => auto && auto.setShieldBackground(on),
     send: (ch, d) => { try { if (view && !view.webContents.isDestroyed()) view.webContents.send(ch, d); } catch (_) {} } });
 });
 

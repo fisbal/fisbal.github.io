@@ -1,0 +1,296 @@
+"use strict";
+// ============================================================================================
+// TechFix shield — rules. The link and scam rules are In 1 Suite's shield (fisbal/oi1
+// src/shell/shield/links.ts, scam.ts), ported to plain JavaScript so both apps judge the same way.
+// The file inspector is In 1 Suite's scan.ts rebuilt for Node (no JSZip: the zip directory is read
+// directly and small parts are inflated with zlib), plus Windows-only checks: where a download came
+// from (the Mark-of-the-Web the browser writes) and right-to-left-override file names.
+// Nothing here runs a file or goes on the network.
+// ============================================================================================
+const zlib = require("zlib");
+const RANK = { ok: 0, info: 1, warn: 2, danger: 3 };
+const worst = (fs) => fs.reduce((w, f) => (RANK[f.level] > RANK[w] ? f.level : w), "ok");
+
+// Bouclier, part 2: is this link a trap? Instant, offline checks first (the tricks phishing kits use), then the
+// world lists of dangerous sites, updated every day (feed.ts). Sources: APWG Phishing Activity Trends; Google Safe
+// Browsing and Microsoft SmartScreen documentation; Unicode TR #39 (confusable characters, homographs);
+// CISA / ANSSI / Centre canadien pour la cybersécurité advice on phishing links.
+
+
+// Brands copied most often by phishing pages (APWG, Check Point brand phishing reports), with their real domains.
+const BRANDS = {
+  paypal: ['paypal.com', 'paypal.me'], microsoft: ['microsoft.com', 'live.com', 'office.com', 'outlook.com', 'microsoftonline.com', 'office365.com', 'azure.com', 'xbox.com', 'windows.com', 'bing.com', 'msn.com'],
+  office: ['office.com', 'microsoft.com'], outlook: ['outlook.com', 'live.com', 'office.com'], apple: ['apple.com', 'icloud.com'], icloud: ['icloud.com', 'apple.com'],
+  google: ['google.com', 'gmail.com', 'youtube.com', 'google.ca', 'google.fr', 'googleusercontent.com', 'goo.gl', 'g.co'], gmail: ['gmail.com', 'google.com'],
+  amazon: ['amazon.com', 'amazon.ca', 'amazon.fr', 'amazon.de', 'amazon.es', 'amazon.co.uk', 'amazonaws.com', 'amzn.to'], netflix: ['netflix.com'], facebook: ['facebook.com', 'fb.com', 'fb.me', 'meta.com'],
+  instagram: ['instagram.com'], whatsapp: ['whatsapp.com', 'wa.me'], linkedin: ['linkedin.com', 'lnkd.in'], dhl: ['dhl.com', 'dhl.de', 'dhl.fr', 'dhl.ca'], fedex: ['fedex.com'], ups: ['ups.com'],
+  postescanada: ['canadapost-postescanada.ca', 'canadapost.ca', 'postescanada.ca'], canadapost: ['canadapost-postescanada.ca', 'canadapost.ca'], laposte: ['laposte.fr', 'laposte.net'], colissimo: ['colissimo.fr', 'laposte.fr'],
+  chronopost: ['chronopost.fr'], usps: ['usps.com'], dropbox: ['dropbox.com'], docusign: ['docusign.com', 'docusign.net'], adobe: ['adobe.com'], github: ['github.com', 'github.io', 'githubusercontent.com'],
+  binance: ['binance.com'], coinbase: ['coinbase.com'], metamask: ['metamask.io'], ledger: ['ledger.com'], steam: ['steampowered.com', 'steamcommunity.com'], roblox: ['roblox.com'],
+  desjardins: ['desjardins.com'], rbc: ['rbc.com', 'rbcroyalbank.com'], bmo: ['bmo.com'], scotiabank: ['scotiabank.com'], tdbank: ['td.com', 'tdbank.com'], cibc: ['cibc.com'], interac: ['interac.ca'],
+  canada: ['canada.ca', 'gc.ca'], arc: ['canada.ca'], cra: ['canada.ca'], ameli: ['ameli.fr'], impots: ['impots.gouv.fr', 'gouv.fr'], caf: ['caf.fr'], antai: ['antai.gouv.fr', 'gouv.fr'], franceconnect: ['franceconnect.gouv.fr', 'gouv.fr'],
+  creditagricole: ['credit-agricole.fr', 'credit-agricole.com'], bnpparibas: ['bnpparibas', 'bnpparibas.com', 'mabanque.bnpparibas'], societegenerale: ['societegenerale.fr', 'societegenerale.com'], labanquepostale: ['labanquepostale.fr'],
+  chase: ['chase.com'], wellsfargo: ['wellsfargo.com'], bankofamerica: ['bankofamerica.com'], santander: ['santander.com', 'santander.es', 'santander.co.uk'], ing: ['ing.com', 'ing.de', 'ing.es', 'ing.fr'],
+  sparkasse: ['sparkasse.de'], postbank: ['postbank.de'], caixabank: ['caixabank.es'], bbva: ['bbva.es', 'bbva.com'], itau: ['itau.com.br'], bradesco: ['bradesco.com.br'], nubank: ['nubank.com.br'],
+  mercadolibre: ['mercadolibre.com', 'mercadolivre.com.br'], correos: ['correos.es'], ctt: ['ctt.pt'], visa: ['visa.com'], mastercard: ['mastercard.com'], americanexpress: ['americanexpress.com', 'amex.com'],
+  wetransfer: ['wetransfer.com'], onedrive: ['onedrive.live.com', 'live.com', 'microsoft.com'], sharepoint: ['sharepoint.com', 'microsoft.com'], yahoo: ['yahoo.com'], orange: ['orange.fr', 'orange.com'],
+  free: ['free.fr'], sfr: ['sfr.fr'], bouygues: ['bouyguestelecom.fr'], bell: ['bell.ca'], rogers: ['rogers.com'], telus: ['telus.com'], vinted: ['vinted.fr', 'vinted.com'], leboncoin: ['leboncoin.fr'],
+  claude: ['claude.ai', 'anthropic.com'], openai: ['openai.com', 'chatgpt.com'], chatgpt: ['chatgpt.com', 'openai.com'], officein1: ['fisbal.github.io'],
+};
+
+const SHORTENERS = ['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'is.gd', 'cutt.ly', 'rb.gy', 'ow.ly', 'shorturl.at', 'tiny.cc', 'buff.ly', 'rebrand.ly', 'bl.ink', 't.ly', 's.id', 'v.gd', 'qrco.de', 'shorturl.gg', 'urlz.fr', 'lnkd.in', 'amzn.to'];
+// Top-level domains with the highest share of abuse (Spamhaus "most abused TLDs", Interisle Phishing Landscape).
+const RISKY_TLDS = ['zip', 'mov', 'top', 'xyz', 'click', 'country', 'gq', 'tk', 'ml', 'cf', 'ga', 'work', 'support', 'rest', 'cam', 'icu', 'buzz', 'monster', 'cyou', 'sbs', 'cfd', 'lol', 'quest', 'bond', 'beauty', 'hair', 'skin', 'makeup', 'boats', 'autos', 'loan', 'win', 'bid', 'kim', 'men', 'date', 'review', 'party', 'science', 'trade', 'webcam', 'stream', 'gdn', 'ru.com'];
+const LURE_WORDS = /(log-?in|sign-?in|verif|secure|account|update|confirm|unlock|suspend|wallet|password|passwd|banking|billing|invoice|refund|rembours|remboll|colis|livraison|parcel|delivery|paiement|payment|factura|fatura|konto|anmeld)/i;
+const SECOND_LEVEL = new Set(['co', 'com', 'net', 'org', 'gov', 'gouv', 'ac', 'edu', 'qc', 'on', 'bc']);
+
+/** "login.secure.paypal.com" -> "paypal.com"; "a.b.co.uk" -> "b.co.uk" (enough for warnings, no full Public Suffix List). */
+function siteOf(host) {
+  const p = host.split('.');
+  if (p.length <= 2) return host;
+  const n = SECOND_LEVEL.has(p[p.length - 2]) && p[p.length - 1].length === 2 ? 3 : 2;
+  return p.slice(-n).join('.');
+}
+
+const unconfuse = (s) => s.replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/0/g, 'o').replace(/1/g, 'l').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't').replace(/8/g, 'b').replace(/\$/g, 's').replace(/[-_.]/g, '');
+
+function editDistance(a, b, max = 2) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+const ownedBy = (host, domains) => domains.some(d => host === d || host.endsWith(`.${d}`));
+const isKnownSite = (host) => Object.values(BRANDS).some(ds => ownedBy(host, ds));
+
+/** Instant checks, no network. */
+function checkLink(raw, shownText) {
+  const out = [];
+  const trimmed = raw.trim();
+  const scheme = trimmed.match(/^([a-z][a-z0-9+.-]*):/i)?.[1]?.toLowerCase() ?? '';
+  if (['javascript', 'vbscript', 'data', 'file', 'ms-msdt', 'search-ms', 'ms-officecmd'].includes(scheme)) {
+    return { url: trimmed, host: '', level: 'danger', findings: [{ level: 'danger', code: 'scheme', detail: scheme }] };
+  }
+  let u;
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`); } catch { return { url: trimmed, host: '', level: 'ok', findings: [] }; }
+  if (!/^https?:$/.test(u.protocol)) return { url: trimmed, host: '', level: 'ok', findings: [] };
+  const host = u.hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
+  const site = siteOf(host);
+  const known = isKnownSite(host);
+  if (u.protocol === 'http:' && !/^(localhost|127\.|192\.168\.|10\.)/.test(host)) out.push({ level: 'info', code: 'http' });
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith('[')) out.push({ level: 'warn', code: 'ip' });
+  if (u.username || u.password || /^https?:\/\/[^/]*@/i.test(trimmed)) out.push({ level: 'danger', code: 'userinfo' });
+  if (host.split('.').some(l => l.startsWith('xn--'))) out.push({ level: 'warn', code: 'punycode' });
+  if (SHORTENERS.includes(host)) out.push({ level: 'info', code: 'shortener' });
+  const tld = host.split('.').pop() ?? '';
+  if (RISKY_TLDS.includes(tld)) out.push({ level: 'info', code: 'tld', detail: `.${tld}` });
+  if (host.split('.').length > 5 || host.length > 60) out.push({ level: 'info', code: 'longHost' });
+  if (!known) {
+    // A brand in the name but not the brand's own site: paypal.com.secure-login.xyz, amazon-refund.top…
+    const flat = unconfuse(host);
+    for (const [brand, domains] of Object.entries(BRANDS)) {
+      if (brand.length < 4) continue;
+      const label = unconfuse(site.split('.')[0]);
+      if (flat.includes(brand) && !ownedBy(host, domains)) { out.push({ level: 'danger', code: 'brand', detail: domains[0] }); break; }
+      if (label !== brand && label.length >= 5 && editDistance(label, brand) <= (brand.length > 7 ? 2 : 1)) { out.push({ level: 'danger', code: 'lookalike', detail: domains[0] }); break; }
+    }
+    if (LURE_WORDS.test(host) || (LURE_WORDS.test(u.pathname) && out.length)) out.push({ level: 'info', code: 'lure' });
+  }
+  if (shownText) {
+    const m = shownText.trim().match(/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/:?#]|$)/i);
+    if (m) {
+      const shown = m[1].toLowerCase().replace(/^www\./, '');
+      if (siteOf(shown) !== site) out.push({ level: 'danger', code: 'textMismatch', detail: shown });
+    }
+  }
+  // Several small signs together are worth a warning.
+  const infos = out.filter(f => f.level === 'info').length;
+  if (infos >= 3 && worst(out) === 'info') out.push({ level: 'warn', code: 'many' });
+  return { url: u.href, host, level: worst(out), findings: out };
+}
+
+/** Every link written in a text (http…, www.…, and bare domains with a path). */
+function linksIn(text) {
+  const found = text.match(/\b(?:https?:\/\/|www\.)[^\s<>"')\]]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|info|xyz|top|click|ru|cn|tk|ml|ga|cf|gq|io|co|me|ly|fr|ca|de|es|pt|br|online|site|shop|live|app)\/[^\s<>"')\]]*/gi) ?? [];
+  return [...new Set(found.map(s => s.replace(/[.,;:!?]+$/, '')))].slice(0, 200);
+}
+
+// Bouclier, part 3: does this text look like a scam? Patterns of the frauds that cost people the most
+// (FBI IC3 Internet Crime Report, FTC Consumer Sentinel, Centre antifraude du Canada, cybermalveillance.gouv.fr,
+// Europol IOCTA): fake bank/government/parcel messages, gift-card and crypto payments, "change of bank details"
+// (business email compromise), fake tech support, prizes and inheritances, sextortion, codes asked for.
+// Each family needs real signs together; one word alone never raises an alarm.
+
+
+const FAMILIES = [
+  { code: 'urgent', weight: 1, re: /\b(urgent|immediately|within 24 ?h(ours)?|last (warning|notice)|final notice|imm[ée]diatement|sous 24 ?h|dernier (avis|rappel)|d[ée]lai de \d+ ?h|inmediatamente|en 24 ?horas|[úu]ltimo aviso|imediatamente|em 24 ?horas|[úu]ltimo aviso|sofort|innerhalb von 24 ?stunden|letzte mahnung)\b/i },
+  { code: 'suspended', weight: 2, re: /\b(account (has been |will be )?(suspended|locked|blocked|disabled|closed)|unusual (sign-?in|activity)|compte (a [ée]t[ée] |sera )?(suspendu|bloqu[ée]|d[ée]sactiv[ée]|ferm[ée])|activit[ée] inhabituelle|cuenta (ha sido |ser[áa] )?(suspendida|bloqueada)|conta (foi |ser[áa] )?(suspensa|bloqueada)|konto (wurde |wird )?(gesperrt|deaktiviert|eingeschr[äa]nkt))\b/i },
+  { code: 'giftcard', weight: 3, re: /\b(gift ?cards?|itunes card|google play card|steam card|amazon card|cartes?[- ]cadeaux?|carte (google play|apple|steam|amazon)|tarjetas? regalo|cart[ãa]o[- ]presente|gutschein ?karten?|paysafecard|neosurf|transcash|pcs mastercard)\b/i },
+  { code: 'crypto', weight: 2, re: /\b(bitcoin|btc|usdt|ethereum|crypto ?(wallet|monnaie|moneda|moeda|w[äa]hrung)|wallet address|adresse (du |de )?portefeuille|seed phrase|phrase de r[ée]cup[ée]ration|recovery phrase|send (the )?(btc|crypto)|western union|moneygram)\b/i },
+  { code: 'bankChange', weight: 3, re: /\b(new (bank|banking) details|changed? (our|my) (bank|account) details|nouveau (rib|iban)|nouvelles coordonn[ée]es bancaires|changement de (rib|banque)|nuevo (iban|n[úu]mero de cuenta)|novos dados banc[áa]rios|neue bankverbindung|ge[äa]nderte bankverbindung)\b/i },
+  { code: 'secret', weight: 2, re: /\b(keep (this|it) (confidential|between us)|do not (tell|discuss) (anyone|with)|strictement confidentiel|n'en parle[sz]? [àa] personne|ne (le )?dites [àa] personne|confidencial|n[ãa]o conte a ningu[ée]m|streng vertraulich|sag es niemandem)\b/i },
+  { code: 'code', weight: 3, re: /\b((send|give|share|tell) (me|us) (the |your )?(code|otp|verification code|password|pin)|(envoie|envoyez|donne[sz]?|communique[sz]?)[- ]?(moi|nous) (le |votre |ton )?(code|mot de passe)|code (re[çc]u|de v[ée]rification) par sms|c[óo]digo de verificaci[óo]n|c[óo]digo (sms|de verifica[çc][ãa]o)|best[äa]tigungscode|tan[- ]?nummer)\b/i },
+  { code: 'prize', weight: 2, re: /\b(you (have )?won|winner|lottery|jackpot|inheritance|beneficiary of|vous avez gagn[ée]|gagnant|loterie|h[ée]ritage|b[ée]n[ée]ficiaire d|ha ganado|loter[íi]a|herencia|voc[êe] ganhou|heran[çc]a|sie haben gewonnen|gewinner|erbschaft)\b/i },
+  { code: 'fee', weight: 2, re: /\b(processing fee|customs fee|delivery fee|small fee|frais (de (douane|livraison|dossier|traitement))|droits de douane|tasa de (aduana|env[íi]o)|taxa (alfandeg[áa]ria|de entrega)|zollgeb[üu]hr|versandgeb[üu]hr)\b/i },
+  { code: 'parcel', weight: 1, re: /\b(your (parcel|package)|delivery (failed|attempt)|votre colis|livraison (a )?[ée]chou[ée]|su paquete|seu pacote|ihr paket|zustellung)\b/i },
+  { code: 'authority', weight: 1, re: /\b(irs|cra|arc|hmrc|police|gendarmerie|interpol|fbi|impots|imp[ôo]ts|ameli|caf|antai|hacienda|receita federal|finanzamt|bundespolizei|agence du revenu)\b/i },
+  { code: 'techSupport', weight: 2, re: /\b(your (computer|pc|device) (is|has been) (infected|hacked|blocked)|call (microsoft|apple) support|votre (ordinateur|pc|appareil) (est|a [ée]t[ée]) (infect[ée]|pirat[ée]|bloqu[ée])|appelez le support|su (ordenador|equipo) est[áa] infectado|seu computador est[áa] infectado|ihr (computer|pc) (ist|wurde) infiziert)\b/i },
+  { code: 'sextortion', weight: 3, re: /\b(i (have )?recorded you|webcam|intimate (video|photos)|j'ai (enregistr[ée]|film[ée]) (ta|votre)|vid[ée]o intime|te he grabado|gravei voc[êe]|ich habe (dich|sie) aufgenommen)\b/i },
+  { code: 'remoteTool', weight: 2, re: /\b(anydesk|teamviewer|ultraviewer|quick ?support|rustdesk|supremo)\b/i },
+  { code: 'romance', weight: 1, re: /\b(my love|my dear|mon amour|ma ch[ée]rie|mi amor|meu amor|mein schatz)\b[\s\S]{0,200}\b(money|argent|dinero|dinheiro|geld|transfer|virement|transferencia|transfer[êe]ncia|[üu]berweisung)\b/i },
+  { code: 'investment', weight: 2, re: /\b(guaranteed (returns?|profit)|double your (money|investment)|rendement garanti|doubler (votre|ton) (argent|investissement)|rentabilidad garantizada|retorno garantido|garantierte rendite)\b/i },
+];
+
+
+/** Scam signs in a text. */
+function checkText(text) {
+  const t = text.slice(0, 200_000);
+  const findings = [];
+  let score = 0;
+  for (const f of FAMILIES) {
+    const m = t.match(f.re);
+    if (m) { score += f.weight; findings.push({ level: 'info', code: f.code, detail: m[0].slice(0, 60) }); }
+  }
+  // Signs that only mean something together: urgency/authority alone is everyday mail.
+  const families = findings.length;
+  const level = score >= 5 && families >= 2 ? 'danger' : score >= 3 && families >= 2 ? 'warn' : score >= 3 ? 'info' : 'ok';
+  for (const f of findings) f.level = level === 'ok' ? 'info' : level;
+  return { level, score, findings: level === 'ok' ? [] : findings };
+}
+
+/* ---------------------------------- files ---------------------------------- */
+const ext = (name) => (String(name).toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || "";
+const OFFICE_ZIP = ["docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "xlsb", "pptx", "pptm", "potx", "potm", "ppsx", "ppsm", "odt", "ods", "odp"];
+const MACRO_EXT = ["docm", "dotm", "xlsm", "xltm", "xlsb", "xlam", "pptm", "potm", "ppsm", "ppam"];
+const PROGRAM_EXT = ["exe", "scr", "com", "msi", "msix", "appx", "pif", "cpl", "jar"];
+const SCRIPT_EXT = ["bat", "cmd", "ps1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "reg", "lnk", "url", "iso", "img", "vhd", "vhdx"];
+const RUNNABLE_EXT = PROGRAM_EXT.concat(SCRIPT_EXT, ["dll"]);
+const DOC_EXT = OFFICE_ZIP.concat(["doc", "xls", "ppt", "pdf", "rtf", "txt", "jpg", "jpeg", "png", "gif", "mp3", "mp4", "zip", "csv"]);
+
+function sniff(b) {
+  const s = (i, str) => [...str].every((c, k) => b[i + k] === c.charCodeAt(0));
+  if (s(0, "MZ")) return "exe";
+  if (b[0] === 0x7f && s(1, "ELF")) return "elf";
+  if (s(0, "#!")) return "script";
+  if (s(0, "PK\x03\x04") || s(0, "PK\x05\x06")) return "zip";
+  if (b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) return "ole";
+  if (s(0, "%PDF") || b.subarray(0, 1024).toString("latin1").includes("%PDF-")) return "pdf";
+  if (s(0, "{\\rt")) return "rtf";
+  if (s(0, "\x89PNG") || s(0, "GIF8") || (b[0] === 0xff && b[1] === 0xd8)) return "image";
+  return "other";
+}
+
+// The zip's own table of contents (end of the file), entries read only when small.
+function zipEntries(buf) {
+  const min = Math.max(0, buf.length - 65557);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= min; i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) return null;
+  const count = buf.readUInt16LE(eocd + 10), cdOff = buf.readUInt32LE(eocd + 16);
+  const out = [];
+  let p = cdOff;
+  for (let n = 0; n < count && p + 46 <= buf.length; n++) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20), usize = buf.readUInt32LE(p + 24);
+    const nl = buf.readUInt16LE(p + 28), xl = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), lho = buf.readUInt32LE(p + 42);
+    out.push({ name: buf.toString("utf8", p + 46, p + 46 + nl), method, csize, usize, lho });
+    p += 46 + nl + xl + cl;
+  }
+  return out;
+}
+function zipRead(buf, e) {
+  try {
+    if (e.usize > 8 * 1024 * 1024 || buf.readUInt32LE(e.lho) !== 0x04034b50) return "";
+    const start = e.lho + 30 + buf.readUInt16LE(e.lho + 26) + buf.readUInt16LE(e.lho + 28);
+    const data = buf.subarray(start, start + e.csize);
+    return (e.method === 8 ? zlib.inflateRawSync(data, { maxOutputLength: 8 * 1024 * 1024 }) : data).toString("utf8");
+  } catch (_) { return ""; }
+}
+function scanZip(buf, name, out) {
+  const files = zipEntries(buf);
+  if (!files) { out.push({ level: "warn", code: "broken" }); return; }
+  if (files.length > 20000) out.push({ level: "danger", code: "zipbomb", detail: String(files.length) });
+  let total = 0;
+  for (const f of files) {
+    total += f.usize;
+    const p = f.name.replace(/\\/g, "/"), low = p.toLowerCase();
+    if (p.startsWith("/") || p.split("/").includes("..")) out.push({ level: "danger", code: "traversal", detail: p });
+    if (/vbaproject\.bin$|vbadata\.xml$/.test(low)) out.push({ level: "warn", code: "macro", detail: p });
+    else if (/(^|\/)(embeddings|activex)\//.test(low) || /oleobject\d*\.bin$/.test(low)) out.push({ level: "warn", code: "ole", detail: p });
+    else if (RUNNABLE_EXT.includes(ext(low))) out.push({ level: OFFICE_ZIP.includes(ext(name)) ? "danger" : "warn", code: "program", detail: p });
+    if (/\.rels$/.test(low)) {
+      const xml = zipRead(buf, f);
+      for (const m of xml.matchAll(/<Relationship\b[^>]*>/g)) {
+        const r = m[0];
+        if (!/TargetMode\s*=\s*"External"/i.test(r)) continue;
+        const target = (r.match(/Target\s*=\s*"([^"]*)"/i) || [])[1] || "", type = (r.match(/Type\s*=\s*"([^"]*)"/i) || [])[1] || "";
+        if (/^(mhtml|ms-msdt|ms-|search-ms|file:|\\\\)/i.test(target) || /oleObject|attachedTemplate|frame/i.test(type)) out.push({ level: "danger", code: "remote", detail: target.slice(0, 120) });
+      }
+    }
+    if (/^(word\/(document|header\d*|footer\d*)\.xml|xl\/externallinks\/.*\.xml)$/.test(low)) {
+      const xml = zipRead(buf, f);
+      if (/\bDDE(AUTO)?\b/.test(xml) && /instrText|fldSimple|ddeLink/i.test(xml)) out.push({ level: "danger", code: "dde" });
+    }
+  }
+  const ratio = buf.length ? total / buf.length : 0;
+  if (total > 600 * 1048576 || (ratio > 200 && total > 50 * 1048576)) out.push({ level: "danger", code: "zipbomb", detail: Math.round(total / 1048576) + " MB" });
+  if (MACRO_EXT.includes(ext(name)) && !out.some((f) => f.code === "macro")) out.push({ level: "info", code: "macroType" });
+}
+function scanPdf(text, out) {
+  const n = (re) => (text.match(re) || []).length;
+  if (n(/\/JavaScript\b|\/JS\b/g)) out.push({ level: "warn", code: "pdfJs" });
+  if (n(/\/Launch\b/g)) out.push({ level: "danger", code: "pdfLaunch" });
+  if (n(/\/EmbeddedFiles?\b/g)) out.push({ level: "warn", code: "pdfEmbedded" });
+  if (n(/\/OpenAction\b|\/AA\b/g) && n(/\/JavaScript\b|\/JS\b|\/Launch\b|\/URI\b|\/SubmitForm\b/g)) out.push({ level: "warn", code: "pdfAuto" });
+}
+function scanOle(text, name, out) {
+  const u16 = (s) => [...s].map((c) => c + "\0").join("");
+  if (text.includes(u16("_VBA_PROJECT")) || text.includes(u16("VBA")) || text.includes(u16("Macros"))) out.push({ level: "warn", code: "macro" });
+  if (text.includes(u16("ObjectPool")) || text.includes(u16("\x01Ole10Native"))) out.push({ level: "warn", code: "ole" });
+}
+
+/** Looks inside a downloaded file. Never runs anything. A normal installer (.exe/.msi) is NOT
+ *  flagged by itself — Microsoft Defender's scan and the source site decide for those. */
+function scanFile(name, buf) {
+  const kind = sniff(buf), e = ext(name), out = [];
+  // "facture.pdf.exe", right-to-left override ("cod.exe" shown as "exe.doc"), a document that is a program.
+  if (/\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|txt|mp3|mp4|zip|rar)\.(exe|scr|com|bat|cmd|js|jse|vbs|vbe|hta|lnk|pif|cpl|msi|ps1)$/i.test(name)) out.push({ level: "danger", code: "doubleExt", detail: name });
+  if (/[‮‭‏]/.test(name)) out.push({ level: "danger", code: "rtlo", detail: name });
+  if (["exe", "elf"].includes(kind) && !RUNNABLE_EXT.includes(e) && e !== "dll" && e !== "sys") out.push({ level: "danger", code: "disguised", detail: kind });
+  if (OFFICE_ZIP.includes(e) && kind !== "zip" && kind !== "ole") out.push({ level: kind === "other" ? "warn" : "danger", code: "mismatch", detail: kind });
+  if (["js", "jse", "vbs", "vbe", "wsf", "hta"].includes(e)) out.push({ level: "warn", code: "script", detail: name });
+  if (["iso", "img", "vhd", "vhdx"].includes(e)) out.push({ level: "info", code: "diskImage" });
+  if (e === "lnk") out.push({ level: "warn", code: "shortcut" });
+  if (kind === "zip") scanZip(buf, name, out);
+  else if (kind === "ole") scanOle(buf.subarray(0, Math.min(buf.length, 4 * 1048576)).toString("latin1"), name, out);
+  else if (kind === "pdf") scanPdf(buf.toString("latin1"), out);
+  else if (kind === "rtf" && /\\objdata|\\objupdate|\\objautlink/i.test(buf.toString("latin1"))) out.push({ level: "danger", code: "rtfObject" });
+  else if (["html", "htm", "svg", "shtml", "xhtml"].includes(e)) {
+    const t = buf.subarray(0, 4 * 1048576).toString("utf8");
+    if (/<form\b[^>]*action=["']?https?:/i.test(t) && /type=["']?password/i.test(t)) out.push({ level: "danger", code: "htmlPhish" });
+    else if (e === "svg" && /<script\b|\son[a-z]+\s*=/i.test(t)) out.push({ level: "warn", code: "svgScript" });
+  }
+  const seen = new Set();
+  const findings = out.filter((f) => { const k = f.code + "|" + (f.detail || ""); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 30);
+  return { level: worst(findings), findings, kind, ext: e, program: PROGRAM_EXT.includes(e) || kind === "exe" };
+}
+
+/** The Mark-of-the-Web Windows browsers write next to a download: where it came from. */
+function parseMotw(text) {
+  const g = (k) => ((String(text || "").match(new RegExp("^" + k + "=(.*)$", "mi")) || [])[1] || "").trim();
+  return { zone: Number(g("ZoneId")) || null, host: g("HostUrl"), referrer: g("ReferrerUrl") };
+}
+
+/* ------------------------------- crypto clipper ------------------------------ */
+// Wallet addresses: clipboard-hijacking malware swaps the address you copied for the thief's.
+const WALLET = [["btc", /^(bc1[a-z0-9]{25,62}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/], ["eth", /^0x[a-fA-F0-9]{40}$/], ["trx", /^T[a-km-zA-HJ-NP-Z1-9]{33}$/],
+  ["xmr", /^[48][0-9AB][1-9A-HJ-NP-Za-km-z]{93}$/], ["ltc", /^(ltc1[a-z0-9]{25,62}|[LM][a-km-zA-HJ-NP-Z1-9]{26,33})$/], ["sol", /^[1-9A-HJ-NP-Za-km-z]{43,44}$/]];
+function walletKind(text) { const t = String(text || "").trim(); if (t.length > 120) return null; for (const [k, re] of WALLET) if (re.test(t)) return k; return null; }
+
+
+module.exports = { checkLink, linksIn, checkText, siteOf, isKnownSite, scanFile, parseMotw, walletKind, worst, _test: { zipEntries, sniff } };

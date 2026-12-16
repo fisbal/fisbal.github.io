@@ -114,10 +114,14 @@ function schedule() {
 // ------------------------------------------------------------------------------------------
 // Background (start with Windows, tray)
 // ------------------------------------------------------------------------------------------
+// The shield (shield.js) also needs TechFix running: background is on when either asks for it.
+let shieldBg = false;
+const wantBg = () => !!(S && (S.background || shieldBg));
+function setShieldBackground(on) { shieldBg = !!on; if (S) applyBackground(); }
 function applyBackground() {
   if (!WIN && process.platform !== "darwin") return;
-  try { app.setLoginItemSettings({ openAtLogin: !!S.background, args: ["--tf-background"] }); } catch (_) {}
-  if (S.background && !tray) {
+  try { app.setLoginItemSettings({ openAtLogin: wantBg(), args: ["--tf-background"] }); } catch (_) {}
+  if (wantBg() && !tray) {
     try {
       tray = new Tray(path.join(__dirname, "icon.png"));
       tray.setToolTip("TechFix");
@@ -129,7 +133,7 @@ function applyBackground() {
       ]));
       tray.on("click", () => D.showWin());
     } catch (_) {}
-  } else if (!S.background && tray) { tray.destroy(); tray = null; }
+  } else if (!wantBg() && tray) { tray.destroy(); tray = null; }
 }
 const startedHidden = () => process.argv.includes("--tf-background") || (() => {
   const f = path.join(app.getPath("userData"), "tf-start-hidden");
@@ -258,5 +262,5 @@ function init(deps) {
 
 module.exports = {
   init, checkNow, setSettings, publicState: () => publicState(), lastResult: () => lastResult,
-  startedHidden, markHiddenRestart, keepInTray: () => !!(S && S.background), quitting: false
+  startedHidden, markHiddenRestart, keepInTray: () => wantBg(), setShieldBackground, quitting: false
 };

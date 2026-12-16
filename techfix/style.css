@@ -742,3 +742,28 @@ button{ font-family: inherit; }
 .tfr-gauges b{ color: var(--text); }
 .tfr-sub{ font-size:12px; text-transform:uppercase; letter-spacing:.08em; color: var(--gold-2); margin:14px 0 6px; }
 .tfr-keys{ display:flex; flex-wrap:wrap; gap:6px; }
+
+/* ---------- TechFix shield (Security tab) ---------- */
+.sh{ margin-bottom:14px; border-color: rgba(212,169,74,.35); }
+.sh-switch{ display:flex; align-items:center; gap:8px; font-weight:600; font-size:13px; cursor:pointer; }
+.sh-switch input{ width:18px; height:18px; accent-color: var(--gold-2); }
+.sh-status{ font-weight:600; font-size:13.5px; padding:9px 12px; border-radius: var(--radius-s); margin-bottom:10px; }
+.sh-status.ok{ background: rgba(74,222,128,.08); color: var(--ok); }
+.sh-status.off{ background: rgba(230,80,80,.10); color: var(--crit); }
+.sh-tiles{ display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:12px; }
+.sh-tile{ background: var(--surface-2); border:1px solid var(--border); border-radius: var(--radius-s); padding:10px 12px; display:flex; flex-direction:column; }
+.sh-tile b{ font-size:22px; font-family: var(--mono, monospace); color: var(--text); }
+.sh-tile span{ font-size:12px; color: var(--text-dim); }
+.sh-h{ font-size:12px; text-transform:uppercase; letter-spacing:.08em; color: var(--gold-2); margin:6px 0; }
+.sh-row{ display:flex; gap:12px; align-items:center; justify-content:space-between; padding:6px 0; }
+.sh-row .btn{ flex:none; }
+.sh-layers{ display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:8px; }
+.sh-input{ resize:vertical; min-height:42px; }
+.sh-events{ display:flex; flex-direction:column; gap:6px; }
+.sh-ev{ display:flex; gap:10px; align-items:flex-start; padding:9px 11px; border-radius: var(--radius-s); background: var(--surface-2); border:1px solid var(--border); border-left-width:3px; margin-top:6px; }
+.sh-ev.bad{ border-left-color: var(--crit); } .sh-ev.warn{ border-left-color: var(--gold-2); } .sh-ev.ok{ border-left-color: var(--ok); }
+.sh-ev-body{ flex:1; min-width:0; }
+.sh-ev-title{ font-weight:600; font-size:13.5px; }
+.sh-ev .finding-meta{ word-break: break-word; }
+.sh-ev-btns{ display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+@media (max-width: 700px){ .sh-tiles{ grid-template-columns: repeat(2, 1fr); } .sh-row{ flex-direction:column; align-items:stretch; } }
