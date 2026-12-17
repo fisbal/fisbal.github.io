@@ -1,7 +1,7 @@
 {
-  "tag_name": "v0.1.564",
-  "name": "In 1 Suite 0.1.564",
-  "published_at": "2026-12-16T18:19:52Z",
+  "tag_name": "v0.1.577",
+  "name": "In 1 Suite 0.1.577",
+  "published_at": "2026-12-17T01:52:09Z",
   "assets": [
     {
       "name": "latest.json",
@@ -16,6 +16,10 @@
       "browser_download_url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1-mac.app.tar.gz.sig"
     },
     {
+      "name": "OfficeIn1-play.aab",
+      "browser_download_url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1-play.aab"
+    },
+    {
       "name": "OfficeIn1-Setup.exe",
       "browser_download_url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1-Setup.exe"
     },
@@ -26,6 +30,10 @@
     {
       "name": "OfficeIn1.apk",
       "browser_download_url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1.apk"
+    },
+    {
+      "name": "OfficeIn1.apk.idsig",
+      "browser_download_url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1.apk.idsig"
     },
     {
       "name": "OfficeIn1.dmg",
