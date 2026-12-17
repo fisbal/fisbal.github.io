@@ -55,6 +55,7 @@
         <h1 class="view-title">What's actually going on with this device</h1>
         <p class="view-sub">TechFix reads real, live signals this browser exposes — memory, storage pressure, network quality, battery — and proactively flags anything worth attention, matched against the knowledge base.</p>
       </div>
+      <div id="desc-panel"></div>
 
       <div class="panel" style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
         <div style="font-size:13px; color:var(--text-dim); max-width:52ch;">Nothing here reaches outside this browser tab or contacts any server — every reading comes from standard, permission-safe browser APIs on the device you're viewing this page from.</div>
@@ -198,6 +199,7 @@
 
       <div class="filter-row" id="kb-plat-filters"></div>
       <div class="filter-row" id="kb-sev-filters"></div>
+      <div id="kb-desc"></div>
       <div class="result-count" id="kb-result-count"></div>
       <div class="kb-list" id="kb-list"></div>
     </section>
@@ -222,6 +224,7 @@
 <script src="fixit.js"></script>
 <script src="procs-ui.js"></script>
 <script src="shield-ui.js"></script>
+<script src="describe.js"></script>
 <script src="security-ui.js"></script>
 <script src="device-ui.js"></script>
 <script src="connect-web.js"></script>

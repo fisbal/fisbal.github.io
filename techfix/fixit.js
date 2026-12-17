@@ -252,6 +252,11 @@ const TF_STATE = {
 // One sentence per verdict code (repair.js), translated in strings.js.
 const TF_RESULT = {
   opened: "Opened — finish the change on that screen",
+  filterkeys_off: "Filter Keys is now off — keys respond right away", filterkeys_was_off: "Filter Keys was already off",
+  keyboard_fast: "The keyboard now reacts and repeats at full speed", text_input_restarted: "Windows' typing services were restarted",
+  power_balanced: "Switched to the Balanced plan ({plan}) — the processor runs at full speed again", power_not_saver: "Already on a normal power plan ({plan})",
+  restart_scheduled: "The PC restarts in 1 minute — save your work now", restart_already: "A restart was already scheduled",
+  drive_optimized: "The drive was optimized by Windows", optimize_failed: "Windows couldn't optimize the drive: {msg}",
   svc_running: "{name} is running", svc_not_running: "Still not running: {name}", svc_started: "Started: {name}",
   already_set: "Already in the safe setting — nothing to change", setting_changed: "Setting changed and confirmed",
   setting_blocked: "Windows refused the change (a policy or another security app is blocking it)",

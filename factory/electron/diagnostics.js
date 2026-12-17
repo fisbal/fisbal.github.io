@@ -135,7 +135,11 @@ $pending = $false
 if (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending") { $pending = $true }
 if (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired") { $pending = $true }
 $r.pendingReboot = $pending
-try { $r.startupCount = (Get-CimInstance Win32_StartupCommand | Measure-Object).Count } catch { $r.startupCount = $null }
+try { $r.startupCount = (Get-CimInstance Win32_StartupCommand | Measure-Object).Count
+  # Entries switched off in Task Manager / TechFix still exist — count only the ones that run
+  $off = 0; foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved')) { foreach ($sub in 'Run', 'Run32', 'StartupFolder') {
+    $i = Get-Item -LiteralPath "$k\$sub" -ErrorAction SilentlyContinue; if ($i) { foreach ($n in $i.GetValueNames()) { $v = $i.GetValue($n); if ($v -is [byte[]] -and $v.Length -and ($v[0] -band 1)) { $off++ } } } } }
+  $r.startupCount = [math]::Max(0, $r.startupCount - $off) } catch { $r.startupCount = $null }
 try { $r.netOnline = Test-Connection -ComputerName "1.1.1.1" -Count 1 -Quiet -ErrorAction Stop } catch { $r.netOnline = $false }
 try { $null = Resolve-DnsName "example.com" -ErrorAction Stop; $r.dnsOk = $true } catch { $r.dnsOk = $false }
 try {
@@ -450,6 +454,144 @@ function sincePrelude(map) {
     .map(([k, v]) => `${k} = [datetime]::Parse('${v}', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()`);
   return "$TFSince = @{ " + parts.join("; ") + " }\n";
 }
+// ------------------------------------------------------------------------------------------
+// Probe: the quick, targeted read-out behind "Describe your problem" (techfix/describe.js).
+// A few seconds, user rights only, read-only: keyboard (Filter Keys, delay/speed), mouse trails,
+// what is using the processor RIGHT NOW (1-second sample), power plan, text-input services,
+// Bluetooth keyboards/mice, camera & microphone privacy, audio.
+// ------------------------------------------------------------------------------------------
+const PROBE_PS = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+if (-not ('TFSpi2' -as [type])) { Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class TFSpi2 {
+  [StructLayout(LayoutKind.Sequential)] public struct FILTERKEYS { public uint cbSize, dwFlags, iWaitMSec, iDelayMSec, iRepeatMSec, iBounceMSec; }
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, ref uint c, uint d);
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, ref FILTERKEYS c, uint d);
+  public static int Get(uint action) { uint v = 0; SystemParametersInfo(action, 0, ref v, 0); return (int)v; }
+  public static int GetFilter() { var f = new FILTERKEYS(); f.cbSize = (uint)Marshal.SizeOf(f); SystemParametersInfo(0x0032, f.cbSize, ref f, 0); return (int)f.dwFlags; }
+}
+'@ }
+$o = @{}
+$o.filterOn = (([TFSpi2]::GetFilter()) -band 1) -eq 1
+$o.kbDelay = [TFSpi2]::Get(0x0016)
+$o.kbSpeed = [TFSpi2]::Get(0x000A)
+$m = Get-ItemProperty 'HKCU:\Control Panel\Mouse'
+$o.mouseTrails = [int]$m.MouseTrails
+$a = (powercfg /getactivescheme) -join ' '
+$o.powerSaver = [bool]($a -match 'a1841308-3541-4fab-bc81-f71556f20b4a')
+$o.powerPlan = ($a -replace '^.*\((.*)\).*$', '$1')
+$cores = [Environment]::ProcessorCount
+$p1 = @{}; Get-Process | ForEach-Object { $p1[$_.Id] = @($_.ProcessName, $_.CPU) }
+Start-Sleep -Milliseconds 1500
+$by = @{}
+Get-Process | ForEach-Object { $x = $p1[$_.Id]; if ($x -and $_.CPU -ne $null -and $x[1] -ne $null) { $d = ($_.CPU - $x[1]) / 1.5 / $cores * 100; if ($d -gt 0) { $by[$_.ProcessName] = [double]$by[$_.ProcessName] + $d } } }
+$o.cpuTop = @($by.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 6 | ForEach-Object { @{ name = $_.Key; pct = [math]::Round($_.Value, 1) } })
+$o.cpuNow = [math]::Round((($by.GetEnumerator() | Where-Object { $_.Key -ne 'Idle' } | Measure-Object Value -Sum).Sum), 0)
+$o.textInputPct = [math]::Round(([double]$by['ctfmon'] + [double]$by['TextInputHost']), 1)
+$os = Get-CimInstance Win32_OperatingSystem
+$o.memPct = [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100, 0)
+$o.btInput = @(Get-PnpDevice -PresentOnly -Class Keyboard, Mouse, HIDClass | Where-Object { $_.InstanceId -match '^BTH|BTHENUM|BTHLE' -and $_.Status -eq 'OK' } | Select-Object -First 4 | ForEach-Object { [string]$_.FriendlyName })
+foreach ($c in @('webcam', 'microphone')) {
+  $u = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\$c").Value
+  $s = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\$c").Value
+  $o[$c] = @{ user = [string]$u; system = [string]$s }
+}
+$o.cameras = @(Get-PnpDevice -PresentOnly -Class Camera, Image | ForEach-Object { @{ name = [string]$_.FriendlyName; ok = ($_.Status -eq 'OK') } })
+$o.audioSvc = [string](Get-Service Audiosrv).Status
+$o.audioOut = @(Get-PnpDevice -PresentOnly -Class AudioEndpoint | Where-Object { $_.FriendlyName -notmatch 'Microphone|Micro|Mikrofon' } | ForEach-Object { @{ name = [string]$_.FriendlyName; ok = ($_.Status -eq 'OK') } })
+$o.btSvc = [string](Get-Service bthserv).Status
+'@@TF ' + ($o | ConvertTo-Json -Depth 4 -Compress)`;
+// "My computer is getting slower and slower": the real, measurable causes — not a guess.
+// Everything here is read-only and works without administrator rights (the boot-time history
+// needs them on some PCs; then it's simply skipped).
+const SLOW_PS = String.raw`
+$s = @{}
+$os = Get-CimInstance Win32_OperatingSystem
+$s.uptimeH = [int]((Get-Date) - $os.LastBootUpTime).TotalHours
+$s.fastStartup = [int](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power').HiberbootEnabled
+$s.ramGB = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
+$s.commitPct = [math]::Round((1 - $os.FreeVirtualMemory / $os.TotalVirtualMemorySize) * 100, 0)
+$sysL = $env:SystemDrive.TrimEnd(':')
+$vol = Get-PSDrive $sysL
+if ($vol) { $s.freeGB = [math]::Round($vol.Free / 1GB, 1); $s.sizeGB = [math]::Round(($vol.Free + $vol.Used) / 1GB, 0) }
+try { $part = Get-Partition -DriveLetter $sysL -ErrorAction Stop; $pd = Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$part.DiskNumber } | Select-Object -First 1
+  $s.sysMedia = [string]$pd.MediaType; $s.sysBus = [string]$pd.BusType; $s.sysDisk = [string]$pd.FriendlyName; $s.sysSpin = [int]$pd.SpindleSpeed } catch { }
+$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+$s.cpuName = ([string]$cpu.Name).Trim(); $s.cores = [int]$cpu.NumberOfLogicalProcessors
+$bat = Get-CimInstance Win32_Battery | Select-Object -First 1
+$s.onBattery = [bool]($bat -and $bat.BatteryStatus -eq 1)
+# Disk and processor: averaged over 3 seconds (formatted performance counters, any Windows language)
+$busy = @(); $perf = @(); $queue = @()
+for ($i = 0; $i -lt 4; $i++) {
+  try { $d = Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -Filter "Name='_Total'" -ErrorAction Stop; if ($i) { $busy += [math]::Max(0, 100 - [math]::Min(100, [double]$d.PercentIdleTime)); $queue += [double]$d.CurrentDiskQueueLength } } catch { }
+  try { $pi = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'" -ErrorAction Stop; if ($i) { $perf += [double]$pi.PercentProcessorPerformance } } catch { }
+  Start-Sleep -Milliseconds 1000
+}
+if ($busy.Count) { $s.diskBusy = [int](($busy | Measure-Object -Average).Average); $s.diskQueue = [math]::Round((($queue | Measure-Object -Average).Average), 1) }
+if ($perf.Count) { $s.cpuPerf = [int](($perf | Measure-Object -Average).Average) }
+$s.memTop = @(Get-Process | Group-Object ProcessName | ForEach-Object { @{ name = [string]$_.Name; n = $_.Count; mb = [int](($_.Group | Measure-Object WorkingSet64 -Sum).Sum / 1MB) } } | Sort-Object { $_.mb } -Descending | Select-Object -First 6)
+# Junk that piles up (sizes in MB)
+function TFmb($p) { if (-not $p -or -not (Test-Path -LiteralPath $p)) { return 0 }; [int](((Get-ChildItem -LiteralPath $p -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) / 1MB) }
+$s.tempMB = (TFmb $env:TEMP) + (TFmb "$env:SystemRoot\Temp")
+$s.wuCacheMB = TFmb "$env:SystemRoot\SoftwareDistribution\Download"
+$bc = 0; foreach ($b in @('Google\Chrome', 'Microsoft\Edge', 'BraveSoftware\Brave-Browser')) { $bc += TFmb "$env:LOCALAPPDATA\$b\User Data\Default\Cache" }; $s.browserCacheMB = $bc
+try { $rb = (New-Object -ComObject Shell.Application).NameSpace(10); $s.recycleMB = [int](((@($rb.Items()) | ForEach-Object { $_.Size } | Measure-Object -Sum).Sum) / 1MB) } catch { }
+# Programs that start by themselves (the same list and on/off switch as Task Manager)
+$ap = @{ HKCU = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'; HKLM = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved' }
+function TFon($root, $sub, $name) { $v = (Get-ItemProperty -LiteralPath ($ap[$root] + '\' + $sub) -Name $name -ErrorAction SilentlyContinue).$name; if ($v -is [byte[]] -and $v.Length) { return -not ($v[0] -band 1) }; return $true }
+$items = New-Object System.Collections.ArrayList
+foreach ($src in @(@('HKCU', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', 'Run'), @('HKLM', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'Run'), @('HKLM', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'Run32'))) {
+  $k = Get-Item -LiteralPath $src[1] -ErrorAction SilentlyContinue; if (-not $k) { continue }
+  foreach ($n in $k.GetValueNames()) { if ($n) { [void]$items.Add(@{ name = [string]$n; cmd = [string]$k.GetValue($n); root = $src[0]; sub = $src[2]; on = (TFon $src[0] $src[2] $n) }) } }
+}
+foreach ($src in @(@('HKCU', [Environment]::GetFolderPath('Startup')), @('HKLM', [Environment]::GetFolderPath('CommonStartup')))) {
+  if (-not $src[1]) { continue }
+  Get-ChildItem -LiteralPath $src[1] -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' } | ForEach-Object { [void]$items.Add(@{ name = [string]$_.Name; cmd = [string]$_.FullName; root = $src[0]; sub = 'StartupFolder'; on = (TFon $src[0] 'StartupFolder' $_.Name) }) }
+}
+$ws = New-Object -ComObject WScript.Shell
+foreach ($it in $items) {
+  $p = $it.cmd
+  if ($p -match '\.lnk$') { try { $p = $ws.CreateShortcut($p).TargetPath } catch { } } elseif ($p -match '^\s*"([^"]+)"') { $p = $Matches[1] } elseif ($p -match '^\s*(.+?\.exe)') { $p = $Matches[1] }
+  $p = [Environment]::ExpandEnvironmentVariables([string]$p); $it.path = $p
+  if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) { $vi = (Get-Item -LiteralPath $p).VersionInfo; $it.desc = [string]$vi.FileDescription; $it.company = [string]$vi.CompanyName }
+}
+$s.startup = @($items)
+# Programs installed recently: a PC slows down as they pile up
+$since = (Get-Date).AddDays(-60); $all = 0
+$rec = @(foreach ($k in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*')) {
+  Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and -not $_.SystemComponent -and -not $_.ParentKeyName -and -not $_.ReleaseType } | ForEach-Object {
+    $all++
+    if ([string]$_.InstallDate -match '^\d{8}$') { try { $d = [datetime]::ParseExact([string]$_.InstallDate, 'yyyyMMdd', $null); if ($d -gt $since) { @{ name = [string]$_.DisplayName; date = $d.ToString('yyyy-MM-dd') } } } catch { } } } })
+$s.installed = $all
+$s.recentInstalls = @($rec | Sort-Object { $_.date } -Descending | Select-Object -First 15)
+# Windows' own record of how long each start-up took, and which programs slowed it down
+try {
+  $log = 'Microsoft-Windows-Diagnostics-Performance/Operational'
+  $ev = Get-WinEvent -FilterHashtable @{ LogName = $log; Id = 100 } -MaxEvents 40 -ErrorAction Stop
+  $s.boots = @($ev | ForEach-Object { $x = [xml]$_.ToXml(); $bt = ($x.Event.EventData.Data | Where-Object { $_.Name -eq 'BootTime' }).'#text'; if ($bt) { @{ t = $_.TimeCreated.ToString('yyyy-MM-dd'); s = [int]([double]$bt / 1000) } } })
+  $e1 = @(Get-WinEvent -FilterHashtable @{ LogName = $log; Id = 101; StartTime = (Get-Date).AddDays(-60) } -MaxEvents 80 -ErrorAction SilentlyContinue)
+  $s.bootSlowApps = @($e1 | ForEach-Object { $x = [xml]$_.ToXml(); $dd = $x.Event.EventData.Data; $fn = ($dd | Where-Object { $_.Name -eq 'FriendlyName' }).'#text'; if (-not $fn) { $fn = ($dd | Where-Object { $_.Name -eq 'Name' }).'#text' }; [string]$fn } | Where-Object { $_ } | Group-Object | Sort-Object Count -Descending | Select-Object -First 5 | ForEach-Object { @{ name = $_.Name; n = $_.Count } })
+} catch { $s.bootsDenied = $true }
+$o.slow = $s
+`;
+async function probe(opts) {
+  if (!WIN) return { supported: false };
+  const deep = opts && opts.deep === "slow";
+  const script = deep ? PROBE_PS.replace("'@@TF ' + ($o", () => SLOW_PS + "\n'@@TF ' + ($o") : PROBE_PS;
+  const { out, err } = await runPS1(script, deep ? 180000 : 60000);
+  const d = parseJsonTail(out);
+  if (d && d.slow) {
+    // Startup entries get an id; only these exact entries can be switched on/off afterwards.
+    d.slow.startup = arr(d.slow.startup).map((x, i) => Object.assign(x, { id: "s" + i + "-" + Date.now().toString(36) }));
+    LAST_STARTUP = d.slow.startup.map((x) => ({ id: x.id, root: x.root, sub: x.sub, name: x.name }));
+    for (const k of ["memTop", "recentInstalls", "boots", "bootSlowApps"]) d.slow[k] = arr(d.slow[k]);
+  }
+  return d ? Object.assign({ supported: true }, d) : { supported: true, error: err || "no data" };
+}
+let LAST_STARTUP = [];
+const lastStartup = () => LAST_STARTUP;
+
 async function scan() {
   if (!WIN) return { supported: false, platform: process.platform, message: "Native diagnostics are implemented for Windows only right now." };
   const { ok, out, err } = await runPS1(sincePrelude(fixlog.since()) + SCAN_PS, 120000);
@@ -745,4 +887,4 @@ async function security() {
 // ---------------------------------------------------------------------------------------------
 const repair = require("./repair");
 
-module.exports = { scan, security, fix: repair.fix, fixPlan: repair.fixPlan, listFixes: repair.listFixes, WIN, _test: { buildSystemFindings, buildSystemDiagnosis, buildSystemForecast, buildSecurityFindings, buildSecurityForecast, SCAN_PS, SECURITY_PS, FIXES: repair.FIXES } };
+module.exports = { scan, probe, lastStartup, security, fix: repair.fix, fixPlan: repair.fixPlan, listFixes: repair.listFixes, WIN, _test: { PROBE_PS, SLOW_PS, buildSystemFindings, buildSystemDiagnosis, buildSystemForecast, buildSecurityFindings, buildSecurityForecast, SCAN_PS, SECURITY_PS, FIXES: repair.FIXES } };

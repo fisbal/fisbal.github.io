@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("techfixNative", {
   },
   // Automatic mode: get / set the level, check now, last background result.
   auto: (op, payload) => ipcRenderer.invoke("techfix:auto", op, payload),
+  probe: (opts) => ipcRenderer.invoke("techfix:probe", opts || {}),
   shield: (op, payload) => ipcRenderer.invoke("techfix:shield", op, payload),
   onShield: (cb) => {
     const a = (e, d) => cb("state", d), b = (e, d) => cb("open", d);

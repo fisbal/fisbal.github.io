@@ -1006,7 +1006,17 @@ function currentKbMatches(){
   if(state.kbFilterSev !== "all") list = list.filter(k=>k.severity===state.kbFilterSev);
   const q = state.kbQuery.trim();
   if(q){
-    list = list.map(k=>({k, s:scoreEntry(k,q)})).filter(x=>x.s>0).sort((a,b)=>b.s-a.s).map(x=>x.k);
+    const strict = list.map(k=>({k, s:scoreEntry(k,q)})).filter(x=>x.s>0).sort((a,b)=>b.s-a.s).map(x=>x.k);
+    if(strict.length) list = strict;
+    else {
+      // Everyday sentences ("i get a delay typing"): closest articles by words, then by the problem TechFix recognised.
+      const allowed = new Set(list.map(k=>k.id));
+      const fz = fuzzyKbMatches(q, { max: 15, minScore: 2 }).map(x=>x.entry).filter(e=>allowed.has(e.id));
+      const u = typeof understand === "function" ? understand(q) : null;
+      const byIntent = u && u.intents[0] && typeof dKbFor === "function" ? dKbFor(u.intents[0].id, q).filter(e=>allowed.has(e.id)) : [];
+      const seen = new Set(); list = [];
+      for(const e of byIntent.concat(fz)) if(!seen.has(e.id)){ seen.add(e.id); list.push(e); }
+    }
   }
   return list;
 }
@@ -1114,6 +1124,7 @@ function wireKbCard(card, list){
 
 function renderKbResults(){
   const list = currentKbMatches();
+  if(typeof dRenderAll === "function") dRenderAll();
   el("#kb-result-count").textContent = `${list.length} issue${list.length===1?'':'s'} in the knowledge base`;
   renderKbList(list, el("#kb-list"));
 }
@@ -1527,6 +1538,7 @@ function rerenderAll(){
   if(typeof thLocalInit === "function") thLocalInit();
   if(typeof tfrRender === "function") tfrRender();
   if(typeof shRerender === "function") shRerender();
+  if(typeof dRenderAll === "function") dRenderAll();
 }
 
 function boot(initial){

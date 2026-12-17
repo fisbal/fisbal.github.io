@@ -151,6 +151,22 @@ function judgeFreed(r, key) {
 // tick box first. admin: runs in the elevated script. kind "open" = opens a Windows screen
 // for the user (said honestly — it's not a repair).
 // ------------------------------------------------------------------------------------------
+// SystemParametersInfo from PowerShell (keyboard delay/speed, Filter Keys).
+const SPI_CS = String.raw`if (-not ('TFSpi' -as [type])) { Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class TFSpi {
+  [StructLayout(LayoutKind.Sequential)] public struct FILTERKEYS { public uint cbSize, dwFlags, iWaitMSec, iDelayMSec, iRepeatMSec, iBounceMSec; }
+  [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint a, uint b, ref uint c, uint d);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint a, uint b, ref FILTERKEYS c, uint d);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
+  public static int Get(uint action) { uint v = 0; SystemParametersInfo(action, 0, ref v, 0); return (int)v; }
+  public static bool Set(uint action, uint value) { return SystemParametersInfo(action, value, IntPtr.Zero, 3); }
+  public static int GetFilter() { var f = new FILTERKEYS(); f.cbSize = (uint)Marshal.SizeOf(f); SystemParametersInfo(0x0032, f.cbSize, ref f, 0); return (int)f.dwFlags; }
+  public static bool FilterOff() { var f = new FILTERKEYS(); f.cbSize = (uint)Marshal.SizeOf(f); SystemParametersInfo(0x0032, f.cbSize, ref f, 0);
+    f.dwFlags &= ~1u; f.iWaitMSec = 0; f.iDelayMSec = 0; f.iRepeatMSec = 0; f.iBounceMSec = 0; return SystemParametersInfo(0x0033, f.cbSize, ref f, 3); }
+}
+'@ }
+`;
 const OPEN = (label, target) => ({ label, tier: "safe", kind: "open", admin: false, run: `Start-Process ${psq(target)}`, judge: () => V("opened", "opened") });
 
 const FIXES = {
@@ -402,6 +418,54 @@ Start-Sleep -Seconds 4`,
     }
   },
   "restart-wuauserv": { label: "Restart the Windows Update service", tier: "safe", admin: true, check: svcCheck(["wuauserv"]), run: svcRestart(["wuauserv"]), judge: (r) => judgeServices(r, "Windows Update") },
+  // Keyboard: Filter Keys makes Windows ignore or delay keystrokes on purpose (an accessibility
+  // feature often switched on by holding Right Shift 8 seconds) — the classic "typing lags" cause.
+  // Changed through SystemParametersInfo, the same call Settings uses: immediate, no sign-out.
+  "filterkeys-off": {
+    label: "Turn off Filter Keys (Windows delays or ignores keystrokes)", tier: "safe", admin: false, timeoutMs: 60000,
+    check: SPI_CS + String.raw`$f = [TFSpi]::GetFilter(); @{ on = (($f -band 1) -eq 1) }`,
+    run: SPI_CS + String.raw`[void][TFSpi]::FilterOff()`,
+    judge: (r) => (g(r.after, "on") === false ? V(g(r.before, "on") ? "fixed" : "ok", g(r.before, "on") ? "filterkeys_off" : "filterkeys_was_off") : V("failed", "no_result"))
+  },
+  "keyboard-fast": {
+    label: "Set the keyboard to respond and repeat at full speed", tier: "safe", admin: false, timeoutMs: 60000,
+    check: SPI_CS + String.raw`@{ delay = [TFSpi]::Get(0x0016); speed = [TFSpi]::Get(0x000A) }`,
+    run: SPI_CS + String.raw`[void][TFSpi]::Set(0x0017, 0); [void][TFSpi]::Set(0x000B, 31)`,
+    judge: (r) => (g(r.after, "delay") === 0 && g(r.after, "speed") === 31 ? V(g(r.before, "delay") === 0 && g(r.before, "speed") === 31 ? "ok" : "fixed", "keyboard_fast", { was: g(r.before, "delay") }) : V("failed", "no_result"))
+  },
+  // The Windows text-input services (ctfmon, TextInputHost) handle every keystroke, emoji and
+  // suggestion; when they hang, typing lags everywhere. They restart themselves on demand.
+  "restart-text-input": {
+    label: "Restart the Windows text-input services (ctfmon, TextInputHost)", tier: "safe", admin: false, timeoutMs: 60000,
+    check: String.raw`@{ n = @(Get-Process ctfmon, TextInputHost -ErrorAction SilentlyContinue).Count }`,
+    run: String.raw`Get-Process TextInputHost, ctfmon -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 800
+if (-not (Get-Process ctfmon -ErrorAction SilentlyContinue)) { Start-Process "$env:SystemRoot\System32\ctfmon.exe" }`,
+    judge: (r) => V("fixed", "text_input_restarted")
+  },
+  // "Power saver" plan slows the processor down: input, video and games lag.
+  "power-balanced": {
+    label: "Switch from the Power saver plan to Balanced", tier: "safe", admin: false, timeoutMs: 60000,
+    check: String.raw`$a = (powercfg /getactivescheme) -join ' '; @{ saver = [bool]($a -match 'a1841308-3541-4fab-bc81-f71556f20b4a'); plan = ($a -replace '^.*\((.*)\).*$', '$1') }`,
+    run: String.raw`powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e`,
+    judge: (r) => (g(r.after, "saver") === false ? V(g(r.before, "saver") ? "fixed" : "ok", g(r.before, "saver") ? "power_balanced" : "power_not_saver", { plan: g(r.after, "plan") }) : V("failed", "no_result"))
+  },
+  // A PC that is only ever "shut down" never really restarts (Fast Startup keeps Windows'
+  // memory on disk): leaks, stuck updates and slowdowns pile up. A real restart clears them.
+  "restart-pc": {
+    label: "Restart the PC in 1 minute (save your work first)", tier: "risky", admin: false, manualOnly: true, manualNote: "restart", timeoutMs: 60000,
+    cmd: "shutdown /r /t 60",
+    run: String.raw`shutdown.exe /r /t 60 /c "TechFix: the PC restarts in 1 minute. Save your work."`,
+    judge: (r) => (r.exit === 0 ? V("reboot", "restart_scheduled") : r.exit === 1190 ? V("reboot", "restart_already") : V("failed", "no_result"))
+  },
+  // Windows' own "Optimize drives": defragments a hard drive (HDD) or sends TRIM to an SSD.
+  "optimize-drive": {
+    label: "Optimize the system drive (defragment a hard drive, TRIM an SSD)", tier: "risky", admin: true, timeoutMs: 4 * 60 * 60000,
+    cmd: "Optimize-Volume -DriveLetter C",
+    run: String.raw`$l = $env:SystemDrive.TrimEnd(':')
+try { Optimize-Volume -DriveLetter $l -ErrorAction Stop; '@@TF ' + (@{ ok = $true } | ConvertTo-Json -Compress) } catch { '@@TF ' + (@{ ok = $false; msg = $_.Exception.Message } | ConvertTo-Json -Compress) }`,
+    judge: (r) => (r.data && r.data.ok ? V("fixed", "drive_optimized") : V("failed", "optimize_failed", { msg: (r.data && r.data.msg) || r.err || "?" }))
+  },
   "restart-audio": { label: "Restart the Windows Audio service", tier: "safe", admin: true, check: svcCheck(["Audiosrv", "AudioEndpointBuilder"]), run: svcRestart(["AudioEndpointBuilder", "Audiosrv"]), judge: (r) => judgeServices(r, "Windows Audio") },
   "restart-bluetooth": { label: "Restart the Bluetooth service", tier: "safe", admin: true, check: svcCheck(["bthserv"]), run: svcRestart(["bthserv"]), judge: (r) => judgeServices(r, "Bluetooth") },
   "start-core-services": {
@@ -589,6 +653,11 @@ Update-MpSignature -ErrorAction SilentlyContinue`,
   "open-task-scheduler": OPEN("Open Task Scheduler", "taskschd.msc"),
   "open-bluetooth": OPEN("Open Bluetooth settings", "ms-settings:bluetooth"),
   "open-sound": OPEN("Open Sound settings", "ms-settings:sound"),
+  "open-keyboard": OPEN("Open Keyboard accessibility settings", "ms-settings:easeofaccess-keyboard"),
+  "open-camera-privacy": OPEN("Open Camera privacy settings", "ms-settings:privacy-webcam"),
+  "open-mic-privacy": OPEN("Open Microphone privacy settings", "ms-settings:privacy-microphone"),
+  "open-display": OPEN("Open Display settings", "ms-settings:display"),
+  "open-mouse": OPEN("Open Mouse settings", "ms-settings:mousetouchpad"),
   "open-network": OPEN("Open Network settings", "ms-settings:network-status"),
   "open-storage": OPEN("Open Storage settings", "ms-settings:storagesense"),
   "open-power": OPEN("Open Power & battery settings", "ms-settings:powersleep"),

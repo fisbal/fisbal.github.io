@@ -146,6 +146,11 @@ ipcMain.on("mb-window", (e, action) => {
 // as the "mb-window" guard above, so nothing else in the app (or another window) could reach it.
 if (diagnostics) {
   const fromOurView = (e) => !!view && e.sender === view.webContents;
+  // "Describe your problem": quick targeted read-out (keyboard, live CPU, power plan, privacy…).
+  ipcMain.handle("techfix:probe", async (e, opts) => {
+    if (!fromOurView(e)) return { error: "unauthorized" };
+    return diagnostics.probe({ deep: opts && opts.deep === "slow" ? "slow" : null });
+  });
   ipcMain.handle("techfix:scan", async (e) => {
     if (!fromOurView(e)) return { supported: false, error: "unauthorized" };
     return diagnostics.scan();
@@ -190,6 +195,7 @@ if (diagnostics) {
     const procs = require("./procs");
     if (op === "list") return procs.list();
     if (op === "close") return procs.close(payload && payload.name, !!(payload && payload.force));
+    if (op === "startup-set") return procs.startupSet(payload && (payload.ids || payload.id), !!(payload && payload.on));
     return { error: "unknown" };
   });
   ipcMain.handle("techfix:connect", async (e, op, payload) => {

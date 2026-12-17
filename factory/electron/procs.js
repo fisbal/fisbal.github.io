@@ -95,4 +95,54 @@ async function close(name, force) {
   return { state: "failed", code: force ? "proc_refused" : (d.hadWindow ? "proc_still_running" : "proc_no_window"), params: { name }, canForce: !force };
 }
 
-module.exports = { list, close, _test: { LIST_PS, CLOSE_PS, PROTECTED } };
+// ---------------------------------------------------------------------------------------------
+// Programs that start by themselves: turned off/on with the very same switch as Task Manager's
+// "Startup apps" (Explorer\StartupApproved: first byte 02 = on, 03 = off). Nothing is deleted:
+// the program stays installed and can still be opened by hand, and the change can be undone.
+// Only entries from the latest list (diagnostics.lastStartup) can be switched. Entries for all
+// users (HKLM) need administrator rights → one UAC prompt. The result is read back, not assumed.
+// ---------------------------------------------------------------------------------------------
+const AP = { HKCU: "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved", HKLM: "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved" };
+const SUBS = new Set(["Run", "Run32", "StartupFolder"]);
+const q = (x) => "'" + String(x).replace(/'/g, "''") + "'";
+function setLines(e, on) {
+  const key = AP[e.root] + "\\" + e.sub;
+  return String.raw`try {
+  $k = ${q(key)}; if (-not (Test-Path -LiteralPath $k)) { New-Item -Path $k -Force | Out-Null }
+  $b = New-Object byte[] 12; $b[0] = ${on ? "0x02" : "0x03"}
+  ${on ? "" : "[Array]::Copy([BitConverter]::GetBytes((Get-Date).ToFileTime()), 0, $b, 4, 8)"}
+  New-ItemProperty -LiteralPath $k -Name ${q(e.name)} -Value $b -PropertyType Binary -Force | Out-Null
+} catch { }
+`;
+}
+const startupScript = (list, on) => "$ErrorActionPreference = 'Stop'\n" + list.map((e) => setLines(e, on)).join("");
+const READ_STATE = (list) => "$res = @{}\n" + list.map((e) => String.raw`$v = $null; try { $v = (Get-ItemProperty -LiteralPath ${q(AP[e.root] + "\\" + e.sub)} -ErrorAction Stop).PSObject.Properties[${q(e.name)}].Value } catch { }
+$res[${q(e.id)}] = -not ($v -is [byte[]] -and $v.Length -and ($v[0] -band 1))
+`).join("") + "'@@TF ' + ($res | ConvertTo-Json -Compress)";
+// ids → { results: { id: on|null }, cancelled }. One UAC prompt at most, whatever the number.
+async function startupSet(ids, on) {
+  if (!WIN) return { ok: false, error: "not Windows" };
+  let entries = [];
+  try { entries = require("./diagnostics").lastStartup(); } catch (_) { }
+  const want = new Set((Array.isArray(ids) ? ids : [ids]).map(String));
+  const list = entries.filter((x) => want.has(x.id) && AP[x.root] && SUBS.has(x.sub) && x.name && x.name.length <= 260);
+  if (!list.length) return { ok: false, error: "unknown entry" };
+  const user = list.filter((e) => e.root === "HKCU"), all = list.filter((e) => e.root === "HKLM");
+  let cancelled = false;
+  if (user.length) await runPS(startupScript(user, on), 60000);
+  if (all.length) {
+    const script = path.join(os.tmpdir(), "techfix-st-" + Date.now() + ".ps1");
+    fs.writeFileSync(script, "\uFEFF" + startupScript(all, on), "utf8");
+    const r = await runPS(String.raw`try { Start-Process powershell -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',${q('"' + script + '"')} -ErrorAction Stop; 'done' } catch { 'cancelled' }`, 120000);
+    fs.unlink(script, () => {});
+    if (/cancelled/.test(r.out || "")) cancelled = true;
+  }
+  const st = tail((await runPS(READ_STATE(list), 60000)).out) || {};
+  const results = {};
+  for (const e of list) results[e.id] = typeof st[e.id] === "boolean" ? st[e.id] : null;
+  const okAll = list.every((e) => results[e.id] === on);
+  try { if (!on && Object.values(results).some((v) => v === false)) require("./fixlog").mark("startup-off"); } catch (_) { }
+  return { ok: okAll, results, cancelled };
+}
+
+module.exports = { list, close, startupSet, _test: { LIST_PS, CLOSE_PS, PROTECTED, startupScript, READ_STATE } };
