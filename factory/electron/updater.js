@@ -1,5 +1,5 @@
 // Keeps an installed MartinB app up to date by itself (Windows and Mac).
-// At start-up and every 6 hours it reads update.json from the app's rolling release. When a newer build exists it
+// At start-up, every hour and whenever the window is opened again it reads update.json from the app's rolling release. When a newer build exists it
 // downloads it in the background; the gold bar then shows "Redémarrer pour mettre à jour". The update installs
 // when you click that button, or by itself when you close the app. Your data is kept.
 //   Windows: the -Setup.exe runs silently (/S) into the same folder, then reopens the app if asked.
@@ -10,7 +10,7 @@ const path = require("path");
 const os = require("os");
 const { spawn } = require("child_process");
 
-const SIX_HOURS = 6 * 60 * 60 * 1000;
+const SIX_HOURS = 60 * 60 * 1000; // every hour (name kept)
 
 class Updater {
   constructor(cfg, onState) {
@@ -62,8 +62,16 @@ class Updater {
     catch (e) { return false; }
   }
 
+  // Checks again when the person comes back to the app (window shown or focused), at most every 10 minutes —
+  // an app left open in the tray for days would otherwise wait hours to see a new build.
+  checkSoon() {
+    if (Date.now() - (this.lastCheck || 0) < 10 * 60 * 1000) return;
+    this.check();
+  }
+
   async check() {
     if (this.busy || this.ready || this.applying) return;
+    this.lastCheck = Date.now();
     if (!this.canInstall()) { this.log("cannot update here (read-only location): " + this.bundlePath()); return; }
     this.busy = true;
     try {

@@ -51,6 +51,7 @@ function showWin() {
   if (!win) createWindow();
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
+  try { updater.checkSoon(); } catch (_) { }
 }
 
 function layout() {
@@ -125,6 +126,7 @@ function createWindow() {
   win.on("maximize", layout);
   win.on("unmaximize", layout);
   win.once("ready-to-show", () => { if (!START_HIDDEN) win.show(); });
+  win.on("focus", () => { try { updater.checkSoon(); } catch (_) { } });
   // Automatic mode with "keep watching in the background": closing hides TechFix to the tray.
   win.on("close", (e) => { if (auto && auto.keepInTray() && !app.isQuitting && !auto.quitting) { e.preventDefault(); win.hide(); } });
   win.webContents.on("did-finish-load", () => win.webContents.send("mb-update-state", updateState));
