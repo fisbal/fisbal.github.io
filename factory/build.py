@@ -357,6 +357,8 @@ def cmd_electron(app_id, src, work):
             "nsis": {
                 "oneClick": True,
                 "perMachine": False,
+                # Stops a copy still running in the tray instead of failing with "cannot be closed".
+                "include": "installer.nsh",
                 "runAfterFinish": True,
                 "createDesktopShortcut": True,
                 "createStartMenuShortcut": True,

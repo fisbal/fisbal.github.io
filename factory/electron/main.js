@@ -128,7 +128,15 @@ function createWindow() {
   win.once("ready-to-show", () => { if (!START_HIDDEN) win.show(); });
   win.on("focus", () => { try { updater.checkSoon(); } catch (_) { } });
   // Automatic mode with "keep watching in the background": closing hides TechFix to the tray.
-  win.on("close", (e) => { if (auto && auto.keepInTray() && !app.isQuitting && !auto.quitting) { e.preventDefault(); win.hide(); } });
+  // A close request while the window is already hidden can't come from the person (there's nothing to click):
+  // it's Windows or an installer asking the app to exit — then really quit, never block them.
+  win.on("close", (e) => {
+    if (!(auto && auto.keepInTray()) || app.isQuitting || auto.quitting) return;
+    if (!win.isVisible()) { app.isQuitting = true; setImmediate(() => app.quit()); return; }
+    e.preventDefault(); win.hide();
+  });
+  // Windows signing out / shutting down: quit cleanly (a pending update installs on the way).
+  win.on("session-end", () => { app.isQuitting = true; });
   win.webContents.on("did-finish-load", () => win.webContents.send("mb-update-state", updateState));
   win.on("closed", () => { win = null; view = null; });
 }
