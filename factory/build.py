@@ -168,8 +168,11 @@ def cmd_source(app_id, out):
     www = os.path.join(out, "www")
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(www)
-    meta = {"id": app["id"], "name": app["name"], "file": app["file"], "pkg": app["pkg"], "desc": app.get("desc", "")}
-    cfg = {"name": app["name"], "entry": app.get("entry", "index.html"), "bg": app.get("bg", "#0B0A08")}
+    # "label" is the name people read (window bar, Android launcher, update notice); "name" stays the
+    # installer identity (Windows productName / install folder), so a renamed app never installs twice.
+    label = app.get("label") or app["name"]
+    meta = {"id": app["id"], "name": app["name"], "label": label, "file": app["file"], "pkg": app["pkg"], "desc": app.get("desc", "")}
+    cfg = {"name": label, "entry": app.get("entry", "index.html"), "bg": app.get("bg", "#0B0A08")}
     cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice")})
     # Opt-in native bridge for the Electron build only (main.js requires ./diagnostics when this
     # is true). Absent for every app except the ones that declare `electron.diagnostics` in
@@ -298,7 +301,7 @@ def cmd_android(app_id, src, work):
     else:
         make_mipmaps(src, res, app.get("iconBg", app.get("bg", "#0B0A08")), crest="iconBg" in app)
     # The app name goes into strings.xml (XML-escaped: "Alpha & Omega", apostrophes), the rest into gradle.properties.
-    name = meta["name"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "\\'").replace('"', '\\"')
+    name = meta.get("label", meta["name"]).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "\\'").replace('"', '\\"')
     with open(os.path.join(res, "values", "strings.xml"), "w", encoding="utf-8") as f:
         f.write(f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">{name}</string>\n</resources>\n')
     props = {
