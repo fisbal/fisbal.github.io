@@ -142,7 +142,7 @@ def links(app):
         # Own desktop installers (app["win"] / app["mac"]) replace the factory ones, as in index.html.
         out += [("APK", base + ".apk"), ("Windows", app.get("win") or base + "-Setup.exe"), ("Mac", app.get("mac") or base + ".dmg")]
     else:
-        for k, label in (("apk", "APK"), ("win", "Windows"), ("mac", "Mac")):
+        for k, label in (("apk", "APK"), ("win", "Windows"), ("mac", "Mac"), ("ios", "iPhone")):
             if app.get(k):
                 out.append((label, app[k]))
     if app.get("code"):
@@ -150,6 +150,7 @@ def links(app):
     return out
 
 
+waiting = {}
 for app in local_apps["apps"]:
     results = []
     for label, url in links(app):
@@ -157,15 +158,19 @@ for app in local_apps["apps"]:
             results.append(f"{label} ✓")  # Play blocks automated requests; listed only
             continue
         ok, why = reachable(url)
-        if not ok and label == "Windows" and app.get("winTest"):
-            # Its installer is not on the update channel yet: the hub shows the test build meanwhile.
-            results.append("Windows (en attente du canal)")
-            todo.append(f"{app['name']} : l'installateur Windows n'est pas encore copié sur le hub (ajouter son dépôt au jeton SOURCE_TOKEN).")
+        if not ok and app.get("winTest") and f"/{app['id']}-updates/" in url:
+            # This file is not on the update channel yet: the hub hides its button (Windows shows
+            # the sign-in page of the private release meanwhile).
+            results.append(f"{label} (en attente du canal)")
+            waiting.setdefault(app["name"], []).append(label)
             continue
         results.append(f"{label} {'✓' if ok else '✗ ' + why}")
         if not ok:
             bad(f"{app['name']} : le lien {label} ne marche pas ({why}) → {url}")
     rows.append(("Liens", app["name"], " · ".join(results)))
+for name, labels in waiting.items():
+    todo.append(f"{name} : pas encore sur le canal public du hub : {', '.join(labels)} "
+                "(dépôt à ajouter au jeton SOURCE_TOKEN, ou fichier pas encore publié par son dépôt).")
 
 # ---------------------------------------------------------------- 4. apps with their own pipeline
 for app in local_apps["apps"]:

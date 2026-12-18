@@ -33,7 +33,8 @@ DL = f"https://github.com/{HUB}/releases/download"
 # Add an app here before making its repo private.
 APPS = {
     "oi1": "fisbal/oi1",
-    # SonicOS (private): its Windows installer release, SonicOS-Setup.exe + version.json (2026-12-18).
+    # SonicOS (private): its hub release: SonicOS-Setup.exe, SonicOS.apk, SonicOS.dmg, the unsigned .ipa
+    # and version.json (2026-12-18). Its Microsoft Store releases are skipped (no version.json).
     "sonicos": "fisbal/SonicOS",
 }
 
@@ -78,9 +79,25 @@ def hub_state(app_id):
     return ver, {a["name"] for a in data.get("assets", [])}
 
 
-def mirror(app_id, repo, force):
+UPDATE_FILES = {"version.json", "latest.json", "update.json"}
+
+
+def newest_update_release(repo):
+    """The newest published release that installed apps update from (it carries version.json,
+    latest.json or update.json). A repo can also publish other releases, such as a Microsoft Store
+    package: those are not copied. Falls back to GitHub's "latest" when none is marked."""
+    with api(f"https://api.github.com/repos/{repo}/releases?per_page=20") as r:
+        rels = [x for x in json.load(r) if not x.get("draft") and not x.get("prerelease")]
+    rels.sort(key=lambda x: x.get("published_at") or "", reverse=True)
+    for rel in rels:
+        if UPDATE_FILES & {a["name"] for a in rel.get("assets", [])}:
+            return rel
     with api(f"https://api.github.com/repos/{repo}/releases/latest") as r:
-        rel = json.load(r)
+        return json.load(r)
+
+
+def mirror(app_id, repo, force):
+    rel = newest_update_release(repo)
     tag = rel["tag_name"]
     have, names = hub_state(app_id)
     page = os.path.join(ROOT, "updates", app_id)

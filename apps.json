@@ -323,13 +323,18 @@
       "id": "sonicos",
       "name": "SonicOS",
       "os": true,
-      "desc": "Music player, on Google Play.",
+      "desc": "Music player and DJ. On Google Play, plus its own Android, Windows, Mac and iPhone files.",
       "factory": false,
       "play": "https://play.google.com/store/apps/details?id=com.martinb.sonicos",
       "win": "https://github.com/fisbal/fisbal.github.io/releases/download/sonicos-updates/SonicOS-Setup.exe",
       "winTest": "https://github.com/fisbal/SonicOS/releases/latest",
       "winTestLabel": "Windows (sign-in)",
-      "_note": "win: SonicOS-Setup.exe, copied from the private SonicOS repo's releases to the hub's update channel (factory/mirror_updates.py); installs and updates itself. Until the first copy is there the hub shows winTest instead: the release page of the private repo, which opens only for a signed-in GitHub account with access.",
+      "apk": "https://github.com/fisbal/fisbal.github.io/releases/download/sonicos-updates/SonicOS.apk",
+      "apkLabel": "APK (Hub)",
+      "mac": "https://github.com/fisbal/fisbal.github.io/releases/download/sonicos-updates/SonicOS.dmg",
+      "ios": "https://github.com/fisbal/fisbal.github.io/releases/download/sonicos-updates/SonicOS-iPhone-unsigned.ipa",
+      "iosLabel": "iPhone (.ipa)",
+      "_note": "Files copied from the private SonicOS repo's hub release to the hub's update channel (factory/mirror_updates.py). win: SonicOS-Setup.exe, installs and updates itself. apk: SonicOS Hub (com.martinb.sonicos.hub), installs beside the Google Play app and updates itself; Premium by owner code. mac: SonicOS.dmg. ios: unsigned .ipa, to sign with an Apple ID. Each button appears once its file is on the channel. Until the Windows installer is, the hub shows winTest instead: the release page of the private repo, which opens only for a signed-in GitHub account with access.",
       "icon": "icons/sonicos.png"
     }
   ]

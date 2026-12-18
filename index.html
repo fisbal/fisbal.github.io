@@ -55,7 +55,7 @@ h2{font-family:var(--f-display);font-weight:600;font-size:15px;letter-spacing:.1
 a.btn:hover{border-color:var(--gold)}
 .btn.off{color:var(--muted);border-style:dashed;cursor:default}
 .btn.off i{opacity:.35}
-.t-web i{background:var(--web)}.t-apk i,.t-play i{background:var(--apk)}.t-win i{background:var(--win)}.t-mac i{background:var(--mac)}.t-code i{background:var(--code)}
+.t-web i{background:var(--web)}.t-apk i,.t-play i{background:var(--apk)}.t-win i{background:var(--win)}.t-mac i,.t-ios i{background:var(--mac)}.t-code i{background:var(--code)}
 @media (max-width:700px){.app{grid-template-columns:44px minmax(0,1fr)}.btns{grid-column:1/-1;grid-template-columns:repeat(4,1fr);justify-content:stretch}.btn{min-width:0;padding:7px 5px;gap:5px;font-size:12px;line-height:1.2;white-space:normal;text-align:center}}
 @media (max-width:380px){.btn{font-size:11px;padding:7px 3px;gap:4px}.btn i{width:6px;height:6px}}
 @media (max-width:340px){.btn{font-size:10.5px;gap:3px}}
@@ -100,7 +100,7 @@ footer a{color:var(--gold)}
   <div class="help">
     <div><h3>Android</h3>Tap <b>APK</b>, then open the file from the <b>Files</b> app (not from Chrome). If Android asks, allow “Install unknown apps”. A new version installs over the old one and keeps your data.</div>
     <div><h3>Windows</h3>Click <b>Windows</b>. If Edge says “isn't commonly downloaded”: in <b>Downloads</b>, <b>…</b> → <b>Keep</b> → <b>Show more</b> → <b>Keep anyway</b>. Run the <b>-Setup.exe</b> file. If SmartScreen appears: <b>More info</b> → <b>Run anyway</b>. The app is added to the Start menu and the desktop. With no .exe: open the <b>Web</b> link in Edge → <b>…</b> → <b>Apps</b> → <b>Install this site as an app</b>.</div>
-    <div><h3>Mac</h3>Click <b>Mac</b>, open the <b>.dmg</b> and drag the app into <b>Applications</b>. If macOS blocks the first launch: <b>System Settings</b> → <b>Privacy &amp; Security</b> → <b>Open Anyway</b>. On iPhone and iPad: open the <b>Web</b> link in Safari → <b>Share</b> → <b>Add to Home Screen</b>.</div>
+    <div><h3>Mac</h3>Click <b>Mac</b>, open the <b>.dmg</b> and drag the app into <b>Applications</b>. If macOS blocks the first launch: <b>System Settings</b> → <b>Privacy &amp; Security</b> → <b>Open Anyway</b>. On iPhone and iPad: open the <b>Web</b> link in Safari → <b>Share</b> → <b>Add to Home Screen</b>. An <b>iPhone (.ipa)</b> file is not signed: an iPhone installs it only after you sign it with your Apple ID (for example with Sideloadly on a PC).</div>
     <div><h3>The gold bar</h3>Every app has its MartinB bar at the top: <b>minimize</b>, <b>full screen</b> and <b>close</b>. On the web there is no minimize (the browser doesn't allow it): the grid button brings you back here.</div>
   </div>
 
@@ -116,7 +116,7 @@ footer a{color:var(--gold)}
 const API = "https://api.github.com";
 const FACTORY = "fisbal/fisbal.github.io";
 const CACHE_KEY = "mbhub-v2", CACHE_MS = 10 * 60 * 1000;
-const T = { web: "Web", apk: "APK", win: "Windows", mac: "Mac", code: "Code", play: "Play Store" };
+const T = { web: "Web", apk: "APK", win: "Windows", mac: "Mac", ios: "iPhone", code: "Code", play: "Play Store" };
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const fmt = iso => { const d = new Date(iso); return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`; };
 const isNew = iso => iso && (Date.now() - new Date(iso)) < 7 * 864e5;
@@ -149,11 +149,15 @@ function links(a, rel, known) {
   out.push(["web", webLink(a), a.webLabel]);
   if (a.play) {
     out.push(["play", a.play]);
-    // A store app can also have its own Windows installer, copied to the hub's update channel.
-    // Until that file is really there, the test build is shown (it needs the owner's GitHub sign-in).
-    const there = a.win && rel && Object.keys(rel.assets).some(n => a.win.endsWith("/" + n));
-    if (there) out.push(["win", a.win, a.winLabel]);
+    // A store app can also have its own files (APK beside the store app, Windows installer, Mac,
+    // iPhone), copied to the hub's update channel. Each button appears once its file is really there.
+    // Until the Windows installer is, the private release page is shown (it needs the owner's GitHub sign-in).
+    const there = url => url && rel && Object.keys(rel.assets).some(n => url.endsWith("/" + n));
+    if (there(a.apk)) out.push(["apk", a.apk, a.apkLabel]);
+    if (there(a.win)) out.push(["win", a.win, a.winLabel]);
     else if (a.winTest) out.push(["win", a.winTest, a.winTestLabel]);
+    if (there(a.mac)) out.push(["mac", a.mac, a.macLabel]);
+    if (there(a.ios)) out.push(["ios", a.ios, a.iosLabel]);
   } else {
     let apk = a.apk, win = a.win, mac = a.mac;
     if (a.factory) {
