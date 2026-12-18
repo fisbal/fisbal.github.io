@@ -281,7 +281,7 @@ jobs:
                   # update.json: what installed apps read to update themselves (build = this run's number).
                   base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}/"
                   pick = lambda ext: next(f for f in files if f.endswith(ext))
-                  info = {"id": app_id, "name": a["name"], "build": int(os.environ["RUN"]), "version": f"1.0.{os.environ['RUN']}",
+                  info = {"id": app_id, "name": a.get("label") or a["name"], "build": int(os.environ["RUN"]), "version": f"1.0.{os.environ['RUN']}",
                           "date": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
                           "apk": base + os.path.basename(pick(".apk")), "apkSize": os.path.getsize(pick(".apk")),
                           "exe": base + os.path.basename(pick(".exe")), "exeSize": os.path.getsize(pick(".exe")),

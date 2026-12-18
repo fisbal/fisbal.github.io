@@ -186,7 +186,7 @@
       "id": "oi1",
       "name": "Office In 1",
       "label": "In 1 Suite",
-      "_label": "Shown on the hub and the web window. \"name\" stays until the installers' product name is changed (In 1 Suite repo, CLAUDE.md step 2: a new Windows product name installs a second app).",
+      "_label": "The name people read: hub, web window, the app's window bar, Android launcher. \"name\" stays only as the factory Electron installer identity (productName / install folder: changing it installs a second app).",
       "file": "OfficeIn1",
       "pkg": "com.martinb.oi1",
       "desc": "Suite bureautique : lettres Word, PDF et plus à venir.",
