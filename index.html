@@ -56,7 +56,9 @@ a.btn:hover{border-color:var(--gold)}
 .btn.off{color:var(--muted);border-style:dashed;cursor:default}
 .btn.off i{opacity:.35}
 .t-web i{background:var(--web)}.t-apk i,.t-play i{background:var(--apk)}.t-win i{background:var(--win)}.t-mac i{background:var(--mac)}.t-code i{background:var(--code)}
-@media (max-width:700px){.app{grid-template-columns:44px minmax(0,1fr)}.btns{grid-column:1/-1;grid-template-columns:repeat(4,1fr);justify-content:stretch}.btn{min-width:0;padding:8px 6px;overflow:hidden;text-overflow:ellipsis}}
+@media (max-width:700px){.app{grid-template-columns:44px minmax(0,1fr)}.btns{grid-column:1/-1;grid-template-columns:repeat(4,1fr);justify-content:stretch}.btn{min-width:0;padding:7px 5px;gap:5px;font-size:12px;line-height:1.2;white-space:normal;text-align:center}}
+@media (max-width:380px){.btn{font-size:11px;padding:7px 3px;gap:4px}.btn i{width:6px;height:6px}}
+@media (max-width:340px){.btn{font-size:10.5px;gap:3px}}
 .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted);margin-top:10px}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .legend i{width:7px;height:7px;border-radius:50%}

@@ -328,7 +328,7 @@
       "play": "https://play.google.com/store/apps/details?id=com.martinb.sonicos",
       "win": "https://github.com/fisbal/fisbal.github.io/releases/download/sonicos-updates/SonicOS-Setup.exe",
       "winTest": "https://github.com/fisbal/SonicOS/releases/latest",
-      "winTestLabel": "Windows (GitHub sign-in)",
+      "winTestLabel": "Windows (sign-in)",
       "_note": "win: SonicOS-Setup.exe, copied from the private SonicOS repo's releases to the hub's update channel (factory/mirror_updates.py); installs and updates itself. Until the first copy is there the hub shows winTest instead: the release page of the private repo, which opens only for a signed-in GitHub account with access.",
       "icon": "icons/sonicos.png"
     }
