@@ -147,6 +147,8 @@ function links(a, rel, known) {
   out.push(["web", webLink(a), a.webLabel]);
   if (a.play) {
     out.push(["play", a.play]);
+    // A store app can also offer a test build for Windows (a link that needs the owner's GitHub sign-in).
+    if (a.winTest) out.push(["win", a.winTest, a.winLabel]);
   } else {
     let apk = a.apk, win = a.win, mac = a.mac;
     if (a.factory) {
