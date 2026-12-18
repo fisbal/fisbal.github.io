@@ -6,7 +6,7 @@
       "name": "Alpha & Omega",
       "file": "AlphaOmega",
       "pkg": "com.martinb.alphaomega",
-      "desc": "Étude du Nouveau Testament verset par verset, FR/EN.",
+      "desc": "New Testament study, verse by verse, EN/FR.",
       "factory": true,
       "source": {
         "repo": "fisbal/Alpha-Omega2",
@@ -22,7 +22,7 @@
       "id": "navalos",
       "name": "NavalOS",
       "os": true,
-      "desc": "Grades, insignes et savoir de la Marine royale canadienne.",
+      "desc": "Ranks, insignia and knowledge of the Royal Canadian Navy.",
       "web": "/navalos/",
       "code": "https://github.com/fisbal/navalos",
       "icon": "icons/navalos.png",
@@ -39,7 +39,7 @@
       "os": true,
       "file": "MillionOS",
       "pkg": "com.martinb.millionos",
-      "desc": "Quiz militaire style « Qui veut gagner des millions ».",
+      "desc": "Military quiz in the style of “Who Wants to Be a Millionaire”.",
       "factory": true,
       "source": {
         "repo": "fisbal/MillionOS",
@@ -65,7 +65,7 @@
       "id": "marbleos",
       "name": "MarbleOS",
       "os": true,
-      "desc": "Tireur de billes 3D style Zuma, 24 niveaux, FR/EN. Se met à jour tout seul.",
+      "desc": "3D Zuma-style marble shooter, 24 levels, EN/FR. Updates itself.",
       "factory": false,
       "web": "/MarbleOS/",
       "apk": "https://github.com/fisbal/MarbleOS/releases/latest/download/MarbleOS.apk",
@@ -82,7 +82,7 @@
       "os": true,
       "file": "MarbleSolitaire",
       "pkg": "com.martinb.marblesolitaire",
-      "desc": "Solitaire de billes, plateaux anglais et européen.",
+      "desc": "Marble solitaire, English and European boards.",
       "factory": true,
       "source": {
         "local": "solitaire"
@@ -98,7 +98,7 @@
       "name": "Eden Solitaire",
       "file": "EdenSolitaire",
       "pkg": "com.martinb.edensolitaire",
-      "desc": "Solitaire Klondike en 12 récits de la Bible : dons, combos, musique, FR/EN.",
+      "desc": "Klondike solitaire in 12 Bible stories: gifts, combos, music, EN/FR.",
       "factory": true,
       "source": {
         "local": "eden-solitaire"
@@ -117,7 +117,7 @@
       "name": "Sky Control 3D",
       "file": "SkyControl3D",
       "pkg": "com.martinb.skycontrol",
-      "desc": "Contrôle aérien 3D sur 22 vrais aéroports : Canada, États-Unis et Europe.",
+      "desc": "3D air traffic control at 22 real airports: Canada, United States and Europe.",
       "factory": true,
       "source": {
         "local": "skycontrol"
@@ -136,7 +136,7 @@
       "name": "Sky Control Hangar",
       "file": "SkyControlHangar",
       "pkg": "com.martinb.skycontrolhangar",
-      "desc": "La flotte de Sky Control 3D en studio 3D.",
+      "desc": "The Sky Control 3D fleet in a 3D studio.",
       "factory": true,
       "source": {
         "local": "skycontrol-hangar"
@@ -152,7 +152,7 @@
       "name": "TechFix",
       "file": "TechFix",
       "pkg": "com.martinb.techfix",
-      "desc": "Diagnostic de ton appareil et base de 180+ pannes connues, PC et téléphones, 1980 à aujourd'hui.",
+      "desc": "Diagnoses your device, with 180+ known problems for PCs and phones, 1980 to today.",
       "factory": true,
       "source": {
         "local": "techfix"
@@ -171,7 +171,7 @@
       "name": "Devenir Canadien",
       "file": "DevenirCanadien",
       "pkg": "com.martinb.devenircanadien",
-      "desc": "Préparation à l'examen de citoyenneté, à jour en 2026.",
+      "desc": "Citizenship test preparation, up to date for 2026.",
       "factory": true,
       "source": {
         "local": "devenir-canadien"
@@ -191,7 +191,7 @@
       "oldFile": "OfficeIn1",
       "_file": "Download names In1Suite.apk/.exe/.dmg (2026-12-18). OfficeIn1.* keep getting the same build for old links; the phone updates from update.json, so the name change needs no reinstall.",
       "pkg": "com.martinb.oi1",
-      "desc": "Suite bureautique : lettres Word, PDF et plus à venir.",
+      "desc": "Office suite: Word letters, PDF and more to come.",
       "factory": true,
       "source": {
         "repo": "fisbal/oi1",
@@ -216,7 +216,7 @@
       "name": "Budget ++",
       "file": "BudgetPlus",
       "pkg": "com.martinb.budgetplus",
-      "desc": "Tes comptes paie par paie, au style In 1 Suite. Synchro privée téléphone ↔ ordi.",
+      "desc": "Your accounts pay by pay, in the In 1 Suite style. Private phone ↔ computer sync.",
       "factory": true,
       "source": {
         "local": "budgetplus"
@@ -232,7 +232,7 @@
       "name": "HoloChrono",
       "file": "HoloChrono",
       "pkg": "com.martinb.holochrono",
-      "desc": "Horloge holographique, heure de Québec (Second Life).",
+      "desc": "Holographic clock, Québec time (Second Life).",
       "factory": true,
       "source": {
         "repo": "fisbal/holochrono",
@@ -251,7 +251,7 @@
       "os": true,
       "file": "ShareTVOS",
       "pkg": "com.martinb.sharetvos",
-      "desc": "Soirées YouTube synchronisées.",
+      "desc": "Synchronized YouTube watch parties.",
       "factory": true,
       "source": {
         "url": "https://sharetvos.vercel.app"
@@ -267,7 +267,7 @@
       "name": "MartinB OS Hub",
       "file": "MartinBHub",
       "pkg": "com.martinb.hub",
-      "desc": "Ce lanceur, en app : installe et ouvre toutes les apps MartinB.",
+      "desc": "This launcher as an app: installs and opens every MartinB app.",
       "factory": true,
       "source": {
         "url": "https://fisbal.github.io/"
@@ -282,7 +282,7 @@
       "id": "prodfos",
       "name": "ProDFOS",
       "os": true,
-      "desc": "Lecteur PDF avec IA DocMind (Flutter).",
+      "desc": "PDF reader with DocMind AI (Flutter).",
       "factory": false,
       "web": "/prodfos/",
       "apk": "https://github.com/fisbal/prodfos/releases/latest/download/ProDFOS-android.apk",
@@ -295,7 +295,7 @@
     {
       "id": "true-north-command",
       "name": "True North Command",
-      "desc": "Jeu de commandement naval 3D (Godot).",
+      "desc": "3D naval command game (Godot).",
       "factory": false,
       "web": "/true-north-command/",
       "apk": "https://github.com/fisbal/true-north-command/releases/latest/download/TrueNorthCommand.apk",
@@ -309,7 +309,7 @@
       "id": "downloados",
       "name": "DownloadOS",
       "os": true,
-      "desc": "Installe tes APK MartinB directement sur ton téléphone.",
+      "desc": "Installs your MartinB APKs directly on your phone.",
       "factory": false,
       "web": "/DownloadOS/",
       "apk": "https://github.com/fisbal/DownloadOS/releases/latest/download/DownloadOS.apk",
@@ -323,12 +323,12 @@
       "id": "sonicos",
       "name": "SonicOS",
       "os": true,
-      "desc": "Lecteur de musique, sur Google Play.",
+      "desc": "Music player, on Google Play.",
       "factory": false,
       "play": "https://play.google.com/store/apps/details?id=com.martinb.sonicos",
       "win": "https://github.com/fisbal/fisbal.github.io/releases/download/sonicos-updates/SonicOS-Setup.exe",
       "winTest": "https://github.com/fisbal/SonicOS/releases/latest",
-      "winTestLabel": "Windows (connexion GitHub)",
+      "winTestLabel": "Windows (GitHub sign-in)",
       "_note": "win: SonicOS-Setup.exe, copied from the private SonicOS repo's releases to the hub's update channel (factory/mirror_updates.py); installs and updates itself. Until the first copy is there the hub shows winTest instead: the release page of the private repo, which opens only for a signed-in GitHub account with access.",
       "icon": "icons/sonicos.png"
     }
