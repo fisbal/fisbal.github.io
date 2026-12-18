@@ -147,8 +147,11 @@ function links(a, rel, known) {
   out.push(["web", webLink(a), a.webLabel]);
   if (a.play) {
     out.push(["play", a.play]);
-    // A store app can also offer a test build for Windows (a link that needs the owner's GitHub sign-in).
-    if (a.winTest) out.push(["win", a.winTest, a.winLabel]);
+    // A store app can also have its own Windows installer, copied to the hub's update channel.
+    // Until that file is really there, the test build is shown (it needs the owner's GitHub sign-in).
+    const there = a.win && rel && Object.keys(rel.assets).some(n => a.win.endsWith("/" + n));
+    if (there) out.push(["win", a.win, a.winLabel]);
+    else if (a.winTest) out.push(["win", a.winTest, a.winTestLabel]);
   } else {
     let apk = a.apk, win = a.win, mac = a.mac;
     if (a.factory) {
@@ -200,6 +203,7 @@ function relFor(a) {
     if (!d && !h) return undefined;
     return { assets: Object.assign({}, d && d.assets, h && h.assets), date: d ? d.date : h.date };
   }
+  if (a.play && a.win) return RELS[FACTORY + "@" + a.id];   // its update channel on the hub
   return a.release ? RELS[a.release] : undefined;
 }
 
@@ -232,7 +236,8 @@ function relInfo(list, pick) {
 async function loadReleases() {
   const rels = {};
   const factory = await gh(`/repos/${FACTORY}/releases?per_page=100`);
-  Object.assign(rels, relInfo(factory, r => r.tag_name.endsWith("-latest") ? FACTORY + "#" + r.tag_name.slice(0, -7) : null));
+  Object.assign(rels, relInfo(factory, r => r.tag_name.endsWith("-latest") ? FACTORY + "#" + r.tag_name.slice(0, -7)
+    : r.tag_name.endsWith("-updates") ? FACTORY + "@" + r.tag_name.slice(0, -8) : null));
   const others = [...new Set(APPS.filter(a => a.release).map(a => a.release))];
   await Promise.all(others.map(async repo => {
     try { Object.assign(rels, relInfo(await gh(`/repos/${repo}/releases?per_page=5`), () => repo)); } catch (e) {}

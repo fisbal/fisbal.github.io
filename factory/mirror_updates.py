@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -156,7 +157,7 @@ def check_token():
             with api(f"https://api.github.com/repos/{repo}"):
                 print(f"SOURCE_TOKEN: accepted for {repo}")
         except Exception as e:
-            print(f"::error::SOURCE_TOKEN refused for {repo}: {e}")
+            print(f"::warning::SOURCE_TOKEN refused for {repo}: {e}")
 
 
 def main():
@@ -171,6 +172,13 @@ def main():
             continue
         try:
             mirror(app_id, repo, force)
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403, 404) and e.url and e.url.startswith("https://api.github.com/repos/"):
+                # Private repo the token does not cover yet (or no release yet): waiting, not broken.
+                print(f"::warning::{app_id}: cannot read {repo} ({e.code}). Add this repo to SOURCE_TOKEN (Contents: read-only).")
+                continue
+            print(f"::error::{app_id}: {e}")
+            failed.append(app_id)
         except Exception as e:  # one app failing must not stop the others
             print(f"::error::{app_id}: {e}")
             failed.append(app_id)

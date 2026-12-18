@@ -326,9 +326,10 @@
       "desc": "Lecteur de musique, sur Google Play.",
       "factory": false,
       "play": "https://play.google.com/store/apps/details?id=com.martinb.sonicos",
-      "winTest": "https://github.com/fisbal/SonicOS/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess",
-      "winLabel": "Windows (build de test)",
-      "_note": "winTest: test builds from the private SonicOS repo's CI (sonicos-windows / sonicos-windows-msix files). Opens only for a signed-in GitHub account with access; not checked by hub_check. Replace with a real win link once a Windows release exists.",
+      "win": "https://github.com/fisbal/fisbal.github.io/releases/download/sonicos-updates/SonicOS-Setup.exe",
+      "winTest": "https://github.com/fisbal/SonicOS/releases/latest",
+      "winTestLabel": "Windows (connexion GitHub)",
+      "_note": "win: SonicOS-Setup.exe, copied from the private SonicOS repo's releases to the hub's update channel (factory/mirror_updates.py); installs and updates itself. Until the first copy is there the hub shows winTest instead: the release page of the private repo, which opens only for a signed-in GitHub account with access.",
       "icon": "icons/sonicos.png"
     }
   ]

@@ -157,6 +157,11 @@ for app in local_apps["apps"]:
             results.append(f"{label} ✓")  # Play blocks automated requests; listed only
             continue
         ok, why = reachable(url)
+        if not ok and label == "Windows" and app.get("winTest"):
+            # Its installer is not on the update channel yet: the hub shows the test build meanwhile.
+            results.append("Windows (en attente du canal)")
+            todo.append(f"{app['name']} : l'installateur Windows n'est pas encore copié sur le hub (ajouter son dépôt au jeton SOURCE_TOKEN).")
+            continue
         results.append(f"{label} {'✓' if ok else '✗ ' + why}")
         if not ok:
             bad(f"{app['name']} : le lien {label} ne marche pas ({why}) → {url}")
