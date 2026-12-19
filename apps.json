@@ -228,6 +228,28 @@
       "iconBg": "#060605"
     },
     {
+      "id": "gps-os",
+      "name": "GPS OS",
+      "os": true,
+      "file": "GPSOS",
+      "pkg": "com.martinb.gpsos",
+      "desc": "Free GPS navigation: realistic 3D map, satellite, terrain, 3D cars, voice turn-by-turn, and offline maps with offline directions.",
+      "factory": true,
+      "source": {
+        "local": "gps-os"
+      },
+      "android": {
+        "location": true,
+        "keepScreenOn": true,
+        "voice": true
+      },
+      "web": "/gps-os/",
+      "code": "https://github.com/fisbal/fisbal.github.io/tree/main/gps-os",
+      "icon": "icons/gps-os.png",
+      "bg": "#0b1a2a",
+      "iconBg": "#060605"
+    },
+    {
       "id": "holochrono",
       "name": "HoloChrono",
       "file": "HoloChrono",

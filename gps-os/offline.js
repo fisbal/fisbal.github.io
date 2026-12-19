@@ -1,0 +1,286 @@
+/* GPS OS offline maps.
+   Downloads everything one area needs to work with no connection: vector map tiles (to street level),
+   labels font, map icons, terrain, and optionally satellite photos. Each area lives in its own browser
+   cache ("gpsos-area-<id>") so it is never trimmed and can be deleted on its own. While saving, the
+   street-level tiles are read to build a small place index, so search keeps working offline. */
+{
+const map = window.gpsMap;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+const TILEJSON = 'https://tiles.openfreemap.org/planet';
+const NE = 'https://tiles.openfreemap.org/natural_earth/ne2sr/{z}/{x}/{y}.png';
+const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+const SAT = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg';
+const FONTS = ['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic'];
+const RANGES = ['0-255', '256-511', '512-767', '7680-7935', '8192-8447'];
+const BASE = 'gpsos-offline-base', MAX_TILES = 40000;
+const AVG = { vector: 140e3, ne: 18e3, dem: 70e3, sat: 30e3 };
+// OpenFreeMap puts a weekly version in tile paths; store tiles under a stable key so saved areas survive updates.
+const canon = u => u.replace(/[?&]gpsos-dl=1/, '').replace(/^(https:\/\/tiles\.openfreemap\.org\/planet)\/[^/]+\/(\d+\/\d+\/\d+\.pbf)$/, '$1/_/$2');
+const dl = u => u + (u.includes('?') ? '&' : '?') + 'gpsos-dl=1';
+
+const areas = () => { try { return JSON.parse(localStorage.getItem('gpsos.areas') || '[]'); } catch { return []; } };
+const saveAreas = a => localStorage.setItem('gpsos.areas', JSON.stringify(a));
+
+/* ---------- tile maths ---------- */
+const lon2x = (lon, z) => Math.floor((lon + 180) / 360 * 2 ** z);
+const lat2y = (lat, z) => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z); };
+const clampLat = l => Math.max(-85, Math.min(85, l));
+function tiles(bb, z0, z1) {
+  const out = [];
+  for (let z = z0; z <= z1; z++) {
+    const n = 2 ** z - 1;
+    const x0 = Math.max(0, lon2x(bb[0], z)), x1 = Math.min(n, lon2x(bb[2], z));
+    const y0 = Math.max(0, lat2y(clampLat(bb[3]), z)), y1 = Math.min(n, lat2y(clampLat(bb[1]), z));
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push([z, x, y]);
+  }
+  return out;
+}
+const fill = (t, [z, x, y]) => t.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+
+/* ---------- tiny vector-tile reader (just names and a point) ---------- */
+function pbf(buf) {
+  let p = 0; const b = buf;
+  const varint = () => { let v = 0, m = 1, c; do { c = b[p++]; v += (c & 127) * m; m *= 128; } while (c >= 128); return v; };
+  return {
+    get pos() { return p; }, set pos(v) { p = v; }, end: b.length, varint,
+    fields(end, fn) { while (p < end) { const t = varint(), f = t >> 3, w = t & 7, s = p; fn(f, w); if (p === s) skip(w); } },
+    bytes() { const l = varint(), s = p; p += l; return [s, p]; },
+    str() { const [s, e] = this.bytes(); return new TextDecoder().decode(b.subarray(s, e)); },
+    f32() { const v = new DataView(b.buffer, b.byteOffset + p, 4).getFloat32(0, true); p += 4; return v; },
+    f64() { const v = new DataView(b.buffer, b.byteOffset + p, 8).getFloat64(0, true); p += 8; return v; }
+  };
+  function skip(w) { if (w === 0) varint(); else if (w === 1) p += 8; else if (w === 2) { const l = varint(); p += l; } else if (w === 5) p += 4; }
+}
+const WANT = { poi: 1, place: 1, transportation_name: 1, aerodrome_label: 1, water_name: 1, mountain_peak: 1, park: 1 };
+function namesFromTile(buf, z, x, y) {
+  const r = pbf(new Uint8Array(buf)), out = [];
+  r.fields(r.end, (f, w) => {
+    if (f !== 3 || w !== 2) return;
+    const [ls, le] = r.bytes(), save = le; r.pos = ls;
+    let name = '', extent = 4096; const keys = [], vals = [], feats = [];
+    r.fields(le, f2 => {
+      if (f2 === 1) name = r.str();
+      else if (f2 === 3) keys.push(r.str());
+      else if (f2 === 5) extent = r.varint();
+      else if (f2 === 2) feats.push(r.bytes());
+      else if (f2 === 4) {
+        const [vs, ve] = r.bytes(); r.pos = vs; let v = null;
+        r.fields(ve, f3 => { if (f3 === 1) v = r.str(); else if (f3 === 2) v = r.f32(); else if (f3 === 3) v = r.f64(); else if (f3 >= 4 && f3 <= 7) v = r.varint(); });
+        vals.push(v); r.pos = ve;
+      }
+    });
+    if (WANT[name]) for (const [fs, fe] of feats) {
+      r.pos = fs; const tags = {}; let gx = null, gy = null;
+      r.fields(fe, f4 => {
+        if (f4 === 2) { const [s, e] = r.bytes(); r.pos = s; while (r.pos < e) { const k = r.varint(), v = r.varint(); tags[keys[k]] = vals[v]; } }
+        else if (f4 === 4) { const [s, e] = r.bytes(); r.pos = s; const cmd = r.varint(); if ((cmd & 7) === 1) { const zz = n => (n >>> 1) ^ -(n & 1); gx = zz(r.varint()); gy = zz(r.varint()); } r.pos = e; }
+      });
+      const n = tags['name:latin'] || tags.name || tags['name:en'];
+      if (!n || gx == null) continue;
+      const px = (x + gx / extent) / 2 ** z, py = (y + gy / extent) / 2 ** z;
+      out.push({ n, c: tags.subclass || tags.class || name, x: +(px * 360 - 180).toFixed(6), y: +(Math.atan(Math.sinh(Math.PI * (1 - 2 * py))) * 180 / Math.PI).toFixed(6), l: name });
+    }
+    r.pos = save;
+  });
+  return out;
+}
+
+/* ---------- place index (offline search) ---------- */
+const idxCache = {};
+async function loadIndex(id) {
+  if (idxCache[id]) return idxCache[id];
+  try { const r = await caches.match(location.origin + '/__offline/index-' + id + '.json'); idxCache[id] = r ? await r.json() : []; } catch { idxCache[id] = []; }
+  return idxCache[id];
+}
+const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const dist = (a, b) => { const k = Math.cos(a.lat * Math.PI / 180); return Math.hypot((a.lng - b.x) * k, a.lat - b.y) * 111.32; };
+const LABEL = { transportation_name: 'Street', place: 'Place', water_name: 'Water', aerodrome_label: 'Airport', mountain_peak: 'Peak', park: 'Park' };
+async function search(q, c) {
+  const words = fold(q).split(/\s+/).filter(Boolean), hits = [];
+  for (const a of areas()) for (const f of await loadIndex(a.id)) {
+    const n = fold(f.n); if (!words.every(w => n.includes(w))) continue;
+    const d = dist(c, f), starts = n.startsWith(words[0]) ? 0 : 1;
+    hits.push({ f, a, score: starts * 50 + d + (f.l === 'place' ? -5 : 0) });
+  }
+  hits.sort((p, q2) => p.score - q2.score);
+  const seen = new Set(), out = [];
+  for (const { f, a } of hits) {
+    const k = f.n + '|' + (f.l === 'poi' ? f.c : f.l); if (seen.has(k)) continue; seen.add(k);
+    out.push({ name: f.n, addr: `${LABEL[f.l] || (f.c ? f.c.replace(/_/g, ' ') : 'Place')} · saved offline (${a.name})`, lng: f.x, lat: f.y, offline: true });
+    if (out.length >= 7) break;
+  }
+  return out;
+}
+async function nearest(ll) {
+  let best = null, bd = 0.15;
+  for (const a of areas()) for (const f of await loadIndex(a.id)) { const d = dist(ll, f); if (d < bd) { bd = d; best = f; } }
+  return best;
+}
+
+/* ---------- planning and downloading ---------- */
+let job = null;
+async function vectorTemplate() {
+  try { const j = await (await fetch(TILEJSON)).json(); if (j.tiles?.[0]) return j.tiles[0]; } catch {}
+  const r = await caches.match(TILEJSON); if (r) return (await r.json()).tiles[0];
+  throw new Error('Needs a connection to start');
+}
+function plan() {
+  const b = map.getBounds();
+  const bb = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+  const sat = $('optOffSat').checked, terrain = $('optOffDem').checked;
+  const groups = [
+    { kind: 'vector', list: tiles(bb, 0, 14) },
+    { kind: 'ne', list: tiles(bb, 0, 6) },
+    terrain && { kind: 'dem', list: tiles(bb, 0, 12) },
+    sat && { kind: 'sat', list: tiles(bb, 0, 15) }
+  ].filter(Boolean);
+  const count = groups.reduce((s, g) => s + g.list.length, 0);
+  const bytes = groups.reduce((s, g) => s + g.list.length * AVG[g.kind], 0);
+  return { bb, groups, count, bytes, sat, terrain };
+}
+const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB';
+const nf = n => n.toLocaleString();
+
+async function placeName(c, index = []) {
+  try {
+    const j = await (await fetch(`https://photon.komoot.io/reverse?lon=${c.lng}&lat=${c.lat}&limit=1`)).json();
+    const p = j.features?.[0]?.properties;
+    const n = p && (p.city || p.town || p.village || p.district || p.county || p.state);
+    if (n) return n;
+  } catch {}
+  // no connection to the name service: use the closest neighbourhood or town found in the saved tiles
+  const rank = { city: 0, town: 1, village: 2, suburb: 3, quarter: 4, neighbourhood: 5 };
+  const best = index.filter(f => f.l === 'place' && f.c in rank).sort((a, b) => rank[a.c] - rank[b.c] || dist(c, a) - dist(c, b))[0];
+  return best ? best.n : `Area near ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}`;
+}
+
+async function start(p) {
+  const id = Date.now().toString(36), cacheName = 'gpsos-area-' + id;
+  const ctl = new AbortController(); job = { ctl, id };
+  show('progress');
+  $('offTxt').textContent = 'Preparing…';
+  try { await navigator.storage?.persist?.(); } catch {}
+  let vt;
+  try { vt = await vectorTemplate(); } catch (e) { done(e.message); return; }
+  // shared pieces every area needs: style, tile index, fonts, icons
+  const base = await caches.open(BASE);
+  const sprite = 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm';
+  const baseUrls = [STYLE, TILEJSON, ...['', '@2x'].flatMap(s => [`${sprite}${s}.json`, `${sprite}${s}.png`]),
+    ...FONTS.flatMap(f => RANGES.map(r => `https://tiles.openfreemap.org/fonts/${encodeURIComponent(f)}/${r}.pbf`))];
+  await Promise.all(baseUrls.map(async u => { try { const r = await fetch(dl(u), { signal: ctl.signal }); if (r.ok) await base.put(canon(u), r); } catch {} }));
+  try {
+    const st = await (await caches.match(STYLE)).json();
+    if (st.sprite && st.sprite !== sprite) for (const s of ['', '@2x']) for (const ext of ['json', 'png']) { const u = `${st.sprite}${s}.${ext}`; const r = await fetch(dl(u)); if (r.ok) await base.put(u, r); }
+  } catch {}
+
+  const cache = await caches.open(cacheName);
+  const T = { vector: vt, ne: NE, dem: DEM, sat: SAT };
+  const queue = p.groups.flatMap(g => g.list.map(t => [g.kind, t]));
+  const total = queue.length, index = [], seen = new Set();
+  let n = 0, fail = 0, bytes = 0;
+  const worker = async () => {
+    while (queue.length && !ctl.signal.aborted) {
+      const [kind, t] = queue.shift(), url = fill(T[kind], t);
+      try {
+        let r;
+        for (let a = 0; a < 3; a++) { r = await fetch(dl(url), { signal: ctl.signal }); if (r.ok || r.status === 404 || r.status === 204) break; await new Promise(s => setTimeout(s, 600 * (a + 1))); }
+        if (r.ok) {
+          const buf = await r.arrayBuffer(); bytes += buf.byteLength;
+          await cache.put(canon(url), new Response(buf, { headers: { 'Content-Type': r.headers.get('Content-Type') || '' } }));
+          if (kind === 'vector' && t[0] === 14 && buf.byteLength) {
+            try {
+              for (const f of namesFromTile(buf, ...t)) { const k = f.n + '|' + f.c + '|' + f.x.toFixed(3) + '|' + f.y.toFixed(3); if (!seen.has(k)) { seen.add(k); index.push(f); } }
+            } catch {}
+          }
+        } else if (r.status !== 404 && r.status !== 204) fail++;
+      } catch (e) { if (e.name !== 'AbortError') fail++; }
+      n++;
+      if (n % 8 === 0 || n === total) { $('offBar').value = n / total; $('offTxt').textContent = `${nf(n)} of ${nf(total)} pieces · ${mb(bytes)}`; }
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+  if (ctl.signal.aborted) { await caches.delete(cacheName); done('Download cancelled.'); return; }
+  await cache.put(location.origin + '/__offline/index-' + id + '.json', new Response(JSON.stringify(index), { headers: { 'Content-Type': 'application/json' } }));
+  idxCache[id] = index;
+  const c = map.getCenter();
+  const a = { id, name: await placeName({ lng: (p.bb[0] + p.bb[2]) / 2, lat: (p.bb[1] + p.bb[3]) / 2 }, index), bb: p.bb, count: total - fail, bytes, places: index.length, sat: p.sat, terrain: p.terrain, date: new Date().toISOString().slice(0, 10), view: { center: [c.lng, c.lat], zoom: map.getZoom() } };
+  const list = areas(); list.unshift(a); saveAreas(list);
+  done(fail ? `Saved ${a.name}, but ${nf(fail)} pieces failed. Download it again on a better connection to fill the gaps.` : `Saved ${a.name}: ${mb(bytes)}, ${nf(index.length)} places searchable offline.`);
+}
+function done(msg) { job = null; show('idle'); $('saveStatus').textContent = msg; render(); }
+function show(state) {
+  $('offProg').hidden = state !== 'progress'; $('offPlan').hidden = state !== 'plan';
+  $('btnSaveArea').hidden = state !== 'idle';
+  if (state === 'progress') $('offBar').value = 0;
+}
+
+/* ---------- list of saved areas ---------- */
+async function render() {
+  const list = areas();
+  $('offList').innerHTML = list.map(a => `<li data-id="${esc(a.id)}"><div><b>${esc(a.name)}</b><small>${mb(a.bytes)} · ${nf(a.places || 0)} places · ${a.sat ? 'with satellite · ' : ''}${esc(a.date)}</small></div><button class="ghost" data-act="go">Show</button><button class="ghost" data-act="del" aria-label="Delete ${esc(a.name)}">Delete</button></li>`).join('');
+  try {
+    const e = await navigator.storage?.estimate?.();
+    const persisted = await navigator.storage?.persisted?.();
+    if (e) $('offStore').textContent = `${list.length ? list.length + ' saved area' + (list.length > 1 ? 's' : '') + ' · ' : ''}${mb(e.usage)} used of ${mb(e.quota)} free on this device${persisted ? ' · kept safe' : ''}`;
+  } catch {}
+  drawOutlines();
+}
+$('offList').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const id = b.closest('li').dataset.id, a = areas().find(x => x.id === id); if (!a) return;
+  if (b.dataset.act === 'go') map.fitBounds([[a.bb[0], a.bb[1]], [a.bb[2], a.bb[3]]], { padding: 40, duration: 1400 });
+  if (b.dataset.act === 'del') {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure?'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Delete'; }, 3000); return; }
+    await caches.delete('gpsos-area-' + id); delete idxCache[id];
+    saveAreas(areas().filter(x => x.id !== id)); $('saveStatus').textContent = `Deleted ${a.name}.`; render();
+  }
+});
+
+/* saved areas drawn as a soft outline on the map */
+function drawOutlines() {
+  const fc = { type: 'FeatureCollection', features: areas().map(a => ({ type: 'Feature', properties: { name: a.name }, geometry: { type: 'Polygon', coordinates: [[[a.bb[0], a.bb[1]], [a.bb[2], a.bb[1]], [a.bb[2], a.bb[3]], [a.bb[0], a.bb[3]], [a.bb[0], a.bb[1]]]] } })) };
+  if (!map.isStyleLoaded()) return;
+  const s = map.getSource('offline-areas');
+  if (s) s.setData(fc);
+  else {
+    map.addSource('offline-areas', { type: 'geojson', data: fc });
+    map.addLayer({ id: 'offline-areas', type: 'line', source: 'offline-areas', maxzoom: 13, paint: { 'line-color': '#18c29c', 'line-width': 2, 'line-dasharray': [2, 2], 'line-opacity': 0.8 } });
+  }
+}
+map.on('style.load', () => setTimeout(drawOutlines, 300));
+map.on('idle', () => { if (!map.getSource('offline-areas') && areas().length) drawOutlines(); });
+
+/* ---------- buttons ---------- */
+let pending = null;
+$('btnSaveArea').addEventListener('click', () => {
+  if (!('caches' in window) || location.protocol === 'file:') { $('saveStatus').textContent = 'Offline maps need the app opened from its web link (https), not by double-clicking the file.'; return; }
+  pending = plan();
+  if (pending.count > MAX_TILES) { $('saveStatus').textContent = `This view needs ${nf(pending.count)} pieces (about ${mb(pending.bytes)}). Zoom in a little, or turn off satellite, and try again.`; return; }
+  $('offPlanTxt').textContent = `This view: about ${mb(pending.bytes)} (${nf(pending.count)} pieces), with streets, labels and places${pending.terrain ? ', terrain' : ''}${pending.sat ? ' and satellite photos' : ''}.`;
+  $('saveStatus').textContent = ''; show('plan');
+});
+for (const id of ['optOffSat', 'optOffDem']) $(id).addEventListener('change', () => { if (!$('offPlan').hidden) $('btnSaveArea').click(); });
+$('offGo').addEventListener('click', () => pending && start(pending));
+$('offBack').addEventListener('click', () => show('idle'));
+$('offCancel').addEventListener('click', () => job?.ctl.abort());
+
+/* ---------- offline badge ---------- */
+function net() { $('netBadge').hidden = navigator.onLine; }
+addEventListener('online', net); addEventListener('offline', net); net();
+
+show('idle'); render();
+/* ---------- offline directions (router-worker.js) ---------- */
+let worker = null, seq = 0; const waiting = {};
+function route(from, to, mode) {
+  if (!worker) {
+    worker = new Worker('router-worker.js');
+    worker.onmessage = ({ data }) => { const w = waiting[data.id]; delete waiting[data.id]; if (w) data.ok ? w.res(data.result) : w.rej(new Error(data.error)); };
+    worker.onerror = e => { for (const k in waiting) { waiting[k].rej(new Error('Offline router failed: ' + (e.message || 'error'))); delete waiting[k]; } worker = null; };
+  }
+  return new Promise((res, rej) => { const id = ++seq; waiting[id] = { res, rej }; worker.postMessage({ id, from, to, mode }); });
+}
+
+window.gpsOffline = { search, nearest, areas, render, canon, route };
+}

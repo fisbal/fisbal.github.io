@@ -1,0 +1,29 @@
+# GPS OS (prototype)
+
+Free, open-source navigation for phone, tablet and PC. One web app (PWA), no accounts, no keys.
+
+## What it does
+- Realistic map: 3D buildings, 3D terrain with hillshade, globe view from space, sky and sunlight.
+- Four looks: Streets 3D, Satellite (Sentinel-2 worldwide, USGS high-res in the USA), Hybrid (satellite + labels + roads), Night (dark neon city, glowing roads).
+- Pick your vehicle: real, detailed 3D car models drawn live on the map and turned to your heading. Ferrari 458 in red, black, pearl white and blue, plus a Mercedes G-Class and a Jeep (white, black or red), taxi (roof sign), police (flashing light bar), a Concept supercar and a see-through blue hologram, all with headlights, taillights and a soft ground shadow. A simple dot is there too. The 3D cars need the https link; opened by double-click you get flat icons instead.
+- Live GPS with an honest accuracy circle, precision grade, latitude/longitude, altitude, speed, heading, fix age.
+- Search (Photon, backup: Nominatim on Enter). Right-click on PC or long-press on touch to drop a pin anywhere.
+- Car, bike and walking routes (FOSSGIS OSRM) with a glowing animated route, turn list, turn-by-turn banner, voice, auto-reroute, screen kept awake.
+- Offline maps: Layers → "Download this area" saves the streets, labels, map icons and terrain (and satellite photos if you tick it) for the area on screen, with a size estimate, progress bar and cancel. Saved areas are listed with Show and Delete, drawn as a dashed outline on the map, and kept safe from the browser clearing space. With no internet the map, 3D buildings, your car, search of saved places (streets, shops, stations…) and the current route keep working, and a green "Offline" badge shows. New directions still need a connection for now.
+- Installable: "Install app on this device" (Chrome, Edge, Android) or Share > Add to Home Screen (iPhone, iPad).
+
+## Open it
+- **On this PC, quick look:** double-click `index.html` (location and maps work; offline saving needs a web address).
+- **On phone, tablet and PC (recommended):** put this folder on a free static host so it gets an https link:
+  1. Go to https://app.netlify.com/drop (free account) and drag the whole `gps-os` folder onto the page.
+  2. Open the link it gives you on each device, allow location, then install it to the home screen.
+  Other free hosts that work the same way: GitHub Pages (public repository), Cloudflare Pages.
+
+## Credits and licences
+Map data (c) OpenStreetMap contributors (ODbL). Vector tiles: OpenFreeMap. Imagery: Sentinel-2 cloudless by EOX (CC BY-NC-SA 4.0), USGS National Map (public domain). Elevation: AWS Terrain Tiles (Mapzen). Renderer: MapLibre GL JS (BSD-3). Routing: FOSSGIS OSRM. Search: Photon by komoot, Nominatim.
+
+3D cars, rendered with three.js (MIT):
+- Ferrari 458 Italia model by vicent091036 (https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6), as shipped in the three.js examples (`examples/models/gltf/ferrari.glb`).
+- Car Concept by Eric Chadwick, Khronos glTF Sample Assets, CC BY 4.0, based on a CC0 model by Unity Fan.
+- "Mercedes-Benz G-Class Free Download" by slowpoly (https://sketchfab.com/3d-models/mercedes-benz-g-class-free-download-975f1f41e7394703b1be23b67497dc90), CC BY 4.0. Texture resized and compressed.
+- "JEEP COMPASS 2021" by fazt.3ds (https://sketchfab.com/3d-models/jeep-compass-2021-7181289a07794a6ead28ffd56bfbbc1d), CC BY 4.0. Compressed, body recoloured.

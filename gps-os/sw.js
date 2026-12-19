@@ -1,0 +1,42 @@
+/* GPS OS service worker: app shell offline + map tile cache (stale-while-revalidate). */
+const SHELL = 'gpsos-shell-v8', TILES = 'gpsos-tiles-v1', MAX_TILES = 20000;
+const SHELL_FILES = ['./', 'index.html', 'style.css', 'app.js', 'offline.js', 'router-worker.js', 'car3d.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'models/ferrari.glb', 'models/ferrari_ao.png',
+  ...['sport','black','pearl','blue','taxi','police','concept','gclass','jeep','jeepblk','jeepred','holo'].map(k => `models/thumbs/${k}.png`),
+  'https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css'];
+const TILE_HOSTS = ['tiles.openfreemap.org', 'tiles.maps.eox.at', 's3.amazonaws.com', 'fonts.gstatic.com', 'fonts.googleapis.com'];
+
+self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting())); });
+self.addEventListener('activate', e => {
+  const keep = k => [SHELL, TILES].includes(k) || k.startsWith('gpsos-area-') || k === 'gpsos-offline-base';
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => !keep(k)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+// OpenFreeMap puts a weekly version in tile paths: store and look up tiles under a stable key.
+const canon = u => u.replace(/^(https:\/\/tiles\.openfreemap\.org\/planet)\/[^/]+\/(\d+\/\d+\/\d+\.pbf)$/, '$1/_/$2');
+let writes = 0;
+async function trim() {
+  const c = await caches.open(TILES), keys = await c.keys();
+  if (keys.length > MAX_TILES) for (const k of keys.slice(0, keys.length - MAX_TILES)) await c.delete(k);
+}
+self.addEventListener('fetch', e => {
+  const req = e.request; if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.searchParams.has('gpsos-dl')) return; // offline-area downloads are stored by the page itself
+  if (TILE_HOSTS.includes(url.hostname)) {
+    const key = canon(req.url);
+    e.respondWith((async () => {
+      const hit = await caches.match(key); // saved areas first, then the rolling tile cache
+      const net = fetch(req).then(r => {
+        if (r.ok) { const copy = r.clone(); caches.open(TILES).then(c => c.put(key, copy)); if (++writes % 200 === 0) trim(); }
+        return r;
+      }).catch(() => hit || Response.error());
+      return hit || net;
+    })());
+    return;
+  }
+  if (url.origin === location.origin || url.hostname === 'unpkg.com') {
+    e.respondWith(caches.match(req, { ignoreSearch: true }).then(hit => {
+      const net = fetch(req).then(r => { if (r.ok) caches.open(SHELL).then(c => c.put(req, r.clone())); return r; }).catch(() => hit);
+      return hit || net;
+    }));
+  }
+});

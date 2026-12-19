@@ -3,7 +3,9 @@ package com.martinb.shell;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -20,6 +22,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
@@ -58,6 +61,7 @@ public class MainActivity extends Activity {
     private static final int INK = Color.parseColor("#F3EFE6");
     private static final int REQ_FILE = 42;
     private static final int REQ_CAMERA = 43;
+    private static final int REQ_LOCATION = 44;
 
     private WebView web;
     private ImageButton maxButton;
@@ -69,6 +73,10 @@ public class MainActivity extends Activity {
     private boolean diagnostics = false;
     private boolean mail = false;
     private boolean voice = false;
+    // Apps that use the device position (mb-config.json location:true, e.g. GPS OS). Off for every other app.
+    private boolean location = false;
+    private GeolocationPermissions.Callback geoCallback;
+    private String geoOrigin;
     private VoiceBridge voiceBridge;
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraPhoto;
@@ -90,6 +98,7 @@ public class MainActivity extends Activity {
         diagnostics = cfg.optBoolean("diagnostics", false);
         mail = cfg.optBoolean("mail", false);
         voice = cfg.optBoolean("voice", false);
+        location = cfg.optBoolean("location", false);
         if (cfg.optBoolean("keepScreenOn", false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         LinearLayout root = new LinearLayout(this);
@@ -244,6 +253,7 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setGeolocationEnabled(location);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
@@ -290,6 +300,17 @@ public class MainActivity extends Activity {
         });
 
         web.setWebChromeClient(new WebChromeClient() {
+            // navigator.geolocation: only for apps that declare location, and only after Android's own permission dialog.
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                if (!location) { callback.invoke(origin, false, false); return; }
+                if (hasLocationPermission()) { callback.invoke(origin, true, false); return; }
+                if (geoCallback != null) geoCallback.invoke(geoOrigin, false, false);
+                geoCallback = callback;
+                geoOrigin = origin;
+                requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
@@ -443,6 +464,22 @@ public class MainActivity extends Activity {
         public void fail() {
             runOnUiThread(() -> Toast.makeText(MainActivity.this, "Impossible d'enregistrer ce fichier.", Toast.LENGTH_LONG).show());
         }
+    }
+
+    private boolean hasLocationPermission() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == REQ_LOCATION && geoCallback != null) {
+            geoCallback.invoke(geoOrigin, hasLocationPermission(), false);
+            geoCallback = null;
+            geoOrigin = null;
+            return;
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     @Override

@@ -11,6 +11,10 @@
          unused placeholder name, which Android ignores. -->
     <uses-permission android:name="${mbExtraPerm1}" />
     <uses-permission android:name="${mbExtraPerm2}" />
+    <!-- Apps that use the device position only (apps.json android.location, e.g. GPS OS): precise and approximate
+         location. Every other app gets unused placeholder names, which Android ignores. -->
+    <uses-permission android:name="${mbLocPerm1}" />
+    <uses-permission android:name="${mbLocPerm2}" />
 
     <!-- Android 11+: lets apps with a narrator (VoiceBridge.java) reach the phone's text-to-speech engine. -->
     <queries>

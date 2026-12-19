@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GPS OS</title>
+<meta name="description" content="Free, open-source GPS navigation for phone, tablet and PC: realistic 3D map, satellite view, terrain, live position with accuracy, search, routing and offline maps.">
+<meta name="theme-color" content="#0a5cff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="netBadge" hidden>Offline · using saved maps</div>
+<div id="map" aria-label="Map"></div>
+<div id="splash" aria-hidden="true"><img src="icons/icon.svg" alt=""><b>GPS OS</b><span>Free navigation for every screen</span></div>
+
+<header id="top">
+  <form id="searchForm" role="search" autocomplete="off">
+    <input id="q" type="search" placeholder="Search places or addresses" aria-label="Search places">
+    <button type="button" id="clearQ" aria-label="Clear search" hidden>&times;</button>
+  </form>
+  <ul id="results" role="listbox" hidden></ul>
+</header>
+
+<div id="banner" hidden>
+  <div id="bannerIcon" aria-hidden="true">&uarr;</div>
+  <div><div id="bannerDist">0 m</div><div id="bannerText">Start</div></div>
+</div>
+
+<div id="tools">
+  <button id="btnLayers" class="fab" aria-label="Map style" title="Map style">
+    <svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5Zm-8.2 9L2 13l10 5 10-5-1.8-1L12 16l-8.2-4Zm0 4L2 17l10 5 10-5-1.8-1L12 20l-8.2-4Z"/></svg>
+  </button>
+  <button id="btn3d" class="fab" aria-label="Toggle 3D view" title="3D view"><b>3D</b></button>
+  <button id="btnNorth" class="fab" aria-label="Reset north" title="North up">
+    <svg id="needle" viewBox="0 0 24 24"><path d="M12 2 7 12h10L12 2Z" fill="#e6261f"/><path d="M12 22l5-10H7l5 10Z" fill="currentColor" opacity=".5"/></svg>
+  </button>
+  <button id="btnLocate" class="fab primary" aria-label="Show my location" title="My location">
+    <svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm9 3h-2.07A7 7 0 0 0 13 5.07V3h-2v2.07A7 7 0 0 0 5.07 11H3v2h2.07A7 7 0 0 0 11 18.93V21h2v-2.07A7 7 0 0 0 18.93 13H21v-2Zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10Z"/></svg>
+  </button>
+</div>
+
+<div id="layerMenu" class="card" hidden>
+  <h3>Map style</h3>
+  <div class="seg" id="styleSeg">
+    <button data-style="streets" aria-pressed="true">Streets 3D</button>
+    <button data-style="satellite" aria-pressed="false">Satellite</button>
+    <button data-style="hybrid" aria-pressed="false">Hybrid</button>
+    <button data-style="neon" aria-pressed="false">Night</button>
+  </div>
+  <h3>Your marker</h3>
+  <div id="vehGrid"></div>
+  <h3>Show</h3>
+  <label class="row"><input type="checkbox" id="optTerrain" checked> 3D terrain and hillshade</label>
+  <label class="row"><input type="checkbox" id="optBuildings" checked> 3D buildings</label>
+  <label class="row"><input type="checkbox" id="optVoice" checked> Voice guidance</label>
+  <h3>Offline maps</h3>
+  <p id="offStore" class="muted small"></p>
+  <label class="row"><input type="checkbox" id="optOffDem" checked> Include terrain</label>
+  <label class="row"><input type="checkbox" id="optOffSat"> Include satellite photos (bigger)</label>
+  <button id="btnSaveArea" class="wide">Download this area</button>
+  <div id="offPlan" hidden><p id="offPlanTxt"></p><div class="btnrow"><button id="offGo">Start download</button><button id="offBack" class="ghost">Not now</button></div></div>
+  <div id="offProg" hidden><progress id="offBar" max="1" value="0"></progress><div class="btnrow"><span id="offTxt" class="muted small"></span><button id="offCancel" class="ghost">Cancel</button></div></div>
+  <p id="saveStatus" class="muted"></p>
+  <ul id="offList"></ul>
+  <button id="btnInstall" class="wide ghost" hidden>Install app on this device</button>
+</div>
+
+<section id="sheet" aria-label="Panel">
+  <div id="grip" aria-hidden="true"></div>
+
+  <div id="gpsCard">
+    <div id="gpsHead">
+      <span id="gpsDot" class="off"></span>
+      <strong id="gpsTitle">Location off</strong>
+      <span id="gpsAcc" class="pill">tap the target</span>
+    </div>
+    <dl id="gpsStats">
+      <div><dt>Latitude</dt><dd id="sLat">&ndash;</dd></div>
+      <div><dt>Longitude</dt><dd id="sLon">&ndash;</dd></div>
+      <div><dt>Altitude</dt><dd id="sAlt">&ndash;</dd></div>
+      <div><dt>Speed</dt><dd id="sSpd">&ndash;</dd></div>
+      <div><dt>Heading</dt><dd id="sHdg">&ndash;</dd></div>
+      <div><dt>Fix age</dt><dd id="sAge">&ndash;</dd></div>
+    </dl>
+    <div id="accBar"><i id="accFill"></i></div>
+    <p id="accNote" class="muted">Precision grade appears once your position is found.</p>
+  </div>
+
+  <div id="placeCard" hidden>
+    <h2 id="placeName"></h2>
+    <p id="placeAddr" class="muted"></p>
+    <div class="seg" id="modeSeg">
+      <button data-mode="car" aria-pressed="true">Car</button>
+      <button data-mode="bike" aria-pressed="false">Bike</button>
+      <button data-mode="foot" aria-pressed="false">Walk</button>
+    </div>
+    <div class="btnrow">
+      <button id="btnRoute" class="primary">Directions</button>
+      <button id="btnClosePlace" class="ghost">Close</button>
+    </div>
+  </div>
+
+  <div id="routeCard" hidden>
+    <div id="routeSum"><span id="rTime"></span><span id="rDist" class="muted"></span></div>
+    <p id="rFrom" class="muted"></p>
+    <div class="btnrow">
+      <button id="btnGo" class="primary">Start</button>
+      <button id="btnEnd" class="ghost">End</button>
+    </div>
+    <ol id="steps"></ol>
+  </div>
+
+  <p id="credit" class="muted">Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot; Tiles <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &middot; Imagery <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless by EOX</a> &middot; Routes <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS OSRM</a> &middot; Search <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a></p>
+</section>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<script src="app.js"></script>
+<script src="offline.js"></script>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.187.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.187.0/examples/jsm/"}}</script>
+<script type="module" src="car3d.js"></script>
+</body>
+</html>
