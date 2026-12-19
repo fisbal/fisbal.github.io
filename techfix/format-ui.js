@@ -66,7 +66,11 @@ Object.assign(CX_RESULT, {
   ventoy_download: "The Ventoy download failed. Check the internet connection and try again.",
   ventoy_checksum: "The Ventoy download didn't match its official checksum, so TechFix didn't use it. Try again.",
   ventoy_extract: "Ventoy downloaded but couldn't be unpacked.",
-  ventoy_failed: "Ventoy couldn't make the key bootable. Close any window using the key, unplug and plug it back in, then try again."
+  ventoy_failed: "Ventoy couldn't make the key bootable. Close any window using the key, unplug and plug it back in, then try again.",
+  ventoy_cfa: "Windows Security blocked writing to the key (Controlled folder access). TechFix allowed Ventoy only while it ran; if it's still blocked, open Windows Security › Virus & threat protection › Ransomware protection › Allow an app, add Ventoy2Disk, then try again.",
+  ventoy_av: "Your antivirus ({av}) blocked writing to the key. Pause its protection for 10 minutes (or allow Ventoy2Disk), then try again — turn it back on afterwards.",
+  ventoy_policy: "A Windows policy forbids writing to USB keys on this PC (often set by an employer or school). Use another PC, or ask the administrator.",
+  ventoy_denied: "Windows refused every write to the key (access denied). Usually: the key's little lock switch is on, or the key is worn out and became read-only. Try another USB port or another key."
 });
 CX_SIZE_PARAMS.push("need");
 

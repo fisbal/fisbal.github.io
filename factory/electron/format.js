@@ -333,7 +333,23 @@ foreach($f in 'cli_log.txt','cli_done.txt','cli_percent.txt'){ Remove-Item -Lite
 $a = @('VTOYCLI','/I',"/PhyDrive:$n")
 if($P.gpt){ $a += '/GPT' }
 if([string]$d.BusType -ne 'USB'){ $a += '/NOUSBCheck' }
-$pr = Start-Process -FilePath $P.exe -ArgumentList $a -WorkingDirectory $dir -Wait -PassThru -WindowStyle Hidden
+$t0 = Get-Date
+# 64-bit Windows: Ventoy's native x64 build (Ventoy says to copy it next to Ventoy2Disk.exe and run it from there)
+$exe = $P.exe
+$x64 = Join-Path (Join-Path $dir 'altexe') 'Ventoy2Disk_X64.exe'
+if([Environment]::Is64BitOperatingSystem -and (Test-Path -LiteralPath $x64)){
+  $exe = Join-Path $dir 'Ventoy2Disk_X64.exe'
+  Copy-Item -LiteralPath $x64 -Destination $exe -Force -ErrorAction SilentlyContinue
+  if(-not (Test-Path -LiteralPath $exe)){ $exe = $P.exe }
+}
+# Windows Security "Controlled folder access" blocks programs from writing to a disk's sectors (error 5).
+# Allow only Ventoy's own program, only while it runs, and put the list back as it was afterwards.
+$cfa = $null; $added = @()
+try { $mp = Get-MpPreference -ErrorAction Stop; $cfa = [int]$mp.EnableControlledFolderAccess
+  if($cfa -eq 1){ foreach($e in @($exe, $P.exe) | Select-Object -Unique){ if(@($mp.ControlledFolderAccessAllowedApplications) -notcontains $e){ Add-MpPreference -ControlledFolderAccessAllowedApplications $e -ErrorAction Stop; $added += $e } } }
+} catch { }
+$pr = Start-Process -FilePath $exe -ArgumentList $a -WorkingDirectory $dir -Wait -PassThru -WindowStyle Hidden
+foreach($e in $added){ Remove-MpPreference -ControlledFolderAccessAllowedApplications $e -ErrorAction SilentlyContinue }
 $log = ''; try { $log = [IO.File]::ReadAllText((Join-Path $dir 'cli_log.txt')) } catch {}
 $doneTxt = ''; try { $doneTxt = ([IO.File]::ReadAllText((Join-Path $dir 'cli_done.txt'))).Trim() } catch {}
 Start-Sleep -Seconds 3
@@ -341,8 +357,25 @@ Update-HostStorageCache -ErrorAction SilentlyContinue
 $part = Get-Partition -DiskNumber $n -ErrorAction SilentlyContinue | Sort-Object Size -Descending | Select-Object -First 1
 $vol = if($part){ Get-Volume -Partition $part -ErrorAction SilentlyContinue } else { $null }
 if(-not $vol -or [string]$vol.FileSystemLabel -ne 'Ventoy' -or $log -match 'CLI FAILED' -or $doneTxt -eq '1'){
-  $tail = (($log -split "\`n") | Where-Object { $_ -match 'ERROR|FAIL' } | Select-Object -Last 2) -join ' '
-  Done @{ ok=$false; code='ventoy_failed'; detail=$tail }; exit
+  $lines = @($log -split "\`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+  $tail = ($lines | Where-Object { $_ -match 'ErrCode|error|fail|occup|busy|lock' -and $_ -notmatch 'Ventoy CLI FAILED|CLI_Install' } | Select-Object -Last 3) -join ' / '
+  $code = 'ventoy_failed'; $info = @{}
+  # Windows refused every write ("access denied"): find out who blocked it
+  if($log -match 'WriteFile error.*ErrCode:5' -or $log -match 'ErrCode:5'){
+    $code = 'ventoy_denied'
+    $blk = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1123, 1127; StartTime = $t0 } -MaxEvents 5 -ErrorAction SilentlyContinue)
+    $pol = $false
+    foreach($k in 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices'){
+      $v = Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue; if($v -and ($v.Deny_Write -eq 1 -or $v.Deny_All -eq 1)){ $pol = $true } }
+    $wp = Get-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\StorageDevicePolicies' -ErrorAction SilentlyContinue
+    if($wp -and $wp.WriteProtect -eq 1){ $pol = $true }
+    $av = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue | Where-Object { $_.displayName -notmatch 'Windows Defender|Microsoft Defender|Windows Security' } | ForEach-Object { [string]$_.displayName } | Select-Object -Unique)
+    if($blk.Count){ $code = 'ventoy_cfa' }
+    elseif($pol){ $code = 'ventoy_policy' }
+    elseif($av.Count){ $code = 'ventoy_av'; $info.av = ($av -join ', ') }
+    elseif($cfa -eq 1){ $code = 'ventoy_cfa' }
+  }
+  Done @{ ok=$false; code=$code; detail=$tail; av=$info.av }; exit
 }
 if(-not $part.DriveLetter -or [string]$part.DriveLetter -eq "\`0"){
   $part | Add-PartitionAccessPath -AssignDriveLetter -ErrorAction SilentlyContinue
@@ -400,7 +433,7 @@ async function rescueKey(payload, onProgress, cfg) {
   if (v.error) return V("failed", v.error, { detail: v.detail || "" });
   const r = await runElevated(VENTOY_PS, { number, uid, size, exe: v.exe, gpt: payload.style === "GPT" }, onProgress, 3600000);
   if (r.code === "cancelled") return V("cancelled", "cancelled");
-  if (!r.ok) return V("failed", r.code || "ventoy_failed", { detail: r.detail || "" });
+  if (!r.ok) return V("failed", r.code || "ventoy_failed", { detail: r.detail || "", av: r.av || "" });
   const root = r.letter + ":\\";
   const lines = [];
   // TechFix itself: installers (they keep themselves updated) + the offline page for any browser.

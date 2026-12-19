@@ -1664,7 +1664,11 @@ window.TF_STRINGS.fr = {
 "Open Microphone privacy settings": "Ouvrir les paramètres de confidentialité du micro",
 "Open Display settings": "Ouvrir les paramètres d'affichage",
 "Open Mouse settings": "Ouvrir les paramètres de la souris",
-"{n} GB": "{n} Go"
+"{n} GB": "{n} Go",
+"Windows Security blocked writing to the key (Controlled folder access). TechFix allowed Ventoy only while it ran; if it's still blocked, open Windows Security › Virus & threat protection › Ransomware protection › Allow an app, add Ventoy2Disk, then try again.": "Sécurité Windows a bloqué l'écriture sur la clé (Dispositif d'accès contrôlé aux dossiers). TechFix a autorisé Ventoy seulement pendant son travail ; si c'est encore bloqué, ouvrez Sécurité Windows › Protection contre les virus et menaces › Protection contre les ransomware › Autoriser une application, ajoutez Ventoy2Disk, puis réessayez.",
+"Your antivirus ({av}) blocked writing to the key. Pause its protection for 10 minutes (or allow Ventoy2Disk), then try again — turn it back on afterwards.": "Votre antivirus ({av}) a bloqué l'écriture sur la clé. Mettez sa protection en pause 10 minutes (ou autorisez Ventoy2Disk), puis réessayez — réactivez-la ensuite.",
+"A Windows policy forbids writing to USB keys on this PC (often set by an employer or school). Use another PC, or ask the administrator.": "Une stratégie Windows interdit d'écrire sur les clés USB sur ce PC (souvent mise par un employeur ou une école). Utilisez un autre PC, ou demandez à l'administrateur.",
+"Windows refused every write to the key (access denied). Usually: the key's little lock switch is on, or the key is worn out and became read-only. Try another USB port or another key.": "Windows a refusé toute écriture sur la clé (accès refusé). Souvent : le petit interrupteur de verrouillage de la clé est activé, ou la clé est usée et passée en lecture seule. Essayez un autre port USB ou une autre clé."
 };
 window.TF_STRINGS.es = {
 "Chromebook detected": "Chromebook detectado",
@@ -3333,7 +3337,11 @@ window.TF_STRINGS.es = {
 "Open Microphone privacy settings": "Abrir la privacidad del micrófono",
 "Open Display settings": "Abrir la configuración de pantalla",
 "Open Mouse settings": "Abrir la configuración del ratón",
-"{n} GB": "{n} GB"
+"{n} GB": "{n} GB",
+"Windows Security blocked writing to the key (Controlled folder access). TechFix allowed Ventoy only while it ran; if it's still blocked, open Windows Security › Virus & threat protection › Ransomware protection › Allow an app, add Ventoy2Disk, then try again.": "Seguridad de Windows bloqueó la escritura en la memoria (Acceso controlado a carpetas). TechFix permitió Ventoy solo mientras trabajaba; si sigue bloqueado, abre Seguridad de Windows › Protección antivirus y contra amenazas › Protección contra ransomware › Permitir una aplicación, añade Ventoy2Disk y vuelve a intentarlo.",
+"Your antivirus ({av}) blocked writing to the key. Pause its protection for 10 minutes (or allow Ventoy2Disk), then try again — turn it back on afterwards.": "Tu antivirus ({av}) bloqueó la escritura en la memoria. Pausa su protección 10 minutos (o permite Ventoy2Disk) y vuelve a intentarlo — reactívala después.",
+"A Windows policy forbids writing to USB keys on this PC (often set by an employer or school). Use another PC, or ask the administrator.": "Una directiva de Windows prohíbe escribir en memorias USB en este PC (a menudo puesta por una empresa o escuela). Usa otro PC o pregunta al administrador.",
+"Windows refused every write to the key (access denied). Usually: the key's little lock switch is on, or the key is worn out and became read-only. Try another USB port or another key.": "Windows rechazó toda escritura en la memoria (acceso denegado). Normalmente: el interruptor de bloqueo está activado, o la memoria está gastada y quedó en solo lectura. Prueba otro puerto USB u otra memoria."
 };
 window.TF_STRINGS.pt = {
 "Chromebook detected": "Chromebook detectado",
@@ -4999,7 +5007,11 @@ window.TF_STRINGS.pt = {
 "Open Microphone privacy settings": "Abrir a privacidade do microfone",
 "Open Display settings": "Abrir as configurações de tela",
 "Open Mouse settings": "Abrir as configurações do mouse",
-"{n} GB": "{n} GB"
+"{n} GB": "{n} GB",
+"Windows Security blocked writing to the key (Controlled folder access). TechFix allowed Ventoy only while it ran; if it's still blocked, open Windows Security › Virus & threat protection › Ransomware protection › Allow an app, add Ventoy2Disk, then try again.": "A Segurança do Windows bloqueou a gravação no pendrive (Acesso controlado a pastas). O TechFix liberou o Ventoy só enquanto ele trabalhava; se continuar bloqueado, abra Segurança do Windows › Proteção contra vírus e ameaças › Proteção contra ransomware › Permitir um aplicativo, adicione o Ventoy2Disk e tente de novo.",
+"Your antivirus ({av}) blocked writing to the key. Pause its protection for 10 minutes (or allow Ventoy2Disk), then try again — turn it back on afterwards.": "Seu antivírus ({av}) bloqueou a gravação no pendrive. Pause a proteção por 10 minutos (ou libere o Ventoy2Disk) e tente de novo — reative depois.",
+"A Windows policy forbids writing to USB keys on this PC (often set by an employer or school). Use another PC, or ask the administrator.": "Uma política do Windows proíbe gravar em pendrives neste PC (muitas vezes definida por empresa ou escola). Use outro PC ou fale com o administrador.",
+"Windows refused every write to the key (access denied). Usually: the key's little lock switch is on, or the key is worn out and became read-only. Try another USB port or another key.": "O Windows recusou toda gravação no pendrive (acesso negado). Normalmente: a chavinha de trava está ligada, ou o pendrive está gasto e virou somente leitura. Tente outra porta USB ou outro pendrive."
 };
 window.TF_STRINGS.de = {
 "Chromebook detected": "Chromebook erkannt",
@@ -6662,5 +6674,9 @@ window.TF_STRINGS.de = {
 "Open Microphone privacy settings": "Mikrofon-Datenschutzeinstellungen öffnen",
 "Open Display settings": "Anzeigeeinstellungen öffnen",
 "Open Mouse settings": "Mauseinstellungen öffnen",
-"{n} GB": "{n} GB"
+"{n} GB": "{n} GB",
+"Windows Security blocked writing to the key (Controlled folder access). TechFix allowed Ventoy only while it ran; if it's still blocked, open Windows Security › Virus & threat protection › Ransomware protection › Allow an app, add Ventoy2Disk, then try again.": "Windows-Sicherheit hat das Schreiben auf den Stick blockiert (Überwachter Ordnerzugriff). TechFix hat Ventoy nur während der Arbeit erlaubt; ist es weiter blockiert, öffnen Sie Windows-Sicherheit › Viren- & Bedrohungsschutz › Ransomware-Schutz › App zulassen, fügen Ventoy2Disk hinzu und versuchen es erneut.",
+"Your antivirus ({av}) blocked writing to the key. Pause its protection for 10 minutes (or allow Ventoy2Disk), then try again — turn it back on afterwards.": "Ihr Virenschutz ({av}) hat das Schreiben auf den Stick blockiert. Schutz 10 Minuten pausieren (oder Ventoy2Disk zulassen), erneut versuchen — danach wieder einschalten.",
+"A Windows policy forbids writing to USB keys on this PC (often set by an employer or school). Use another PC, or ask the administrator.": "Eine Windows-Richtlinie verbietet auf diesem PC das Schreiben auf USB-Sticks (oft vom Arbeitgeber oder der Schule gesetzt). Anderen PC verwenden oder den Administrator fragen.",
+"Windows refused every write to the key (access denied). Usually: the key's little lock switch is on, or the key is worn out and became read-only. Try another USB port or another key.": "Windows hat jeden Schreibvorgang auf den Stick verweigert (Zugriff verweigert). Meist: der kleine Sperrschalter ist an, oder der Stick ist verschlissen und nur noch lesbar. Anderen USB-Anschluss oder anderen Stick probieren."
 };
