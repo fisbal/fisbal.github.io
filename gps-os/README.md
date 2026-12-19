@@ -9,7 +9,7 @@ Free, open-source navigation for phone, tablet and PC. One web app (PWA), no acc
 - Live GPS with an honest accuracy circle, precision grade, latitude/longitude, altitude, speed, heading, fix age.
 - Search (Photon, backup: Nominatim on Enter). Right-click on PC or long-press on touch to drop a pin anywhere.
 - Car, bike and walking routes (FOSSGIS OSRM) with a glowing animated route, turn list, turn-by-turn banner, voice, auto-reroute, screen kept awake.
-- Offline maps: Layers → "Download this area" saves the streets, labels, map icons and terrain (and satellite photos if you tick it) for the area on screen, with a size estimate, progress bar and cancel. Saved areas are listed with Show and Delete, drawn as a dashed outline on the map, and kept safe from the browser clearing space. With no internet the map, 3D buildings, your car, search of saved places (streets, shops, stations…) and the current route keep working, and a green "Offline" badge shows. New directions still need a connection for now.
+- Offline maps: Layers → "Download this area" saves the streets, labels, map icons and terrain (and satellite photos if you tick it) for the area on screen, with a size estimate, progress bar and cancel. Saved areas are listed with Show and Delete, drawn as a dashed outline on the map, and kept safe from the browser clearing space. With no internet the map, 3D buildings, your car, search of saved places (streets, shops, stations…) and the current route keep working, and a green "Offline" badge shows. Directions work offline too: the route is planned on the device from the saved map (car, bike or walking, one-way streets respected), with the same turn list, voice and turn-by-turn.
 - Installable: "Install app on this device" (Chrome, Edge, Android) or Share > Add to Home Screen (iPhone, iPad).
 
 ## Open it
@@ -18,6 +18,10 @@ Free, open-source navigation for phone, tablet and PC. One web app (PWA), no acc
   1. Go to https://app.netlify.com/drop (free account) and drag the whole `gps-os` folder onto the page.
   2. Open the link it gives you on each device, allow location, then install it to the home screen.
   Other free hosts that work the same way: GitHub Pages (public repository), Cloudflare Pages.
+
+## Where it lives
+- Web: https://fisbal.github.io/gps-os/ (part of the MartinB OS Hub, https://fisbal.github.io/)
+- Android, Windows and Mac apps are built by the hub's factory: https://github.com/fisbal/fisbal.github.io/releases/tag/gps-os-latest
 
 ## Credits and licences
 Map data (c) OpenStreetMap contributors (ODbL). Vector tiles: OpenFreeMap. Imagery: Sentinel-2 cloudless by EOX (CC BY-NC-SA 4.0), USGS National Map (public domain). Elevation: AWS Terrain Tiles (Mapzen). Renderer: MapLibre GL JS (BSD-3). Routing: FOSSGIS OSRM. Search: Photon by komoot, Nominatim.
