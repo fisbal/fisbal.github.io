@@ -125,6 +125,11 @@ def cmd_plan():
 CDN = re.compile(r'(<script[^>]*\bsrc=")(https://(?:cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|unpkg\.com)/[^"]+)(")', re.I)
 
 
+# No leading underscore: Android's packager silently leaves out asset folders whose names start with an
+# underscore, so the old vendor folder never reached the APK and pages lost their scripts (GPS OS stuck on its splash).
+VENDOR = "mb-vendor"
+
+
 def vendor_scripts(www):
     """Copy CDN scripts next to the app and point the pages at the local copy, so the app works offline."""
     cache = {}
@@ -140,7 +145,7 @@ def vendor_scripts(www):
                 url = m.group(2)
                 if url not in cache:
                     fname = hashlib.sha1(url.encode()).hexdigest()[:8] + "-" + os.path.basename(url.split("?")[0])
-                    dest = os.path.join(www, "_vendor", fname)
+                    dest = os.path.join(www, VENDOR, fname)
                     os.makedirs(os.path.dirname(dest), exist_ok=True)
                     try:
                         req = urllib.request.Request(url, headers={"User-Agent": "MartinB-factory"})
@@ -153,7 +158,7 @@ def vendor_scripts(www):
                         cache[url] = None
                 if not cache[url]:
                     return m.group(0)
-                rel = os.path.relpath(os.path.join(www, "_vendor", cache[url]), base).replace(os.sep, "/")
+                rel = os.path.relpath(os.path.join(www, VENDOR, cache[url]), base).replace(os.sep, "/")
                 return m.group(1) + rel + m.group(3)
 
             new = CDN.sub(repl, html)

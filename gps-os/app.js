@@ -44,6 +44,14 @@ const S = {
 const view = store.get('view', { center: [-79.3832, 43.6532], zoom: 12, pitch: 50, bearing: 0 });
 
 /* ---------- map ---------- */
+// whatever happens next, never leave the person stuck on the splash screen
+setTimeout(() => document.body.classList.add('ready'), 6000);
+addEventListener('error', e => { const t = $('toast'); if (t && e.message) { t.textContent = 'Something went wrong: ' + e.message; t.hidden = false; } });
+if (!window.maplibregl) {
+  document.body.classList.add('ready');
+  $('toast').textContent = 'The map engine did not load. Check the internet connection and open the app again.'; $('toast').hidden = false;
+  throw new Error('maplibre-gl missing');
+}
 const map = new maplibregl.Map({
   container: 'map',
   style: STREETS,
@@ -210,7 +218,6 @@ const empty = () => ({ type: 'FeatureCollection', features: [] });
 
 map.on('style.load', decorate);
 let introDone = false;
-setTimeout(() => document.body.classList.add('ready'), 6000);
 map.once('style.load', () => {
   setTimeout(() => {
     document.body.classList.add('ready');
