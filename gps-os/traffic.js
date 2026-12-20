@@ -283,14 +283,26 @@ function firstOf(test) { return map.getStyle()?.layers.find(test)?.id; }
 function addLayers() {
   if (!map.getStyle()) return;
   const night = S.style === 'neon';
-  // live flow on every road (TomTom), under the real-width driving roads and the route
-  if (map.getLayer('tt-flow')) map.removeLayer('tt-flow');
+  // live flow on every road (TomTom vector flow tiles), drawn ON the real-width roads, each direction on its own side
+  for (const id of ['tt-flow-side', 'tt-flow-full']) if (map.getLayer(id)) map.removeLayer(id);
   if (map.getSource('tt-flow')) map.removeSource('tt-flow');
   if (cfg.show && cfg.key && cfg.keyOk !== false) {
-    map.addSource('tt-flow', { type: 'raster', tileSize: 256, maxzoom: 22, attribution: 'Traffic © TomTom',
-      tiles: [`${TT}/traffic/map/4/tile/flow/${night ? 'relative0-dark' : 'relative0'}/{z}/{x}/{y}.png?key=${encodeURIComponent(cfg.key)}`] });
-    map.addLayer({ id: 'tt-flow', type: 'raster', source: 'tt-flow', paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0.95, 16.5, 0.35] } },
-      firstOf(l => l.id.startsWith('drv-')) || firstOf(l => l.id === 'route-glow') || firstOf(l => l.type === 'symbol'));
+    map.addSource('tt-flow', { type: 'vector', minzoom: 5, maxzoom: 18, attribution: 'Traffic © TomTom',
+      tiles: [`${TT}/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.pbf?key=${encodeURIComponent(cfg.key)}`] });
+    const lvl = ['to-number', ['get', 'traffic_level'], 1];
+    const big = ['in', ['get', 'road_type'], ['literal', ['Motorway', 'International road', 'Major road', 'Secondary road']]];
+    // green only on main roads (like Google); orange/red wherever traffic is slow; dark red when closed
+    const show = ['any', ['has', 'road_closure'], ['<', lvl, 0.8], big];
+    const color = ['case', ['has', 'road_closure'], '#7a0010', ['step', lvl, '#a30d1b', 0.25, '#e5252a', 0.5, '#ff8a00', 0.8, '#16b85a']];
+    const m = v => v * 0.28 * 256; // metres at z22
+    const width = ['interpolate', ['exponential', 2], ['zoom'], 6, 1.2, 12, 2.4, 15, 3.6, 22, m(2.2)];
+    const before = firstOf(l => l.id === 'route-alts-casing') || firstOf(l => l.id === 'route-glow') || firstOf(l => l.type === 'symbol');
+    const lay = { 'line-cap': 'round', 'line-join': 'round' };
+    map.addLayer({ id: 'tt-flow-full', type: 'line', source: 'tt-flow', 'source-layer': 'Traffic flow', layout: lay,
+      filter: ['all', ['!=', ['get', 'traffic_road_coverage'], 'one_side'], show], paint: { 'line-color': color, 'line-width': width, 'line-opacity': 0.9 } }, before);
+    map.addLayer({ id: 'tt-flow-side', type: 'line', source: 'tt-flow', 'source-layer': 'Traffic flow', layout: lay,
+      filter: ['all', ['==', ['get', 'traffic_road_coverage'], 'one_side'], show],
+      paint: { 'line-color': color, 'line-width': width, 'line-opacity': 0.9, 'line-offset': ['interpolate', ['exponential', 2], ['zoom'], 6, 1, 12, 2, 15, 3.2, 22, m(2.8)] } }, before);
   }
   if (!map.getSource('route-alts')) map.addSource('route-alts', { type: 'geojson', data: altData });
   if (!map.getLayer('route-alts')) {
