@@ -114,20 +114,20 @@ function ENGINE() {
       for (const s0 of n.e) {
         if (used.has(s0)) continue;
         const pts = [n.p]; let s = s0, ck = k;
-        const ch = { cls: s0.cls, one: s0.one, start: k };
+        const ch = { cls: s0.cls, one: s0.one, start: k }; let fw = 0;
         for (;;) {
-          used.add(s); ck = other(s, ck); const nn = nodes.get(ck); pts.push(nn.p);
+          used.add(s); fw += s.ka === ck ? 1 : -1; ck = other(s, ck); const nn = nodes.get(ck); pts.push(nn.p);
           if (isBreak(nn)) break;
           const ns = nn.e[0] === s ? nn.e[1] : nn.e[0]; if (used.has(ns)) break; s = ns;
         }
-        ch.end = ck; ch.pts = pts; chains.push(ch);
+        ch.end = ck; ch.pts = pts; ch.fw = fw >= 0; chains.push(ch);
       }
     }
     // closed loops with no break node
     for (const s0 of all) if (!used.has(s0) && !s0.dead) {
-      const pts = [s0.a]; let s = s0, ck = s0.ka;
-      for (let g = 0; g < 5000; g++) { used.add(s); ck = other(s, ck); const nn = nodes.get(ck); pts.push(nn.p); const ns = nn.e[0] === s ? nn.e[1] : nn.e[0]; if (!ns || used.has(ns)) break; s = ns; }
-      chains.push({ cls: s0.cls, one: s0.one, start: s0.ka, end: ck, pts });
+      const pts = [s0.a]; let s = s0, ck = s0.ka, fw = 0;
+      for (let g = 0; g < 5000; g++) { used.add(s); fw += s.ka === ck ? 1 : -1; ck = other(s, ck); const nn = nodes.get(ck); pts.push(nn.p); const ns = nn.e[0] === s ? nn.e[1] : nn.e[0]; if (!ns || used.has(ns)) break; s = ns; }
+      chains.push({ cls: s0.cls, one: s0.one, start: s0.ka, end: ck, pts, fw: fw >= 0 });
     }
     // junction radius: widest asphalt meeting there
     const jr = new Map();
@@ -148,7 +148,7 @@ function ENGINE() {
       const out = [pts[0]];
       for (let i = 0; i + 1 < pts.length; i++) {
         const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-6) continue;
-        const c = Math.min(0.25, 6 / L);
+        const c = Math.min(0.25, 2 / L);
         if (i > 0) out.push([a[0] + (b[0] - a[0]) * c, a[1] + (b[1] - a[1]) * c]);
         if (i + 2 < pts.length) out.push([b[0] - (b[0] - a[0]) * c, b[1] - (b[1] - a[1]) * c]);
       }
@@ -176,70 +176,180 @@ function ENGINE() {
     return out;
   }
 
-  // ---------- geometry output ----------
-  function compute(msg) {
-    o0 = msg.o; kx = 111320 * Math.cos(o0[1] * Math.PI / 180);
-    const segs = collect(msg.feats, msg.radius);
-    const { chains, jr } = network(segs);
-    chains.forEach(ch => { ch.hw = halfW(ch.cls, ch.one); ch.rank = W[ch.cls][2]; ch.s = dense(smooth(ch.pts), 2); });
-    // spatial index of chain segments for "inside another road" tests
-    const G = 25, grid = new Map();
-    chains.forEach((ch, ci) => { for (let i = 0; i + 1 < ch.s.length; i++) { const a = ch.s[i], b = ch.s[i + 1];
-      const k = Math.floor((a[0] + b[0]) / 2 / G) + ':' + Math.floor((a[1] + b[1]) / 2 / G); (grid.get(k) || grid.set(k, []).get(k)).push([ci, i]); } });
-    const inside = (p, self, margin) => {
-      const gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G);
-      for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) for (const [ci, i] of grid.get(x + ':' + y) || []) {
-        if (ci === self) continue; const ch = chains[ci], a = ch.s[i], b = ch.s[i + 1];
-        const pr = proj(p, a, b);
-        // flat ends: only the inside of a road counts, not the space beyond where it stops
-        if ((i === 0 && pr.t < 0.02) || (i === ch.s.length - 2 && pr.t > 0.98)) continue;
-        if (pr.d < ch.hw + margin) return true;
+  // ---------- strokes: one continuous road through its junctions (same kind, nearly straight on) ----------
+  function strokes(chains, nodes) {
+    const ends = new Map(); // node key -> [{ci, atStart, dir}]
+    const dirAt = (pts, fromStart) => { const p0 = fromStart ? pts[0] : pts[pts.length - 1];
+      let q = null; const n = pts.length;
+      for (let i = 1; i < n; i++) { const p = fromStart ? pts[i] : pts[n - 1 - i]; q = p; if (Math.hypot(p[0] - p0[0], p[1] - p0[1]) > 8) break; }
+      const dx = q[0] - p0[0], dy = q[1] - p0[1], L = Math.hypot(dx, dy) || 1; return [dx / L, dy / L]; };
+    chains.forEach((ch, ci) => { if (ch.start === ch.end && ch.pts.length > 2) return;
+      for (const atStart of [true, false]) { const k = atStart ? ch.start : ch.end; (ends.get(k) || ends.set(k, []).get(k)).push({ ci, atStart, dir: dirAt(ch.pts, atStart) }); } });
+    const link = new Map(), lk = (ci, s) => ci + (s ? 's' : 'e');
+    for (const [, list] of ends) {
+      const cand = [];
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j], A = chains[a.ci], B = chains[b.ci];
+        if (a.ci === b.ci || A.cls !== B.cls || A.one !== B.one) continue;
+        const dot = a.dir[0] * b.dir[0] + a.dir[1] * b.dir[1]; if (dot > -0.82) continue; // within ~35° of straight on
+        if (A.one) { // one-way: travel must flow through (one arrives, the other leaves)
+          const aIn = (A.fw === a.atStart) ? false : true, bIn = (B.fw === b.atStart) ? false : true; if (aIn === bIn) continue; }
+        cand.push([dot, a, b]);
       }
+      cand.sort((x, y) => x[0] - y[0]);
+      for (const [, a, b] of cand) { if (link.has(lk(a.ci, a.atStart)) || link.has(lk(b.ci, b.atStart))) continue;
+        link.set(lk(a.ci, a.atStart), b); link.set(lk(b.ci, b.atStart), a); }
+    }
+    const used = new Set(), out = [];
+    const walk = (ci, fromStart) => { // start at chain ci, entering at its start (fromStart) or end
+      const pts = []; let c = ci, s = fromStart;
+      for (let g = 0; g < 10000 && !used.has(c); g++) {
+        used.add(c); const p = chains[c].pts, seq = s ? p : p.slice().reverse();
+        for (let i = pts.length ? 1 : 0; i < seq.length; i++) pts.push(seq[i]);
+        const nx = link.get(lk(c, !s)); if (!nx) break; c = nx.ci; s = nx.atStart;
+      }
+      return pts;
+    };
+    chains.forEach((ch, ci) => { if (used.has(ci)) return;
+      if (!link.has(lk(ci, true))) out.push({ ch, pts: walk(ci, true) }); else if (!link.has(lk(ci, false))) out.push({ ch, pts: walk(ci, false) }); });
+    chains.forEach((ch, ci) => { if (!used.has(ci)) out.push({ ch, pts: walk(ci, true) }); });
+    return out.map(({ ch, pts }) => {
+      if (ch.one) { // orient along travel: check first chain's direction against the stroke
+        const fp = ch.fw ? ch.pts : ch.pts.slice().reverse(); // travel-ordered points of the first chain
+        const d1 = [fp[1][0] - fp[0][0], fp[1][1] - fp[0][1]];
+        let best = 0, bd = 1e18; for (let i = 0; i < pts.length; i++) { const d = (pts[i][0] - fp[0][0]) ** 2 + (pts[i][1] - fp[0][1]) ** 2; if (d < bd) { bd = d; best = i; } }
+        const j = Math.min(pts.length - 1, best + 1), i0 = j === best ? best - 1 : best;
+        const d2 = [pts[j][0] - pts[i0][0], pts[j][1] - pts[i0][1]];
+        if (d1[0] * d2[0] + d1[1] * d2[1] < 0) pts.reverse();
+      } else { const a = pts[0], b = pts[pts.length - 1]; if (a[0] > b[0] || (a[0] === b[0] && a[1] > b[1])) pts.reverse(); }
+      return { cls: ch.cls, one: ch.one, pts };
+    });
+  }
+
+  // ---------- Clipper helpers (integer centimetres) ----------
+  let C = null; const SC = 100;
+  const P = pts => pts.map(p => ({ X: Math.round(p[0] * SC), Y: Math.round(p[1] * SC) }));
+  function offOpen(paths, d, butt) { const co = new C.ClipperOffset(2, 40), out = new C.Paths();
+    co.AddPaths(paths, C.JoinType.jtRound, butt ? C.EndType.etOpenButt : C.EndType.etOpenRound); co.Execute(out, d * SC); return out; }
+  function offClosed(paths, d) { const co = new C.ClipperOffset(2, 40), out = new C.Paths();
+    co.AddPaths(paths, C.JoinType.jtRound, C.EndType.etClosedPolygon); co.Execute(out, d * SC); return out; }
+  function bool(type, a, b) { const c = new C.Clipper(), out = new C.Paths();
+    c.AddPaths(a, C.PolyType.ptSubject, true); if (b && b.length) c.AddPaths(b, C.PolyType.ptClip, true);
+    c.Execute(type, out, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero); return out; }
+  const union = a => bool(C.ClipType.ctUnion, a);
+  const diff = (a, b) => b.length ? bool(C.ClipType.ctDifference, a, b) : a;
+  const inter = (a, b) => bool(C.ClipType.ctIntersection, a, b);
+  function clipOpenOut(lines, poly) { if (!poly.length) return lines; const c = new C.Clipper(), t = new C.PolyTree();
+    c.AddPaths(lines, C.PolyType.ptSubject, false); c.AddPaths(poly, C.PolyType.ptClip, true);
+    c.Execute(C.ClipType.ctDifference, t, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero); return C.Clipper.OpenPathsFromPolyTree(t); }
+  const plen = p => { let L = 0; for (let i = 1; i < p.length; i++) L += Math.hypot(p[i].X - p[i - 1].X, p[i].Y - p[i - 1].Y); return L / SC; };
+  // polygons with their holes, as lng/lat rings
+  function polys(paths) {
+    const c = new C.Clipper(), t = new C.PolyTree(); c.AddPaths(paths, C.PolyType.ptSubject, true);
+    c.Execute(C.ClipType.ctUnion, t, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
+    const out = [], ring = (ct, ccw) => { const r = ct.map(q => toLL([q.X / SC, q.Y / SC])); if (C.Clipper.Orientation(ct) !== ccw) r.reverse(); r.push(r[0]); return r; };
+    const visit = n => { for (const o of n.Childs()) { const poly = [ring(o.Contour(), true)]; for (const h of o.Childs()) { poly.push(ring(h.Contour(), false)); visit(h); } out.push(poly); } };
+    visit(t); return out;
+  }
+  const circle = (r, n = 72) => [Array.from({ length: n }, (_, i) => ({ X: Math.round(Math.cos(i / n * 2 * Math.PI) * r * SC), Y: Math.round(Math.sin(i / n * 2 * Math.PI) * r * SC) }))];
+  const bbox = pts => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const p of pts) { if (p[0] < a) a = p[0]; if (p[1] < b) b = p[1]; if (p[0] > c) c = p[0]; if (p[1] > d) d = p[1]; } return [a, b, c, d]; };
+  const near = (A, B, m) => A[0] - m < B[2] && B[0] - m < A[2] && A[1] - m < B[3] && B[1] - m < A[3];
+
+  // ---------- the road surface ----------
+  function compute(msg) {
+    C = self.ClipperLib;
+    o0 = msg.o; kx = 111320 * Math.cos(o0[1] * Math.PI / 180);
+    const R = msg.radius;
+    const { chains, nodes } = network(collect(msg.feats, R));
+    const S = strokes(chains, nodes).filter(s => s.pts.length > 1);
+    S.forEach(s => { s.hw = halfW(s.cls, s.one); s.w = s.hw * 2; s.rank = W[s.cls][2]; s.sm = smooth(s.pts); s.s = dense(s.sm, 1); s.bb = bbox(s.s);
+      s.strip = offOpen([P(s.sm)], s.hw); });
+    const disc = circle(R);
+    // 1. asphalt: every road widened with round joins, merged into one surface, then a small closing (grow 1.5 m,
+    //    shrink 1.5 m) rounds the kerb corners at junctions and removes notches without filling real medians
+    let A = union([].concat(...S.map(s => s.strip)));
+    A = offClosed(offClosed(A, 1.5), -1.5);
+    // 2. medians between the two carriageways of a divided road: filled, so no kerb walls run down the middle
+    const one = S.filter(s => s.one && s.rank <= 3);
+    let Mfill = [];
+    for (let i = 0; i < one.length; i++) for (let j = i + 1; j < one.length; j++) {
+      const a = one[i], b = one[j]; if (!near(a.bb, b.bb, 25)) continue;
+      let hit = 0, tot = 0, gap = 0;
+      for (let k = 0; k < a.s.length; k += 5) { tot++;
+        const p = a.s[k], dA = a.s[Math.min(a.s.length - 1, k + 1)], dA0 = a.s[Math.max(0, k - 1)];
+        let bd = 1e9, bi = 0; for (let m = 0; m < b.s.length; m += 2) { const d = Math.hypot(b.s[m][0] - p[0], b.s[m][1] - p[1]); if (d < bd) { bd = d; bi = m; } }
+        if (bd > 25) continue;
+        const q1 = b.s[Math.min(b.s.length - 1, bi + 1)], q0 = b.s[Math.max(0, bi - 1)];
+        const u = [dA[0] - dA0[0], dA[1] - dA0[1]], v = [q1[0] - q0[0], q1[1] - q0[1]];
+        const cos = (u[0] * v[0] + u[1] * v[1]) / ((Math.hypot(...u) * Math.hypot(...v)) || 1);
+        if (cos < -0.8) { hit++; gap = Math.max(gap, bd); }
+      }
+      if (tot && hit / tot >= 0.4) { const r = gap / 2 + 1; Mfill = Mfill.concat(offClosed(offClosed(union(a.strip.concat(b.strip)), r), -r)); }
+    }
+    let M = Mfill.length ? diff(union(Mfill), A) : [];
+    M = M.filter(r => Math.abs(C.Clipper.Area(r)) > 4 * SC * SC); // drop slivers
+    const SA = inter(union(A.concat(M)), disc);
+    A = inter(A, disc); M = M.length ? inter(M, disc) : [];
+    // 3. kerb: a band along the outside edge of the whole surface only (never across junctions, never on the radius edge)
+    const inner = offClosed(SA, -0.35);
+    const K = inter(diff(SA, inner), circle(R - 2));
+    A = inter(A, inner); // asphalt stops where the kerb starts, so the two never overlap (no flicker)
+    // 4. markings, generated per road and cut out where they enter other roads
+    const yellow = [], white = [];
+    const shift = (s, d) => offset(s.s, d);
+    const arcs = s => { const a = [0]; for (let i = 1; i < s.s.length; i++) a.push(a[i - 1] + Math.hypot(s.s[i][0] - s.s[i - 1][0], s.s[i][1] - s.s[i - 1][1])); return a; };
+    const dashes = (line, ac, on, off) => { const out = []; let cur = null, per = on + off;
+      for (let i = 0; i < line.length; i++) { const painting = (ac[i] % per) < on;
+        if (painting) (cur = cur || []).push(line[i]); else if (cur) { if (cur.length > 1) out.push(cur); cur = null; } }
+      if (cur && cur.length > 1) out.push(cur); return out; };
+    // which other road covers a point (flat at road ends, so the space beyond a road's end does not count)
+    const G = 20, grid = new Map();
+    S.forEach((o, oi) => { for (let i = 0; i + 1 < o.s.length; i++) { const a = o.s[i], b = o.s[i + 1];
+      const k = Math.floor((a[0] + b[0]) / 2 / G) + ':' + Math.floor((a[1] + b[1]) / 2 / G); (grid.get(k) || grid.set(k, []).get(k)).push(oi, i); } });
+    const covered = (p, self, margin, maxRank) => {
+      const gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G);
+      for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) { const c = grid.get(x + ':' + y); if (!c) continue;
+        for (let n = 0; n < c.length; n += 2) { const o = S[c[n]]; if (o === self || o.rank > maxRank) continue; const i = c[n + 1];
+          const pr = proj(p, o.s[i], o.s[i + 1]);
+          if ((i === 0 && pr.t < 0) || (i === o.s.length - 2 && pr.t > 1)) continue;
+          if (pr.d < o.hw + margin) return true; } }
       return false;
     };
-    const F = { asph: [], kerb: [], white: [], yellow: [] };
-    const poly = (arr, left, right) => { if (left.length < 2) return; const ring = left.concat(right.slice().reverse()); ring.push(ring[0]); arr.push(ring.map(toLL)); };
-    const strip = (arr, line, w) => poly(arr, offset(line, w / 2), offset(line, -w / 2));
-    const disc = (arr, p, r) => { const ring = []; for (let i = 0; i <= 16; i++) { const a = i / 16 * 2 * Math.PI; ring.push(toLL([p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r])); } arr.push(ring); };
-    // runs of a line that stay out of other roads' asphalt
-    const runs = (line, self, margin) => { const out = []; let cur = [];
-      for (const p of line) { if (inside(p, self, margin)) { if (cur.length > 1) out.push(cur); cur = []; } else cur.push(p); }
-      if (cur.length > 1) out.push(cur); return out; };
-    const solid = (arr, line, self, w, margin) => runs(line, self, margin).forEach(r => { for (let i = 0; i < r.length - 1; i += 24) strip(arr, r.slice(i, i + 25), w); });
-    const dashes = (arr, line, self, w, on, off, margin) => runs(line, self, margin).forEach(r0 => {
-      const r = dense(r0, 0.5);
-      // drop paint in the first and last metres of each run, then dash; each run starts with a gap so dashes never touch a junction
-      let acc = 0, cur = null; const per = on + off;
-      for (let i = 0; i < r.length; i++) {
-        if (i) acc += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]);
-        const ph = (acc + per - off / 2) % per, painting = ph < on && acc > 2;
-        if (painting) (cur = cur || []).push(r[i]); else if (cur) { if (cur.length > 1) strip(arr, cur, w); cur = null; }
+    const R2 = (R - 3) * (R - 3);
+    const keep = (lines, self, margin, maxRank) => { const out = [];
+      for (const l of lines) { let cur = [];
+        for (const p of l) { if (p[0] * p[0] + p[1] * p[1] > R2 || covered(p, self, margin, maxRank)) { if (cur.length > 1) out.push(cur); cur = []; } else cur.push(p); }
+        if (cur.length > 1) out.push(cur); }
+      return out.filter(l => { let L = 0; for (let i = 1; i < l.length; i++) L += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); return L > 0.8; }); };
+    S.forEach(s => {
+      if (s.rank >= 5) return; // service lanes: no paint
+      const ac = arcs(s);
+      const Y = [], Wd = [], We = [];
+      const lanes = Math.max(1, Math.round(s.w / 3.5));
+      if (!s.one) {
+        if (s.rank <= 3) Y.push(shift(s, 0.1), shift(s, -0.1)); else Y.push(...dashes(s.s, ac, 3, 6));
+        const per = Math.max(1, Math.floor(lanes / 2)), lw = s.hw / per;
+        for (let k = 1; k < per; k++) for (const sg of [1, -1]) Wd.push(...dashes(shift(s, sg * k * lw), ac, 3, 9));
+        We.push(shift(s, s.hw - 0.3), shift(s, -(s.hw - 0.3)));
+      } else {
+        if (s.rank <= 2) Y.push(shift(s, s.hw - 0.3)); else We.push(shift(s, s.hw - 0.3));
+        We.push(shift(s, -(s.hw - 0.3)));
+        for (let j = 1; j < lanes; j++) Wd.push(...dashes(shift(s, (j / lanes - 0.5) * s.w), ac, 3, 9));
       }
-      if (cur && cur.length > 1) strip(arr, cur, w);
+      // centre and lane lines stop 1 m before a road of the same or higher class; edge lines break only across side roads
+      yellow.push(...keep(Y, s, 1.0, s.rank)); white.push(...keep(Wd, s, 1.0, s.rank)); white.push(...keep(We, s, 0.3, 9));
     });
-    chains.forEach((ch, ci) => {
-      const s = ch.s, hw = ch.hw, w = hw * 2;
-      for (let i = 0; i < s.length - 1; i += 24) strip(F.asph, s.slice(i, i + 25), w);
-      if (!jr.has(ch.start)) disc(F.asph, s[0], hw); if (!jr.has(ch.end)) disc(F.asph, s[s.length - 1], hw);
-      // kerb lip on both sides, cut where another road joins
-      for (const sg of [1, -1]) solid(F.kerb, offset(s, sg * (hw + 0.25)), ci, 0.5, 0.3);
-      if (ch.rank <= 4) {
-        if (ch.one && ch.rank <= 2) { solid(F.yellow, offset(s, hw - 0.35), ci, 0.15, 0.6); solid(F.white, offset(s, -(hw - 0.35)), ci, 0.15, 0.6); }
-        else for (const sg of [1, -1]) solid(F.white, offset(s, sg * (hw - 0.35)), ci, 0.15, 0.6);
-      }
-      const lanes = Math.max(1, Math.round(w / 3.5));
-      if (!ch.one) {
-        if (ch.rank <= 3) for (const sg of [1, -1]) solid(F.yellow, offset(s, sg * 0.16), ci, 0.12, 1.5);
-        else if (ch.rank === 4) dashes(F.yellow, s, ci, 0.12, 3, 4.5, 1.5);
-        if (lanes >= 4) for (const sg of [1, -1]) dashes(F.white, offset(s, sg * w / 4), ci, 0.12, 3, 6, 1.5);
-      } else if (lanes >= 2) for (let j = 1; j < lanes; j++) dashes(F.white, offset(s, (j / lanes - 0.5) * w), ci, 0.12, 3, 6, 1.5);
-    });
-    for (const [k, r] of jr) { const [x, y] = k.split(',').map(Number); disc(F.asph, [x / 4, y / 4], r); }
-    const fc = (rings, kind) => rings.map(r => ({ type: 'Feature', properties: { k: kind }, geometry: { type: 'Polygon', coordinates: [r] } }));
-    return { type: 'FeatureCollection', features: [...fc(F.asph, 'a'), ...fc(F.kerb, 'k'), ...fc(F.white, 'w'), ...fc(F.yellow, 'y')] };
+    // paint lines become thin flat strips directly (no polygon maths needed for simple stripes)
+    const stripes = (lines, w) => { const out = [];
+      for (const l of lines) for (let i = 0; i < l.length - 1; i += 40) { const seg = l.slice(i, i + 41); if (seg.length < 2) continue;
+        const L = offset(seg, w / 2), Rr = offset(seg, -w / 2), ring = L.concat(Rr.reverse()).map(toLL); ring.push(ring[0]); out.push([ring]); }
+      return out; };
+    const Yp = stripes(yellow, 0.12), Wp = stripes(white, 0.15);
+    const fc = (paths, k, raw) => { const ps = raw ? paths : polys(paths); return ps.length ? [{ type: 'Feature', properties: { k }, geometry: { type: 'MultiPolygon', coordinates: ps } }] : []; };
+    return { type: 'FeatureCollection', features: [...fc(A, 'a'), ...fc(M, 'm'), ...fc(K, 'k'), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
   }
   if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope)
-    self.onmessage = e => { let gj = null; try { gj = compute(e.data); } catch (err) { gj = null; } self.postMessage({ id: e.data.id, gj }); };
+    self.onmessage = e => { let gj = null, err = null; try { gj = compute(e.data); } catch (x) { err = String(x && x.stack || x); } self.postMessage({ id: e.data.id, gj, err }); };
   return compute;
 }
 
@@ -247,34 +357,36 @@ function ENGINE() {
   function ensureLayers() {
     if (map.getLayer('r3d-asph')) return true;
     if (!map.getStyle()) return false;
-    if (!map.getSource(SRC)) map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.05, buffer: 16, maxzoom: 20 });
+    if (!map.getSource(SRC)) map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0, buffer: 16, maxzoom: 20 });
     const L = map.getStyle().layers;
     const before = (['drv-route-asphalt', 'route-glow', 'route-casing'].find(id => map.getLayer(id))) ||
       (L.find(l => l.type === 'symbol') || {}).id;
     const N = styleName() === 'neon';
-    const ex = (id, kind, color, base, top) => map.addLayer({ id, type: 'fill-extrusion', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], kind],
-      paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': base, 'fill-extrusion-height': top, 'fill-extrusion-vertical-gradient': true } }, before);
+    const ex = (id, kind, color, base, top, grad) => map.addLayer({ id, type: 'fill-extrusion', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], kind],
+      paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': base, 'fill-extrusion-height': top, 'fill-extrusion-vertical-gradient': grad } }, before);
     try {
-      ex('r3d-asph', 'a', N ? '#161d2e' : '#45494f', 0, H);
-      ex('r3d-kerb', 'k', N ? '#2a3a66' : '#d9d5cc', 0, H + KERB);
-      ex('r3d-white', 'w', N ? '#a0dcff' : '#f4f3ee', H, H + PAINT);
-      ex('r3d-yellow', 'y', N ? '#ff9a2e' : '#f2c230', H, H + PAINT);
+      ex('r3d-asph', 'a', N ? '#161d2e' : '#45494f', 0, H, true);
+      ex('r3d-median', 'm', N ? '#0f1a22' : '#bdbab1', 0, H + 0.1, true);
+      ex('r3d-kerb', 'k', N ? '#2a3a66' : '#d9d5cc', 0, H + KERB, false);
+      ex('r3d-white', 'w', N ? '#a0dcff' : '#f4f3ee', H + 0.005, H + PAINT, false);
+      ex('r3d-yellow', 'y', N ? '#ff9a2e' : '#f2c230', H + 0.005, H + PAINT, false);
     } catch (e) { console.warn(e); return false; }
     return true;
   }
   function setVisible(v) {
     on = v; window.gpsRoadLift = v ? H : 0;
-    for (const id of ['r3d-asph', 'r3d-kerb', 'r3d-white', 'r3d-yellow']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none');
+    for (const id of ['r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-white', 'r3d-yellow']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none');
     // the flat ground roads stay underneath as a fallback far away, but their kerb and curb lines would show as
     // extra lines beside the raised slab, so those step aside while the 3D roads are up
-    for (const l of map.getStyle().layers) if (/^drv-(kerb|curb)-/.test(l.id)) try { map.setLayoutProperty(l.id, 'visibility', v ? 'none' : 'visible'); } catch {}
+    for (const l of map.getStyle().layers) if (/^drv-(kerb|curb|edge)-/.test(l.id)) try { map.setLayoutProperty(l.id, 'visibility', v ? 'none' : 'visible'); } catch {}
   }
   function startWorker() {
     if (worker !== null) return;
     try {
-      const url = URL.createObjectURL(new Blob(['(' + ENGINE.toString() + ')()'], { type: 'text/javascript' }));
+      const lib = new URL('clipper.js', location.href).href; // a blob worker needs the absolute address
+      const url = URL.createObjectURL(new Blob(['importScripts(' + JSON.stringify(lib) + ');(' + ENGINE.toString() + ')()'], { type: 'text/javascript' }));
       worker = new Worker(url);
-      worker.onmessage = e => done(e.data.id, e.data.gj);
+      worker.onmessage = e => { if (e.data.err) { console.warn('roads3d', e.data.err); window.gpsRoads3d.err = e.data.err; } done(e.data.id, e.data.gj); };
       worker.onerror = () => { worker = false; busy = false; };
     } catch { worker = false; }
   }
@@ -295,7 +407,7 @@ function ENGINE() {
     if (!ensureLayers()) return;
     const st = map.getStyle(), src = Object.keys(st.sources).find(k => st.sources[k].type === 'vector' && k !== SRC);
     if (!src) return;
-    const c = map.getCenter(), radius = map.getPitch() > 55 ? 900 : 650;
+    const c = map.getCenter(), radius = map.getPitch() > 55 ? 650 : 450;
     const feats = [];
     for (const f of map.querySourceFeatures(src, { sourceLayer: 'transportation' })) {
       const p = f.properties || {}; if (!CLASSES.includes(p.class) || p.brunnel === 'tunnel') continue;
@@ -307,7 +419,10 @@ function ENGINE() {
     pending = { id: msg.id, t: performance.now() };
     startWorker();
     if (worker) worker.postMessage(msg);
-    else { try { local = local || ENGINE(); done(msg.id, local(msg)); } catch (e) { console.warn('roads3d', e); busy = false; setVisible(false); } }
+    else if (!window.ClipperLib) { // no workers: load the geometry library into the page once, then build here
+      busy = false; lastRun = 0;
+      if (!document.getElementById('clipperjs')) { const sc = document.createElement('script'); sc.id = 'clipperjs'; sc.src = 'clipper.js'; sc.onload = () => schedule(0); document.head.appendChild(sc); }
+    } else { try { local = local || ENGINE(); done(msg.id, local(msg)); } catch (e) { console.warn('roads3d', e); busy = false; setVisible(false); } }
   }
   function schedule(ms) { if (!timer) timer = setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 600 }) : run()), ms); }
   map.on('moveend', () => {
@@ -319,6 +434,6 @@ function ENGINE() {
   map.on('sourcedata', e => { if (e.sourceId !== SRC && e.isSourceLoaded && e.tile && wanted()) schedule(700); });
   map.on('style.load', () => { origin = null; on = false; busy = false; pending = null; lastRun = 0; window.gpsRoadLift = 0; schedule(400); });
   map.on('zoomend', () => schedule(200));
-  window.gpsRoads3d = { rebuild: () => { origin = null; lastRun = 0; schedule(0); } };
+  window.gpsRoads3d = { rebuild: () => { origin = null; lastRun = 0; schedule(0); }, engine: ENGINE };
   schedule(500);
 })();
