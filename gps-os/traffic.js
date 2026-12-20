@@ -27,12 +27,12 @@ const W = {
     fastest: 'Fastest', slower: m => `+${m} min`, delay: m => `${m} min traffic`, clear: 'traffic clear', works: 'road works', closure: 'closed road avoided', closedOn: 'road closed on this route', closedShort: 'closed', via: 'via',
     head: 'Live traffic', show: 'Show traffic, closures and road works', key: 'TomTom key (free)', keyPh: 'optional: paste your free key',
     on: 'Live speeds on every road: ON (TomTom).', bad: 'This TomTom key does not work. Check it and paste it again.',
-    off: 'Now using: closures and road works (Québec 511) and speeds learned from your drives. For live speeds on every road like Google and Waze, get a free TomTom key (no card) at ', learned: n => `${n} road spots learned from your drives.` },
+    off: 'Now using: closures and road works (Québec 511) and speeds learned from your drives. For live speeds on every road like Google and Waze, get a free TomTom key (no card) at ', learned: n => `${n} road spots learned from your drives.`, fJam: 'Heavy traffic (stop and go)', fSlow: 'Slow traffic', fOk: 'Traffic moving normally', fClosed: 'Road closed', fPct: n => `Cars are moving at about ${n}% of the usual speed here, right now.`, legend: ['Heavy', 'Slow', 'Closed', 'Tap a coloured band to see what it is.'] },
   fr: { faster: m => `Itinéraire plus rapide trouvé. Vous gagnez ${m} minutes.`, closed: 'Route fermée devant. Recherche d’un détour.', jam: m => `Circulation dense devant, environ ${m} minutes de retard.`,
     fastest: 'Le plus rapide', slower: m => `+${m} min`, delay: m => `${m} min de trafic`, clear: 'circulation fluide', works: 'travaux', closure: 'fermeture évitée', closedOn: 'route fermée sur ce trajet', closedShort: 'fermé', via: 'par',
     head: 'Trafic en direct', show: 'Afficher le trafic, les fermetures et les travaux', key: 'Clé TomTom (gratuite)', keyPh: 'facultatif : collez votre clé gratuite',
     on: 'Vitesses en direct sur toutes les routes : ACTIVÉ (TomTom).', bad: 'Cette clé TomTom ne fonctionne pas. Vérifiez-la et collez-la de nouveau.',
-    off: 'En ce moment : fermetures et travaux (Québec 511) et vitesses apprises de vos trajets. Pour la vitesse en direct sur toutes les routes comme Google et Waze, obtenez une clé TomTom gratuite (sans carte) sur ', learned: n => `${n} endroits appris de vos trajets.` }
+    off: 'En ce moment : fermetures et travaux (Québec 511) et vitesses apprises de vos trajets. Pour la vitesse en direct sur toutes les routes comme Google et Waze, obtenez une clé TomTom gratuite (sans carte) sur ', learned: n => `${n} endroits appris de vos trajets.`, fJam: 'Circulation très dense (arrêts fréquents)', fSlow: 'Circulation lente', fOk: 'Circulation normale', fClosed: 'Route fermée', fPct: n => `Les autos roulent à environ ${n} % de la vitesse habituelle ici, en ce moment.`, legend: ['Dense', 'Lent', 'Fermé', 'Touchez une bande de couleur pour savoir ce que c’est.'] }
 };
 const w = k => (W[String(window.gpsI18n?.lang || navigator.language || 'en').slice(0, 2)] || W.en)[k] ?? W.en[k];
 const say = t => { try { window.gpsSay?.(t); } catch {} };
@@ -277,32 +277,34 @@ async function plan(from, dest) {
 /* ---------- map layers ---------- */
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 const fc = f => ({ type: 'FeatureCollection', features: f });
+const FLOW_IDS = ['tt-flow-ok', 'tt-flow-full', 'tt-flow-side'], JAM = 0.35, SLOW = 0.6;
 const COL = { closed: '#b0001e', jam: '#e5252a', slow: '#ff9500', works: '#f5c400', lane: '#ff9500' };
 let altData = empty(), trafficData = empty();
 function firstOf(test) { return map.getStyle()?.layers.find(test)?.id; }
 function addLayers() {
   if (!map.getStyle()) return;
   const night = S.style === 'neon';
-  // live flow on every road (TomTom vector flow tiles), drawn ON the real-width roads, each direction on its own side
-  for (const id of ['tt-flow-side', 'tt-flow-full']) if (map.getLayer(id)) map.removeLayer(id);
+  // live flow (TomTom vector flow tiles): thin bands drawn on the road, each direction just right of the centre line.
+  // Only real slowdowns are coloured up close; green on main roads only when zoomed out (city overview).
+  for (const id of FLOW_IDS) if (map.getLayer(id)) map.removeLayer(id);
   if (map.getSource('tt-flow')) map.removeSource('tt-flow');
   if (cfg.show && cfg.key && cfg.keyOk !== false) {
     map.addSource('tt-flow', { type: 'vector', minzoom: 5, maxzoom: 18, attribution: 'Traffic © TomTom',
       tiles: [`${TT}/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.pbf?key=${encodeURIComponent(cfg.key)}`] });
-    const lvl = ['to-number', ['get', 'traffic_level'], 1];
+    const lvl = ['to-number', ['get', 'traffic_level'], 1], closed = ['has', 'road_closure'];
     const big = ['in', ['get', 'road_type'], ['literal', ['Motorway', 'International road', 'Major road', 'Secondary road']]];
-    // green only on main roads (like Google); orange/red wherever traffic is slow; dark red when closed
-    const show = ['any', ['has', 'road_closure'], ['<', lvl, 0.8], big];
-    const color = ['case', ['has', 'road_closure'], '#7a0010', ['step', lvl, '#a30d1b', 0.25, '#e5252a', 0.5, '#ff8a00', 0.8, '#16b85a']];
-    const m = v => v * 0.28 * 256; // metres at z22
-    const width = ['interpolate', ['exponential', 2], ['zoom'], 6, 1.2, 12, 2.4, 15, 3.6, 22, m(2.2)];
+    const one = ['==', ['get', 'traffic_road_coverage'], 'one_side'];
+    const slow = ['any', closed, ['<', lvl, SLOW]];
+    const color = ['case', closed, '#7a0010', ['step', lvl, '#d0121f', JAM, '#ff8a00', SLOW, '#16b85a']];
+    const width = ['interpolate', ['linear'], ['zoom'], 6, 1, 12, 2, 15, 3, 18, 4, 22, 6];
+    // a small offset: TomTom's road lines are not the OSM ones, so a big offset would push bands onto kerbs
+    const off = ['interpolate', ['linear'], ['zoom'], 10, 1, 15, 2.2, 18, 3.5, 22, 6];
     const before = firstOf(l => l.id === 'route-alts-casing') || firstOf(l => l.id === 'route-glow') || firstOf(l => l.type === 'symbol');
-    const lay = { 'line-cap': 'round', 'line-join': 'round' };
-    map.addLayer({ id: 'tt-flow-full', type: 'line', source: 'tt-flow', 'source-layer': 'Traffic flow', layout: lay,
-      filter: ['all', ['!=', ['get', 'traffic_road_coverage'], 'one_side'], show], paint: { 'line-color': color, 'line-width': width, 'line-opacity': 0.9 } }, before);
-    map.addLayer({ id: 'tt-flow-side', type: 'line', source: 'tt-flow', 'source-layer': 'Traffic flow', layout: lay,
-      filter: ['all', ['==', ['get', 'traffic_road_coverage'], 'one_side'], show],
-      paint: { 'line-color': color, 'line-width': width, 'line-opacity': 0.9, 'line-offset': ['interpolate', ['exponential', 2], ['zoom'], 6, 1, 12, 2, 15, 3.2, 22, m(2.8)] } }, before);
+    const lay = { 'line-cap': 'round', 'line-join': 'round' }, src = { type: 'line', source: 'tt-flow', 'source-layer': 'Traffic flow', layout: lay };
+    const paint = o => ({ 'line-color': color, 'line-width': width, 'line-opacity': 0.92, 'line-blur': 0.4, ...(o ? { 'line-offset': off } : {}) });
+    map.addLayer({ id: 'tt-flow-ok', ...src, maxzoom: 14, filter: ['all', big, ['!', slow]], paint: { ...paint(false), 'line-opacity': 0.75 } }, before);
+    map.addLayer({ id: 'tt-flow-full', ...src, filter: ['all', ['!', one], slow], paint: paint(false) }, before);
+    map.addLayer({ id: 'tt-flow-side', ...src, filter: ['all', one, slow], paint: paint(true) }, before);
   }
   if (!map.getSource('route-alts')) map.addSource('route-alts', { type: 'geojson', data: altData });
   if (!map.getLayer('route-alts')) {
@@ -349,6 +351,20 @@ for (const id of ['tq-pt', 'tq-line']) {
     const b = document.createElement('b'); b.textContent = f.title; const p = document.createElement('p'); p.textContent = f.text;
     const s = document.createElement('small'); s.textContent = 'Québec 511 · MTMD';
     d.append(b, p, s); new maplibregl.Popup({ maxWidth: '300px' }).setLngLat(e.lngLat).setDOMContent(d).addTo(map);
+  });
+  map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
+}
+// tap a traffic band: say what it is
+for (const id of FLOW_IDS) {
+  map.on('click', id, e => {
+    const p = e.features?.[0]?.properties || {}, l = +p.traffic_level, pct = Math.round((isFinite(l) ? l : 1) * 100);
+    const kind = p.road_closure ? w('fClosed') : l < JAM ? w('fJam') : l < SLOW ? w('fSlow') : w('fOk');
+    const d = document.createElement('div'); d.className = 'tqPop';
+    const b = document.createElement('b'); b.textContent = kind;
+    const q = document.createElement('p'); q.textContent = p.road_closure ? '' : w('fPct')(pct);
+    const s = document.createElement('small'); s.textContent = (p.road_type ? p.road_type + ' · ' : '') + 'TomTom live traffic';
+    d.append(b, q, s); new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat).setDOMContent(d).addTo(map);
   });
   map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
@@ -470,7 +486,8 @@ function settings() {
   box.innerHTML = `<h3>${esc(w('head'))}</h3>
     <label class="row"><input type="checkbox" id="optTraffic"> ${esc(w('show'))}</label>
     <label class="field"><span>${esc(w('key'))}</span><input id="optTTKey" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(w('keyPh'))}"></label>
-    <p id="trafficStatus" class="muted small"></p>`;
+    <p id="trafficStatus" class="muted small"></p>
+    <p class="tLegend small"><i style="background:#d0121f"></i>${esc(w('legend')[0])} <i style="background:#ff8a00"></i>${esc(w('legend')[1])} <i style="background:#7a0010"></i>${esc(w('legend')[2])}<br><span class="muted">${esc(w('legend')[3])}</span></p>`;
   menu.insertBefore(box, anchor || null);
   $('optTraffic').checked = cfg.show; $('optTTKey').value = cfg.key;
   $('optTraffic').addEventListener('change', e => { cfg.show = e.target.checked; store.set('trafficShow', cfg.show); addLayers(); if (cfg.show) { lastQC = 0; maybeQC(); } });
@@ -490,7 +507,7 @@ css.textContent = `#altBox{display:flex;flex-direction:column;gap:6px;margin:8px
 #altBox .alt.on{border-color:var(--blue);background:light-dark(rgba(10,92,255,.07),rgba(47,139,255,.14))}
 #altBox .alt b{font-size:18px}#altBox .alt span{font-size:13px;color:var(--muted)}
 #altBox em{font-style:normal;font-weight:600}#altBox em.grn{color:var(--green)}#altBox em.amb{color:#d98200}#altBox em.red{color:var(--red)}
-#trafficStatus.bad{color:var(--red)}.small{font-size:13px}
+#trafficStatus.bad{color:var(--red)}.tLegend{margin:2px 0 8px}.tLegend i{display:inline-block;width:18px;height:5px;border-radius:3px;margin:0 5px 2px 0;vertical-align:middle}.tLegend i:not(:first-child){margin-left:10px}.small{font-size:13px}
 .tqPop b{display:block;margin-bottom:4px}.tqPop p{margin:0 0 6px;white-space:pre-line;font-size:13px}.tqPop small{color:#667}`;
 document.head.appendChild(css);
 
