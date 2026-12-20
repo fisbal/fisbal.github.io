@@ -27,12 +27,12 @@ const W = {
     fastest: 'Fastest', slower: m => `+${m} min`, delay: m => `${m} min traffic`, clear: 'traffic clear', works: 'road works', closure: 'closed road avoided', closedOn: 'road closed on this route', closedShort: 'closed', via: 'via',
     head: 'Live traffic', show: 'Show traffic, closures and road works', key: 'TomTom key (free)', keyPh: 'optional: paste your free key',
     on: 'Live speeds on every road: ON (TomTom).', bad: 'This TomTom key does not work. Check it and paste it again.',
-    off: 'Now using: closures and road works (Québec 511) and speeds learned from your drives. For live speeds on every road like Google and Waze, get a free TomTom key (no card) at ', learned: n => `${n} road spots learned from your drives.`, fJam: 'Heavy traffic (stop and go)', fSlow: 'Slow traffic', fOk: 'Traffic moving normally', fClosed: 'Road closed', fPct: n => `Cars are moving at about ${n}% of the usual speed here, right now.`, legend: ['Heavy', 'Slow', 'Closed', 'Tap a coloured band to see what it is.'] },
+    off: 'Now using: closures and road works (Québec 511) and speeds learned from your drives. For live speeds on every road like Google and Waze, get a free TomTom key (no card) at ', learned: n => `${n} road spots learned from your drives.`, fJam: 'Heavy traffic (stop and go)', fSlow: 'Slow traffic', fOk: 'Traffic moving normally', fClosed: 'Road closed', fPct: n => `Cars are moving at about ${n}% of the usual speed here, right now.`, legend: ['Moving', 'Slow', 'Heavy', 'Closed', 'Tap a coloured road to see what it means.'] },
   fr: { faster: m => `Itinéraire plus rapide trouvé. Vous gagnez ${m} minutes.`, closed: 'Route fermée devant. Recherche d’un détour.', jam: m => `Circulation dense devant, environ ${m} minutes de retard.`,
     fastest: 'Le plus rapide', slower: m => `+${m} min`, delay: m => `${m} min de trafic`, clear: 'circulation fluide', works: 'travaux', closure: 'fermeture évitée', closedOn: 'route fermée sur ce trajet', closedShort: 'fermé', via: 'par',
     head: 'Trafic en direct', show: 'Afficher le trafic, les fermetures et les travaux', key: 'Clé TomTom (gratuite)', keyPh: 'facultatif : collez votre clé gratuite',
     on: 'Vitesses en direct sur toutes les routes : ACTIVÉ (TomTom).', bad: 'Cette clé TomTom ne fonctionne pas. Vérifiez-la et collez-la de nouveau.',
-    off: 'En ce moment : fermetures et travaux (Québec 511) et vitesses apprises de vos trajets. Pour la vitesse en direct sur toutes les routes comme Google et Waze, obtenez une clé TomTom gratuite (sans carte) sur ', learned: n => `${n} endroits appris de vos trajets.`, fJam: 'Circulation très dense (arrêts fréquents)', fSlow: 'Circulation lente', fOk: 'Circulation normale', fClosed: 'Route fermée', fPct: n => `Les autos roulent à environ ${n} % de la vitesse habituelle ici, en ce moment.`, legend: ['Dense', 'Lent', 'Fermé', 'Touchez une bande de couleur pour savoir ce que c’est.'] }
+    off: 'En ce moment : fermetures et travaux (Québec 511) et vitesses apprises de vos trajets. Pour la vitesse en direct sur toutes les routes comme Google et Waze, obtenez une clé TomTom gratuite (sans carte) sur ', learned: n => `${n} endroits appris de vos trajets.`, fJam: 'Circulation très dense (arrêts fréquents)', fSlow: 'Circulation lente', fOk: 'Circulation normale', fClosed: 'Route fermée', fPct: n => `Les autos roulent à environ ${n} % de la vitesse habituelle ici, en ce moment.`, legend: ['Fluide', 'Lent', 'Dense', 'Fermé', 'Touchez une route colorée pour savoir ce que ça veut dire.'] }
 };
 const w = k => (W[String(window.gpsI18n?.lang || navigator.language || 'en').slice(0, 2)] || W.en)[k] ?? W.en[k];
 const say = t => { try { window.gpsSay?.(t); } catch {} };
@@ -277,7 +277,8 @@ async function plan(from, dest) {
 /* ---------- map layers ---------- */
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 const fc = f => ({ type: 'FeatureCollection', features: f });
-const FLOW_IDS = ['tt-flow-ok', 'tt-flow-full', 'tt-flow-side'], JAM = 0.35, SLOW = 0.6;
+const FLOW_IDS = ['tt-flow-ok', 'tt-flow-full', 'tt-flow-side'], TAP_IDS = [...FLOW_IDS, 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed'], JAM = 0.35, SLOW = 0.75;
+const TCOL = { closed: '#7a0010', red: '#e5252a', yellow: '#ffc400', green: '#1fb455' };
 const COL = { closed: '#b0001e', jam: '#e5252a', slow: '#ff9500', works: '#f5c400', lane: '#ff9500' };
 let altData = empty(), trafficData = empty();
 function firstOf(test) { return map.getStyle()?.layers.find(test)?.id; }
@@ -295,7 +296,7 @@ function addLayers() {
     const big = ['in', ['get', 'road_type'], ['literal', ['Motorway', 'International road', 'Major road', 'Secondary road']]];
     const one = ['==', ['get', 'traffic_road_coverage'], 'one_side'];
     const slow = ['any', closed, ['<', lvl, SLOW]];
-    const color = ['case', closed, '#7a0010', ['step', lvl, '#d0121f', JAM, '#ff8a00', SLOW, '#16b85a']];
+    const color = ['case', closed, TCOL.closed, ['step', lvl, TCOL.red, JAM, TCOL.yellow, SLOW, TCOL.green]];
     const width = ['interpolate', ['linear'], ['zoom'], 6, 1, 12, 2, 15, 3, 18, 4, 22, 6];
     // a small offset: TomTom's road lines are not the OSM ones, so a big offset would push bands onto kerbs
     const off = ['interpolate', ['linear'], ['zoom'], 10, 1, 15, 2.2, 18, 3.5, 22, 6];
@@ -356,19 +357,22 @@ for (const id of ['tq-pt', 'tq-line']) {
   map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
 }
 // tap a traffic band: say what it is
-for (const id of FLOW_IDS) {
+const tapBound = new Set();
+function bindTaps() { for (const id of TAP_IDS) { if (tapBound.has(id) || !map.getLayer(id)) continue; tapBound.add(id);
   map.on('click', id, e => {
-    const p = e.features?.[0]?.properties || {}, l = +p.traffic_level, pct = Math.round((isFinite(l) ? l : 1) * 100);
+    const f0 = e.features?.[0], p = { ...(f0?.properties || {}) }; if (/^r3d-t/.test(f0?.layer?.id || '')) { if (p.lvl == null) { p.traffic_level = { 'r3d-tjam': 0.2, 'r3d-tslow': 0.5 }[f0.layer.id]; p.est = true; } else p.traffic_level = p.lvl; if (f0.layer.id === 'r3d-tclosed') p.road_closure = true; }
+    const l = +p.traffic_level, pct = Math.round((isFinite(l) ? l : 1) * 100);
     const kind = p.road_closure ? w('fClosed') : l < JAM ? w('fJam') : l < SLOW ? w('fSlow') : w('fOk');
     const d = document.createElement('div'); d.className = 'tqPop';
     const b = document.createElement('b'); b.textContent = kind;
-    const q = document.createElement('p'); q.textContent = p.road_closure ? '' : w('fPct')(pct);
+    const q = document.createElement('p'); q.textContent = p.road_closure || p.est ? '' : w('fPct')(pct);
     const s = document.createElement('small'); s.textContent = (p.road_type ? p.road_type + ' · ' : '') + 'TomTom live traffic';
     d.append(b, q, s); new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat).setDOMContent(d).addTo(map);
   });
   map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
-}
+} }
+setInterval(bindTaps, 3000); map.on('styledata', () => setTimeout(bindTaps, 500));
 // keep the Québec layer fresh when the map is in Québec
 let lastQC = 0;
 function maybeQC() {
@@ -487,7 +491,7 @@ function settings() {
     <label class="row"><input type="checkbox" id="optTraffic"> ${esc(w('show'))}</label>
     <label class="field"><span>${esc(w('key'))}</span><input id="optTTKey" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(w('keyPh'))}"></label>
     <p id="trafficStatus" class="muted small"></p>
-    <p class="tLegend small"><i style="background:#d0121f"></i>${esc(w('legend')[0])} <i style="background:#ff8a00"></i>${esc(w('legend')[1])} <i style="background:#7a0010"></i>${esc(w('legend')[2])}<br><span class="muted">${esc(w('legend')[3])}</span></p>`;
+    <p class="tLegend small">${[TCOL.green, TCOL.yellow, TCOL.red, TCOL.closed].map((c, i) => `<i style="background:${c}"></i>${esc(w('legend')[i])}`).join(' ')}<br><span class="muted">${esc(w('legend')[4])}</span></p>`;
   menu.insertBefore(box, anchor || null);
   $('optTraffic').checked = cfg.show; $('optTTKey').value = cfg.key;
   $('optTraffic').addEventListener('change', e => { cfg.show = e.target.checked; store.set('trafficShow', cfg.show); addLayers(); if (cfg.show) { lastQC = 0; maybeQC(); } });
