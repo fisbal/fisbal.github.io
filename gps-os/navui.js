@@ -427,7 +427,7 @@ async function loadAlerts() {
       const key = k + Math.round(at / 40); if (seen.has(key)) continue; seen.add(key);
       AL.list.push({ k, ll, at, id: e.type + e.id, maxspeed: e.tags.maxspeed });
     }
-    flushPaint(); flushLights();
+    flushPaint();
     AL.list.sort((a, b) => a.at - b.at);
     for (const a of AL.list.slice(0, 250)) {
       const el = document.createElement('div'); el.className = 'roadAlert ' + a.k; el.innerHTML = KIND[a.k].svg; el.title = KIND[a.k].label;
@@ -529,3 +529,52 @@ $('hudTop').addEventListener('click', () => { const S = window.gpsS; if (overvie
 
 window.gpsHud = { start, stop, update, alerts: () => AL.list, paint: () => PAINT, topPad: () => ($('hud').hidden ? 260 : $('hudTop').offsetHeight + 60), arrowSVG, maneuverSVG };
 }
+
+/* Every real traffic light on the map (OpenStreetMap highway=traffic_signals), not only along a route:
+   loaded from Overpass for each ~2.4 km map square you look at up close, kept for the session, and drawn as an
+   upright traffic-light sign that always faces you, so it reads at a glance while driving. */
+(() => {
+  const map = window.gpsMap; if (!map) return;
+  const done = new Set(), pts = new Map(); let busy = 0;
+  const icon = () => {
+    const W = 40, H = 92, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    g.fillStyle = '#5b5f66'; g.fillRect(W / 2 - 2.5, 62, 5, 30);                          // pole
+    g.fillStyle = '#16181c'; g.strokeStyle = '#f2f2f2'; g.lineWidth = 3;               // housing with a light rim
+    g.beginPath(); g.roundRect(4, 2, W - 8, 62, 9); g.fill(); g.stroke();
+    [['#ff4a3d', 15], ['#ffc531', 33], ['#35d46f', 51]].forEach(([col, y]) => { g.fillStyle = col; g.beginPath(); g.arc(W / 2, y, 7.2, 0, 7); g.fill(); });
+    return g.getImageData(0, 0, W, H);
+  };
+  const ensure = () => {
+    if (!map.hasImage('tlight')) map.addImage('tlight', icon(), { pixelRatio: 2 });
+    if (!map.getSource('tlights')) map.addSource('tlights', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    if (!map.getLayer('tlights')) map.addLayer({ id: 'tlights', type: 'symbol', source: 'tlights', minzoom: 14.5,
+      layout: { 'icon-image': 'tlight', 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 14.5, 0.55, 17, 0.85, 19, 1.15] },
+      paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15, 1] } });
+    flush();
+  };
+  const flush = () => map.getSource('tlights')?.setData({ type: 'FeatureCollection', features: [...pts.values()].map(p => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })) });
+  const tile = (lng, lat, z) => { const n = 2 ** z, r = lat * Math.PI / 180; return [Math.floor((lng + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n)]; };
+  const bounds = (x, y, z) => { const n = 2 ** z, lon = v => v / n * 360 - 180, lat = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI; return [lat(y + 1), lon(x), lat(y), lon(x + 1)]; };
+  async function load() {
+    if (map.getZoom() < 14.5 || !navigator.onLine || busy) return;
+    const c = map.getCenter(), b = map.getBounds(), want = [];
+    for (const p of [[c.lng, c.lat], [b.getWest(), b.getNorth()], [b.getEast(), b.getNorth()], [b.getWest(), b.getSouth()], [b.getEast(), b.getSouth()]]) {
+      const [x, y] = tile(p[0], p[1], 14), k = x + '/' + y; if (!done.has(k) && !want.includes(k)) want.push(k);
+    }
+    for (const k of want.slice(0, 3)) {
+      done.add(k); busy++;
+      const [x, y] = k.split('/').map(Number), bb = bounds(x, y, 14).map(v => v.toFixed(5)).join(',');
+      try {
+        const q = `[out:json][timeout:20];node[highway=traffic_signals](${bb});out 2000;`;
+        const j = await (await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })).json();
+        for (const e of j.elements || []) pts.set(e.id, [e.lon, e.lat]);
+        flush();
+      } catch { done.delete(k); } finally { busy--; }
+    }
+  }
+  map.on('style.load', () => setTimeout(ensure, 300));
+  if (map.isStyleLoaded()) ensure(); else map.once('idle', ensure);
+  let t; map.on('moveend', () => { clearTimeout(t); t = setTimeout(load, 600); });
+  window.gpsLights = { count: () => pts.size, load };
+})();

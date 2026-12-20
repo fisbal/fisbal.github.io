@@ -217,10 +217,13 @@ function ensureBuildings() {
 function applyBuildings() {
   for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') map.setLayoutProperty(l.id, 'visibility', S.buildings ? 'visible' : 'none');
 }
+map.on('zoomend', () => { if (!!map.getTerrain() !== (S.terrain && !(S.nav && S.mode === 'car') && map.getZoom() < 14)) applyTerrain(); });
 function applyTerrain() {
   // While driving, the road is laid flat (like Google and Apple driving views): draped terrain made far map pieces
   // load 5x slower and shifted roads sideways at piece edges. Hills come back as soon as the trip ends.
-  const on = S.terrain && !(S.nav && S.mode === 'car');
+  // Street level (zoom 14+) is also laid flat: on phones, draped terrain left the ground near the camera blank in
+  // tilted views (roads, names and lights missing). Hills and mountains still show when zoomed out.
+  const on = S.terrain && !(S.nav && S.mode === 'car') && map.getZoom() < 14;
   try { if (!!map.getTerrain() !== on) map.setTerrain(on ? { source: 'dem', exaggeration: 1.3 } : null); } catch {}
   if (map.getLayer('hillshade')) map.setLayoutProperty('hillshade', 'visibility', S.terrain ? 'visible' : 'none');
 }
@@ -320,6 +323,15 @@ map.on('style.load', () => {
     const t = map.getLayoutProperty(l.id, 'text-size'); if (t == null) continue;
     try { map.setLayoutProperty(l.id, 'text-size', scaleSize(t, k)); } catch {}
     try { if (/road|street|transportation|highway/.test(l.id)) { map.setPaintProperty(l.id, 'text-halo-width', 2); } } catch {}
+    // street names on the road itself: up close they sit on dark asphalt, so they turn white with a dark outline
+    // and grow, like the names painted in Google and Apple driving views (the default grey had no outline at all)
+    try { if (/^highway-name-(minor|major)$/.test(l.id) && S.style !== 'neon') {
+      map.setPaintProperty(l.id, 'text-color', ['step', ['zoom'], '#4a4f57', 15, '#ffffff']);
+      map.setPaintProperty(l.id, 'text-halo-color', ['step', ['zoom'], '#ffffff', 15, '#1f2329']);
+      map.setPaintProperty(l.id, 'text-halo-width', 2.2); map.setPaintProperty(l.id, 'text-halo-blur', 0);
+      map.setLayoutProperty(l.id, 'text-size', ['interpolate', ['linear'], ['zoom'], 13, 13.5 * k / 1.32, 15, 16 * k / 1.32 + 2, 18, 19 * k / 1.32 + 2]);
+      map.setLayoutProperty(l.id, 'text-font', ['Noto Sans Bold']);
+    } } catch {}
     // route number shields (369, 73…): one every ~400 px instead of a row of them along every road
     try { if (/shield/.test(l.id)) map.setLayoutProperty(l.id, 'symbol-spacing', 420); } catch {}
   }
