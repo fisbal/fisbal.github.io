@@ -21,6 +21,7 @@ async function ovp(q) {
   }
   throw new Error('overpass unavailable');
 }
+window.gpsOverpass = ovp; // also used by the map-wide traffic lights below (outside this block)
 
 /* ---------- arrows ---------- */
 const ANG = { uturn: -180, 'sharp left': -135, left: -90, 'slight left': -42, straight: 0, none: 0, 'slight right': 42, right: 90, 'sharp right': 135 };
@@ -548,21 +549,24 @@ window.gpsHud = { start, stop, update, alerts: () => AL.list, paint: () => PAINT
   const map = window.gpsMap; if (!map) return;
   const done = new Set(), pts = new Map(); let busy = 0;
   const icon = () => {
-    const W = 40, H = 92, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-    g.fillStyle = '#5b5f66'; g.fillRect(W / 2 - 2.5, 62, 5, 30);                          // pole
-    g.fillStyle = '#16181c'; g.strokeStyle = '#f2f2f2'; g.lineWidth = 3;               // housing with a light rim
-    g.beginPath(); g.roundRect(4, 2, W - 8, 62, 9); g.fill(); g.stroke();
-    [['#ff4a3d', 15], ['#ffc531', 33], ['#35d46f', 51]].forEach(([col, y]) => { g.fillStyle = col; g.beginPath(); g.arc(W / 2, y, 7.2, 0, 7); g.fill(); });
+    // Google / Waze style: a small upright pill with red, yellow and green dots and a white outline, flat and facing the screen
+    const W = 36, H = 76, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    g.fillStyle = 'rgba(0,0,0,0.28)'; g.beginPath(); g.roundRect(4, 6, W - 6, H - 8, 15); g.fill();       // soft shadow
+    g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(2, 2, W - 6, H - 8, 15); g.fill();               // white outline
+    g.fillStyle = '#1d2026'; g.beginPath(); g.roundRect(6, 6, W - 14, H - 16, 11); g.fill();             // dark body
+    const cx = 2 + (W - 6) / 2;
+    [['#ff4b3e', 20], ['#ffc531', 36], ['#2fd06a', 52]].forEach(([col, y]) => { g.fillStyle = col; g.beginPath(); g.arc(cx, y, 6.2, 0, 7); g.fill(); });
     return g.getImageData(0, 0, W, H);
   };
   const ensure = () => {
     if (!map.hasImage('tlight')) map.addImage('tlight', icon(), { pixelRatio: 2 });
     if (!map.getSource('tlights')) map.addSource('tlights', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     if (!map.getLayer('tlights')) map.addLayer({ id: 'tlights', type: 'symbol', source: 'tlights', minzoom: 14.5,
-      layout: { 'icon-image': 'tlight', 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 14.5, 0.55, 17, 0.85, 19, 1.15] },
+      layout: { 'icon-image': 'tlight', 'icon-anchor': 'center', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 14.5, 0.7, 17, 0.9, 19, 1.1] },
       paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15, 1] } });
     flush();
+    setTimeout(load, 500); // the lights where the map opens, without waiting for a move
   };
   const flush = () => map.getSource('tlights')?.setData({ type: 'FeatureCollection', features: [...pts.values()].map(p => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })) });
   const tile = (lng, lat, z) => { const n = 2 ** z, r = lat * Math.PI / 180; return [Math.floor((lng + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n)]; };
@@ -578,7 +582,7 @@ window.gpsHud = { start, stop, update, alerts: () => AL.list, paint: () => PAINT
       const [x, y] = k.split('/').map(Number), bb = bounds(x, y, 14).map(v => v.toFixed(5)).join(',');
       try {
         const q = `[out:json][timeout:20];node[highway=traffic_signals](${bb});out 2000;`;
-        const j = await (await ovp(q)).json();
+        const j = await (await window.gpsOverpass(q)).json();
         for (const e of j.elements || []) pts.set(e.id, [e.lon, e.lat]);
         flush();
       } catch { done.delete(k); } finally { busy--; }
