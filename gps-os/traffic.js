@@ -24,12 +24,12 @@ const cfg = { show: store.get('trafficShow', true), key: store.get('ttKey', ''),
 /* ---------- words ---------- */
 const W = {
   en: { faster: m => `Faster route found. You save ${m} minutes.`, closed: 'Road closed ahead. Finding a way around.', jam: m => `Heavy traffic ahead, about ${m} minutes of delay.`,
-    fastest: 'Fastest', slower: m => `+${m} min`, delay: m => `${m} min traffic`, clear: 'traffic clear', works: 'road works', closure: 'closed road avoided', closedOn: 'road closed on this route', via: 'via',
+    fastest: 'Fastest', slower: m => `+${m} min`, delay: m => `${m} min traffic`, clear: 'traffic clear', works: 'road works', closure: 'closed road avoided', closedOn: 'road closed on this route', closedShort: 'closed', via: 'via',
     head: 'Live traffic', show: 'Show traffic, closures and road works', key: 'TomTom key (free)', keyPh: 'optional: paste your free key',
     on: 'Live speeds on every road: ON (TomTom).', bad: 'This TomTom key does not work. Check it and paste it again.',
     off: 'Now using: closures and road works (Québec 511) and speeds learned from your drives. For live speeds on every road like Google and Waze, get a free TomTom key (no card) at ', learned: n => `${n} road spots learned from your drives.` },
   fr: { faster: m => `Itinéraire plus rapide trouvé. Vous gagnez ${m} minutes.`, closed: 'Route fermée devant. Recherche d’un détour.', jam: m => `Circulation dense devant, environ ${m} minutes de retard.`,
-    fastest: 'Le plus rapide', slower: m => `+${m} min`, delay: m => `${m} min de trafic`, clear: 'circulation fluide', works: 'travaux', closure: 'fermeture évitée', closedOn: 'route fermée sur ce trajet', via: 'par',
+    fastest: 'Le plus rapide', slower: m => `+${m} min`, delay: m => `${m} min de trafic`, clear: 'circulation fluide', works: 'travaux', closure: 'fermeture évitée', closedOn: 'route fermée sur ce trajet', closedShort: 'fermé', via: 'par',
     head: 'Trafic en direct', show: 'Afficher le trafic, les fermetures et les travaux', key: 'Clé TomTom (gratuite)', keyPh: 'facultatif : collez votre clé gratuite',
     on: 'Vitesses en direct sur toutes les routes : ACTIVÉ (TomTom).', bad: 'Cette clé TomTom ne fonctionne pas. Vérifiez-la et collez-la de nouveau.',
     off: 'En ce moment : fermetures et travaux (Québec 511) et vitesses apprises de vos trajets. Pour la vitesse en direct sur toutes les routes comme Google et Waze, obtenez une clé TomTom gratuite (sans carte) sur ', learned: n => `${n} endroits appris de vos trajets.` }
@@ -353,8 +353,9 @@ map.on('moveend', maybeQC); setTimeout(maybeQC, 2500); setInterval(maybeQC, 60e3
 /* ---------- route choices in the route card ---------- */
 let shown = null;
 function label(r, best) {
+  if (r.traffic?.closed) return '⛔ ' + w('closedShort');
   const d = Math.round((r.duration - best.duration) / 60);
-  return d <= 0 ? w('fastest') : w('slower')(d);
+  return d > 0 ? w('slower')(d) : d < 0 ? `−${-d} min` : '=';
 }
 function show(res) {
   shown = res?.traffic ? res : null;
