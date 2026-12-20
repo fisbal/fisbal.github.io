@@ -61,7 +61,7 @@ const map = new maplibregl.Map({
   hash: false
 });
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
-window.gpsMap = map;
+window.gpsMap = map; window.gpsS = S;
 
 function toast(msg, ms = 3200) {
   const t = $('toast'); t.textContent = msg; t.hidden = false;
@@ -71,7 +71,7 @@ function toast(msg, ms = 3200) {
 /* Build the realistic look after any style load: globe, sky, terrain, hillshade, 3D buildings, satellite blend. */
 function decorate() {
   const st = map.getStyle(); if (!st) return;
-  try { map.setProjection({ type: 'globe' }); } catch {}
+  try { map.setProjection({ type: S.nav ? 'mercator' : 'globe' }); } catch {}
   try {
     const night = S.style === 'neon';
     map.setSky({
@@ -114,8 +114,14 @@ function decorate() {
 
   try { map.setLight({ anchor: 'map', position: [1.4, 210, 35], color: '#fff6e8', intensity: 0.45 }); } catch {}
   if (S.style !== 'satellite') ensureBuildings();
+  ensureDriveRoads();
   applyBuildings();
   if (S.style === 'neon') neonize();
+  // up close, the map's own flat road lines give way to the real-width roads above
+  if (map.getLayer('drv-asphalt-0')) for (const l of map.getStyle().layers) {
+    if (l.type !== 'line' || l['source-layer'] !== 'transportation' || l.id.startsWith('drv-') || /rail|path|transit|ferry|aerial|pier|tunnel|track|cable/.test(l.id)) continue;
+    try { map.setPaintProperty(l.id, 'line-opacity', ['interpolate', ['linear'], ['zoom'], 14.5, 1, 15.5, 0]); } catch {}
+  }
   addRouteLayers();
   ensureCarLayer();
   colorRoute();
@@ -123,6 +129,35 @@ function decorate() {
   if (S.route) setRouteData(S.route.geometry);
 }
 
+/* Close-to-reality roads for the driving view: asphalt at its real width (metres, not pixels), white edge lines,
+   dashed lane lines and a yellow centre line on two-way roads, the way roads really look from a car. */
+// widths per road class in metres; each class gets its own layers so widths stay zoom-only (exact and fast on the GPU)
+const ROAD_W = [[['motorway', 'trunk'], 12.5], [['primary'], 13], [['secondary'], 11], [['tertiary'], 9.5], [['minor', 'raceway', 'busway'], 8], [['service'], 5]];
+const metres = m => ['interpolate', ['exponential', 2], ['zoom'], 14, m * 0.28, 22, m * 0.28 * 256]; // ground metres → pixels (512 px tiles, ~43° lat)
+const mark = m => ['interpolate', ['exponential', 2], ['zoom'], 14, 0.7, 22, m * 0.28 * 256]; // painted lines: never thinner than ~1 px
+/* Close-to-reality roads for the driving view: asphalt at its real width, kerbs, white edge lines,
+   dashed lane lines and a yellow centre line on two-way roads, the way roads really look from a car. */
+function ensureDriveRoads() {
+  if (S.style === 'satellite' || S.style === 'hybrid' || map.getLayer('drv-asphalt-0')) return;
+  const st = map.getStyle(), src = Object.keys(st.sources).find(k => st.sources[k].type === 'vector' && k !== 'route');
+  if (!src) return;
+  const N = S.style === 'neon';
+  const before = (st.layers.find(l => l.type === 'fill-extrusion') || st.layers.find(l => l.type === 'symbol') || {}).id;
+  const fade = v => ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, v];
+  const add = l => { try { map.addLayer(l, before); } catch (e) { console.warn(e); } };
+  const grp = (cls, extra) => ['all', ['match', ['get', 'class'], cls, true, false], ['!=', ['get', 'brunnel'], 'tunnel'], ...(extra ? [extra] : [])];
+  const L = (id, cls, extra, paint, layout = {}) => add({ id, type: 'line', source: src, 'source-layer': 'transportation', minzoom: 12, filter: grp(cls, extra), layout: { 'line-join': 'round', ...layout }, paint });
+  const two = ['!=', ['get', 'oneway'], 1];
+  ROAD_W.forEach(([cls, w], i) => L('drv-kerb-' + i, cls, null, { 'line-color': N ? '#0f1830' : '#c9c6bf', 'line-opacity': fade(1), 'line-width': metres(w + 3) }));
+  ROAD_W.forEach(([cls, w], i) => L('drv-asphalt-' + i, cls, null, { 'line-color': N ? '#161d2e' : i === 0 ? '#5d636c' : '#686d75', 'line-opacity': fade(1), 'line-width': metres(w) }));
+  ROAD_W.forEach(([cls, w], i) => {
+    L('drv-edge-' + i, cls, null, { 'line-color': N ? '#4fd8ff' : '#f6f6f2', 'line-opacity': fade(N ? 0.85 : 0.95), 'line-width': mark(0.2), 'line-gap-width': metres(w - 1) });
+    if (w >= 11) for (const sg of [-1, 1]) L(`drv-lane-${i}${sg}`, cls, i === 0 ? null : ['==', ['get', 'oneway'], 1],
+      { 'line-color': N ? 'rgba(160,220,255,.8)' : '#f4f4f0', 'line-opacity': fade(0.9), 'line-width': mark(0.15), 'line-dasharray': [3, 5], 'line-offset': metres(sg * w / 6) });
+    if (i >= 1 && i <= 3) L('drv-centre-' + i, cls, two, { 'line-color': N ? '#ff9a2e' : '#f2c230', 'line-opacity': fade(1), 'line-width': mark(0.12), 'line-gap-width': mark(0.2) });
+    if (i === 4) L('drv-centre-' + i, cls, two, { 'line-color': N ? 'rgba(160,220,255,.6)' : 'rgba(255,255,255,.85)', 'line-opacity': fade(1), 'line-width': mark(0.12), 'line-dasharray': [3, 6] });
+  });
+}
 function ensureBuildings() {
   const layers = map.getStyle().layers;
   if (layers.some(l => l.type === 'fill-extrusion')) return;
@@ -157,11 +192,11 @@ function addRouteLayers() {
   if (!map.getLayer('route-casing')) {
     const c = MODE_COLOR[S.mode] || MODE_COLOR.car, lay = { 'line-cap': 'round', 'line-join': 'round' };
     map.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: lay,
-      paint: { 'line-color': c[1], 'line-blur': 10, 'line-opacity': 0.65, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 16, 18, 40] } });
+      paint: { 'line-color': c[1], 'line-blur': 6, 'line-opacity': 0.3, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 10, 16, 18, 40, 20, 90] } });
     map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: lay,
-      paint: { 'line-color': c[0], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7, 18, 18] } });
+      paint: { 'line-color': c[0], 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 10, 7, 18, 20, 20, 48] } });
     map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: lay,
-      paint: { 'line-color': c[1], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4, 18, 12] } });
+      paint: { 'line-color': c[1], 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 10, 4, 18, 14, 20, 36] } });
     map.addLayer({ id: 'route-flow', type: 'line', source: 'route', layout: lay,
       paint: { 'line-color': '#ffffff', 'line-opacity': 0.85, 'line-dasharray': [0, 4, 3], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 18, 4] } });
   }
@@ -171,7 +206,7 @@ function neonize() {
   const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch {} };
   const lay = (id, k, v) => { try { map.setLayoutProperty(id, k, v); } catch {} };
   for (const l of map.getStyle().layers) {
-    const id = l.id;
+    const id = l.id; if (id.startsWith('drv-')) continue;
     if (l.type === 'background') set(id, 'background-color', '#060a16');
     else if (l.type === 'fill') {
       if (/water/.test(id)) set(id, 'fill-color', '#0a2342');
@@ -217,6 +252,23 @@ requestAnimationFrame(flow);
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 
 map.on('style.load', decorate);
+/* Readable street and place names: scale every text size (phones get the biggest boost). */
+function scaleSize(v, k) {
+  if (typeof v === 'number') return +(v * k).toFixed(2);
+  if (Array.isArray(v) && v[0] === 'interpolate') return v.map((x, i) => (i > 2 && i % 2 === 0 ? scaleSize(x, k) : x));
+  if (Array.isArray(v) && v[0] === 'step') return v.map((x, i) => (i >= 2 && i % 2 === 0 ? scaleSize(x, k) : x));
+  if (v && Array.isArray(v.stops)) return { ...v, stops: v.stops.map(([z, x]) => [z, scaleSize(x, k)]) };
+  return v;
+}
+map.on('style.load', () => {
+  const k = innerWidth < 760 ? 1.32 : 1.12;
+  for (const l of map.getStyle().layers) {
+    if (l.type !== 'symbol') continue;
+    const t = map.getLayoutProperty(l.id, 'text-size'); if (t == null) continue;
+    try { map.setLayoutProperty(l.id, 'text-size', scaleSize(t, k)); } catch {}
+    try { if (/road|street|transportation|highway/.test(l.id)) { map.setPaintProperty(l.id, 'text-halo-width', 2); } } catch {}
+  }
+});
 let introDone = false;
 map.once('style.load', () => {
   setTimeout(() => {
@@ -341,9 +393,11 @@ function onPosErr(e) {
 function onPos(p) {
   const c = p.coords;
   const first = !S.pos;
+  S.raw = { lng: c.longitude, lat: c.latitude };
   S.pos = { lng: c.longitude, lat: c.latitude, acc: c.accuracy, alt: c.altitude, altAcc: c.altitudeAccuracy, spd: c.speed, hdg: c.heading, t: p.timestamp };
   if (c.heading != null && !Number.isNaN(c.heading) && (c.speed || 0) > 1) S.heading = c.heading;
-  meMarker.setLngLat([c.longitude, c.latitude]).addTo(map);
+  snapPos();
+  meMarker.setLngLat([S.pos.lng, S.pos.lat]).addTo(map);
   updateHeadingMarker();
   drawAccuracy();
   showStats();
@@ -352,10 +406,58 @@ function onPos(p) {
   $('btnLocate').classList.toggle('follow', S.follow);
   if (S.nav) navTick();
 }
+/* Map matching: keep the car on the road. While navigating it locks onto the route line (and the
+   route is drawn from the car onward); when driving without a route it locks onto the nearest road. */
+function nearestOn(coords, p, from = 0, to = coords.length - 1) {
+  const k = Math.cos(p[1] * Math.PI / 180) * 111320, ky = 110540;
+  let best = { d: Infinity };
+  for (let i = Math.max(0, from); i < Math.min(coords.length - 1, to); i++) {
+    const ax = (coords[i][0] - p[0]) * k, ay = (coords[i][1] - p[1]) * ky, bx = (coords[i + 1][0] - p[0]) * k, by = (coords[i + 1][1] - p[1]) * ky;
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    let t = L ? -(ax * dx + ay * dy) / L : 0; t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(ax + t * dx, ay + t * dy);
+    if (d < best.d) best = { d, i, t, pt: [coords[i][0] + t * (coords[i + 1][0] - coords[i][0]), coords[i][1] + t * (coords[i + 1][1] - coords[i][1])], brg: (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360 };
+  }
+  return best;
+}
+function snapPos() {
+  S.snapped = false;
+  const me = [S.pos.lng, S.pos.lat], tol = Math.max(35, Math.min(80, (S.pos.acc || 10) * 1.6));
+  if (S.nav && S.route) {
+    const c = S.route.geometry.coordinates;
+    // search near the last match first so loops and overpasses don't make the car jump
+    let m = S.routeIdx != null ? nearestOn(c, me, S.routeIdx - 5, S.routeIdx + 60) : { d: Infinity };
+    if (m.d > tol) m = nearestOn(c, me);
+    if (m.d <= tol) {
+      S.routeIdx = m.i; S.pos.lng = m.pt[0]; S.pos.lat = m.pt[1]; S.snapped = true;
+      if ((S.pos.spd || 0) > 0.5 || S.heading == null || m.d < 15) S.heading = m.brg;
+      setRouteData({ type: 'LineString', coordinates: [m.pt, ...c.slice(m.i + 1)] });
+    }
+    return;
+  }
+  if (S.mode !== 'car' || (S.pos.spd || 0) < 3) return;
+  const pt = map.project(me), r = 40;
+  const fs = map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]]).filter(f => f.sourceLayer === 'transportation' && /LineString/.test(f.geometry.type) && !/path|track|rail|ferry|pier|bridleway|cycleway|footway/.test(f.properties.class || ''));
+  let best = { d: Infinity };
+  for (const f of fs) for (const line of f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates) {
+    const m = nearestOn(line, me);
+    const turn = S.heading == null ? 0 : Math.abs(((m.brg - S.heading) % 180 + 270) % 180 - 90); // 0 = same line of travel
+    if (turn < 40 && m.d < best.d) best = m;
+  }
+  if (best.d <= Math.min(25, tol)) { S.pos.lng = best.pt[0]; S.pos.lat = best.pt[1]; S.snapped = true; }
+}
 function followCam() {
   if (!S.pos) return;
   const opts = { center: [S.pos.lng, S.pos.lat], duration: 900, essential: true };
-  if (S.nav && S.heading != null) { opts.bearing = S.heading; opts.pitch = 62; opts.zoom = Math.max(16.5, Math.min(18, 18 - (S.pos.spd || 0) / 12)); opts.padding = { top: 260, bottom: 40, left: 0, right: 0 }; }
+  if (S.nav && S.heading != null) {
+    // driving camera: low and close behind the car, the car in the lower third, the road ahead filling the screen.
+    // The centre is pinned to the ground height under the car, so hills and terrain don't push the car off screen.
+    opts.bearing = S.heading; opts.pitch = 72; opts.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)); opts.easing = t => t;
+    const top = Math.round(innerHeight * (innerWidth >= 760 ? 0.36 : 0.32));
+    opts.padding = { top, bottom: 0, left: 0, right: 0 };
+    // (easeTo ignores elevation in MapLibre 5, so set it first with a jump, then glide)
+    try { const el = map.getTerrain() ? map.queryTerrainElevation([S.pos.lng, S.pos.lat]) : 0; if (Number.isFinite(el) && Math.abs(el - map.getCenterElevation()) > 0.5) map.jumpTo({ elevation: el }); } catch {}
+  }
   map.easeTo(opts);
 }
 function updateHeadingMarker() {
@@ -572,6 +674,9 @@ async function routeTo(dest, quiet) {
     }
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route');
     const r = j.routes[0];
+    // draw the route from the car itself, even when the GPS puts you a few metres off the road
+    if (hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
+    S.routeIdx = null;
     S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: r.legs.flatMap(l => l.steps), dest };
     setRouteData(r.geometry); colorRoute();
     renderRoute(fromLabel);
@@ -622,6 +727,7 @@ $('steps').addEventListener('click', e => {
   const s = S.route.steps[+li.dataset.i]; map.flyTo({ center: s.maneuver.location, zoom: 17.5, pitch: 60, bearing: s.maneuver.bearing_after || 0 });
 });
 $('btnEnd').addEventListener('click', endRoute);
+window.gpsEndRoute = () => endRoute(); window.gpsSay = t => say(t); window.gpsToast = (m, ms) => toast(m, ms); window.gpsRouteTo = (d, q) => routeTo(d, q);
 function endRoute() {
   stopNav(); S.route = null; setRouteData({ type: 'LineString', coordinates: [] });
   $('routeCard').hidden = true; closePlace();
@@ -631,16 +737,17 @@ function endRoute() {
 $('btnGo').addEventListener('click', () => (S.nav ? stopNav() : startNav()));
 async function startNav() {
   if (!S.pos) { startLocation(); toast('Waiting for your position to start…'); }
-  S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {};
-  document.body.classList.add('nav'); $('banner').hidden = false; $('btnGo').textContent = 'Stop';
+  S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; S.routeIdx = null;
+  document.body.classList.add('nav'); $('banner').hidden = !!window.gpsHud; $('btnGo').textContent = 'Stop';
   $('sheet').classList.add('min');
   try { S.wake = await navigator.wakeLock?.request('screen'); } catch {}
-  showStep(); followCam();
+  try { map.setProjection({ type: 'mercator' }); } catch {} // flat earth up close: a clean horizon in the low driving view
+  window.gpsHud?.start(); showStep(); followCam();
   say(stepText(S.route.steps[0]));
 }
 function stopNav() {
   if (!S.nav) return;
-  S.nav = false; document.body.classList.remove('nav'); $('banner').hidden = true; $('btnGo').textContent = 'Start';
+  S.nav = false; document.body.classList.remove('nav'); $('banner').hidden = true; $('btnGo').textContent = 'Start'; window.gpsHud?.stop(); try { map.setProjection({ type: 'globe' }); } catch {}
   try { S.wake?.release(); } catch {} S.wake = null;
   map.easeTo({ pitch: 50, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 }
@@ -650,6 +757,7 @@ function showStep(dist) {
   $('bannerText').textContent = stepText(s);
   $('bannerDist').textContent = dist != null ? fmtDist(dist) : fmtDist(S.route.steps[S.stepIdx - 1]?.distance || 0);
   for (const li of $('steps').children) li.classList.toggle('now', +li.dataset.i === S.stepIdx);
+  window.gpsHud?.update(dist);
 }
 function hav(a, b) {
   const R = 6371000, t = Math.PI / 180, dLa = (b[1] - a[1]) * t, dLo = (b[0] - a[0]) * t;
@@ -678,7 +786,7 @@ function navTick() {
     const key = S.stepIdx + (d < 60 ? 'now' : d < 400 ? 'soon' : '');
     if (d < 400 && !S.spoken[key]) { S.spoken[key] = 1; say(d < 60 ? stepText(step) : `In ${fmtDist(d)}, ${stepText(step)}`); }
   }
-  const off = distToLine(me, r.geometry.coordinates);
+  const off = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates);
   S.offCount = off > Math.max(50, S.pos.acc * 1.5) ? S.offCount + 1 : 0;
   if (S.offCount >= 3 && Date.now() - S.lastReroute > 15000) {
     S.lastReroute = Date.now(); S.offCount = 0; toast('Rerouting…'); say('Rerouting');

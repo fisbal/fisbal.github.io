@@ -14,7 +14,8 @@
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
 body{font:16px/1.45 Figtree,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg);overflow:hidden;-webkit-tap-highlight-color:transparent}
-#map{position:fixed;inset:0}
+#map{position:fixed;inset:0;background:linear-gradient(#8fbaf0,#cfe3fb 30%,#eef3f8 60%)}
+body.neon #map{background:linear-gradient(#03060f,#1b2f66 30%,#060a16 60%)}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 a{color:var(--blue)}
@@ -161,3 +162,91 @@ body.neon #rTime{color:#ff9a2e}
 #offList li button{min-height:34px;padding:0 10px;border-radius:9px;font-size:13px}
 body.neon #offGo{background:linear-gradient(135deg,#ff7a1a,#ff3d6e)}
 body.nav #netBadge{top:auto;bottom:calc(96px + var(--safe-b))}
+/* ---------- navigation screen (navui.js) ---------- */
+#hud{position:fixed;inset:0;z-index:6;pointer-events:none;--hudBg:rgba(16,22,30,.94);--hudAccent:#1a73e8}
+#hud>*{pointer-events:auto}
+body.hudOn #sheet,body.hudOn #banner,body.hudOn #top,body.hudOn #btnLayers,body.hudOn #btn3d{display:none}
+body.hudOn #tools{top:auto;bottom:calc(96px + var(--safe-b))}
+body.hudOn #layerMenu{top:calc(var(--hudTop,170px) + 24px + var(--safe-t))}
+#hudTop{position:absolute;top:calc(10px + var(--safe-t));left:10px;right:10px;background:var(--hudBg);color:#fff;border-radius:22px;padding:12px 14px 12px;box-shadow:0 10px 30px rgba(0,0,0,.35);backdrop-filter:blur(10px);overflow:hidden;cursor:pointer}
+#hudMain{display:flex;align-items:center;gap:12px}
+#hudArrow{flex:none;width:64px;height:64px;border-radius:16px;background:var(--hudAccent);display:grid;place-items:center}
+#hudArrow svg{width:54px;height:54px}
+#hudInfo{flex:1;min-width:0}
+#hudLine{display:flex;align-items:center;gap:8px}
+#hudDist{font-size:30px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.exitChip{font-size:13px;font-weight:800;padding:3px 8px;border-radius:7px;background:#0d7a43;color:#fff;border:1.5px solid #fff;white-space:nowrap}
+#hudRoad{font-size:19px;font-weight:700;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hudToward{font-size:13.5px;color:#b8c4d6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hudLanes{display:flex;justify-content:center;gap:2px;margin:10px -14px -12px;padding:6px 10px 8px;background:rgba(0,0,0,.28);border-top:1px solid rgba(255,255,255,.08)}
+#hudLanes i{width:40px;height:40px;display:grid;place-items:center;border-left:1px dashed rgba(255,255,255,.25)}
+#hudLanes i:first-child{border-left:0}
+#hudLanes i svg{width:34px;height:34px}
+#hudLanes i.on svg{filter:drop-shadow(0 0 4px rgba(120,200,255,.8))}
+#hudJV{display:block;width:calc(100% + 28px);height:190px;margin:10px -14px -12px;border-top:1px solid rgba(255,255,255,.1)}
+#hudLanes:not([hidden])+#hudJV{margin-top:12px}
+#hudThen{position:absolute;top:calc(var(--hudTop,100px) + 16px + var(--safe-t));left:18px;display:flex;align-items:center;gap:6px;background:#0c4fb5;color:#fff;font-weight:700;font-size:14px;padding:5px 12px 5px 12px;border-radius:0 0 14px 14px;box-shadow:var(--shadow)}
+#hudThen svg{width:24px;height:24px}
+#hudThen span{max-width:46vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hudSpeed{position:absolute;left:12px;bottom:calc(146px + var(--safe-b));display:flex;align-items:flex-end;gap:8px}
+#hudLimit{width:58px;background:#fff;color:#111;border:3px solid #111;border-radius:9px;text-align:center;padding:3px 2px 2px;box-shadow:0 0 0 2px #fff,var(--shadow);line-height:1}
+#hudLimit small{display:block;font-size:8.5px;font-weight:800;letter-spacing:.3px}
+#hudLimit b{display:block;font-size:26px;font-weight:800;margin-top:2px}
+#hudSpd{width:66px;height:66px;border-radius:50%;background:var(--panel);color:var(--ink);display:grid;place-content:center;text-align:center;box-shadow:var(--shadow);line-height:1;border:3px solid transparent;transition:background .3s,color .3s}
+#hudSpd b{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+#hudSpd small{font-size:11px;color:var(--muted)}
+#hudSpd.over{background:#e6261f;color:#fff;animation:spdPulse 1s ease-in-out infinite}
+#hudSpd.over small{color:#ffe1df}
+@keyframes spdPulse{50%{box-shadow:0 0 0 8px rgba(230,38,31,.25)}}
+#hudRoadChip{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(98px + var(--safe-b));background:rgba(16,22,30,.88);color:#fff;font-weight:700;font-size:14px;padding:6px 14px;border-radius:999px;max-width:46vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:var(--shadow)}
+#hudBar{position:absolute;left:10px;right:10px;bottom:calc(10px + var(--safe-b));display:flex;align-items:center;gap:8px;background:var(--panel);color:var(--ink);border-radius:22px;padding:10px;box-shadow:var(--shadow);backdrop-filter:blur(10px)}
+#hudBar button{flex:none;width:50px;height:50px;border-radius:50%;display:grid;place-items:center;background:light-dark(#eef1f5,#1b2029)}
+#hudBar button svg{width:24px;height:24px;fill:currentColor}
+#hudOverview.active{background:var(--blue);color:#fff}
+#hudMute.off{color:var(--red)}
+#hudMute.off svg{opacity:.5}
+#hudEnd{width:auto!important;padding:0 20px;border-radius:999px!important;background:#e6261f!important;color:#fff;font-weight:800}
+#hudEta{flex:1;text-align:center;line-height:1.15}
+#hudEta>b{display:block;font-size:24px;font-weight:800;color:var(--green);font-variant-numeric:tabular-nums}
+#hudEta span{font-size:14px;color:var(--muted)}
+#hudEta span b{color:var(--ink)}
+#hudEta i{font-style:normal}
+.exitCallout{background:#1a73e8;color:#fff;font-weight:800;font-size:13px;padding:5px 10px;border-radius:12px 12px 12px 2px;box-shadow:0 4px 14px rgba(0,0,0,.35);white-space:nowrap;border:2px solid #fff;pointer-events:none}
+body.hudOn #netBadge{top:auto;bottom:calc(170px + var(--safe-b))}
+body.hudOn #toast{bottom:calc(176px + var(--safe-b))}
+@media (min-width:760px){
+  #hudTop{right:auto;width:420px;left:16px;top:calc(16px + var(--safe-t))}
+  #hudThen{left:24px}
+  #hudBar{left:50%;right:auto;transform:translateX(-50%);width:min(560px,calc(100vw - 32px))}
+  #hudSpeed{left:16px;right:auto;bottom:calc(20px + var(--safe-b))}
+  body.hudOn #layerMenu{top:calc(16px + var(--safe-t))}
+  #hudRoadChip{max-width:360px}
+}
+/* night: neon glass */
+body.neon #hud{--hudBg:linear-gradient(160deg,rgba(9,16,40,.95),rgba(19,32,84,.94))}
+body.neon #hudTop{box-shadow:0 0 0 1px rgba(47,211,255,.6),0 0 28px rgba(47,211,255,.35),0 10px 30px rgba(0,0,0,.5)}
+body.neon #hudArrow{background:linear-gradient(135deg,#ff7a1a,#ff3d6e);box-shadow:0 0 18px rgba(255,90,60,.6)}
+body.neon #hudThen{background:linear-gradient(135deg,#0b1a3a,#132b66);box-shadow:0 0 0 1px rgba(47,211,255,.5)}
+body.neon #hudLanes i.on svg{filter:drop-shadow(0 0 6px #2fd3ff)}
+body.neon #hudBar,body.neon #hudSpd{box-shadow:0 0 0 1px rgba(47,211,255,.3),0 8px 30px rgba(0,0,0,.6)}
+body.neon #hudEta>b{color:#ff9a2e}
+body.neon #hudRoadChip{background:rgba(9,16,40,.92);box-shadow:0 0 0 1px rgba(47,211,255,.5)}
+body.neon .exitCallout{background:linear-gradient(135deg,#ff7a1a,#ff3d6e)}
+/* road alerts */
+#hudAlert{position:absolute;top:calc(var(--hudTop,100px) + 22px + var(--safe-t));right:12px;display:flex;align-items:center;gap:10px;background:rgba(16,22,30,.94);color:#fff;padding:7px 14px 7px 7px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.35);max-width:calc(100vw - 24px);animation:alertIn .35s ease-out}
+#hudAlert i{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;box-shadow:0 0 0 2px #fff}
+#hudAlert i svg{width:24px;height:24px}
+#hudAlert span{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hudAlert em{font-style:normal;font-weight:800;font-size:17px;font-variant-numeric:tabular-nums}
+#hudAlert.camera,#hudAlert.redlight{box-shadow:0 0 0 2px #e6261f,0 0 22px rgba(230,38,31,.55)}
+@keyframes alertIn{from{transform:translateY(-10px);opacity:0}}
+#hudThen:not([hidden])~#hudAlert{top:calc(var(--hudTop,100px) + 64px + var(--safe-t))}
+.roadAlert{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,.4)}
+.roadAlert svg{width:19px;height:19px}
+.roadAlert.camera,.roadAlert.redlight{background:#e6261f}
+.roadAlert.rail{background:#c0392b}
+.roadAlert.bump,.roadAlert.hazard{background:#ffb400}
+.roadAlert.school{background:#ffd23b}
+body.hudOn .maplibregl-ctrl-bottom-right{display:none}
+body.neon #hudAlert{background:linear-gradient(135deg,#0b1a3a,#132b66)}
+@media (min-width:760px){#hudAlert{right:auto;left:16px;top:calc(var(--hudTop,100px) + 26px + var(--safe-t))}#hudThen:not([hidden])~#hudAlert{left:200px;top:calc(var(--hudTop,100px) + 26px + var(--safe-t))}}

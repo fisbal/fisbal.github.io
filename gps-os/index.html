@@ -34,6 +34,34 @@
   <div><div id="bannerDist">0 m</div><div id="bannerText">Start</div></div>
 </div>
 
+<section id="hud" hidden aria-label="Navigation">
+  <div id="hudTop">
+    <div id="hudMain">
+      <div id="hudArrow" aria-hidden="true"></div>
+      <div id="hudInfo">
+        <div id="hudLine"><b id="hudDist">0 m</b><span id="hudExit" class="exitChip" hidden></span></div>
+        <div id="hudRoad">Start</div>
+        <div id="hudToward" hidden></div>
+      </div>
+    </div>
+    <div id="hudLanes" hidden></div>
+    <canvas id="hudJV" hidden aria-label="Junction view"></canvas>
+  </div>
+  <div id="hudThen" hidden></div>
+  <div id="hudAlert" hidden role="status"></div>
+  <div id="hudSpeed">
+    <div id="hudLimit" hidden><small>SPEED<br>LIMIT</small><b id="hudLimitV">50</b></div>
+    <div id="hudSpd"><b id="hudSpdV">0</b><small id="hudSpdU">km/h</small></div>
+  </div>
+  <div id="hudRoadChip" hidden></div>
+  <div id="hudBar">
+    <button id="hudOverview" aria-label="Route overview" title="Overview"><svg viewBox="0 0 24 24"><path d="M15 5.1 9 3 3 5v16l6-2.1 6 2.1 6-2V3l-6 2.1ZM10 5.5l4 1.4v11.6l-4-1.4V5.5Z"/></svg></button>
+    <div id="hudEta"><b id="hudArr">--:--</b><span><b id="hudMin">0</b> <i id="hudMinU">min</i> · <b id="hudKm">0</b> km</span></div>
+    <button id="hudMute" aria-label="Voice on or off" title="Voice"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3Zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4ZM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6Z"/></svg></button>
+    <button id="hudEnd" aria-label="End navigation">End</button>
+  </div>
+</section>
+
 <div id="tools">
   <button id="btnLayers" class="fab" aria-label="Map style" title="Map style">
     <svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5Zm-8.2 9L2 13l10 5 10-5-1.8-1L12 16l-8.2-4Zm0 4L2 17l10 5 10-5-1.8-1L12 20l-8.2-4Z"/></svg>
@@ -126,6 +154,7 @@
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
 <script src="app.js"></script>
 <script src="offline.js"></script>
+<script src="navui.js"></script>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.187.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.187.0/examples/jsm/"}}</script>
 <script type="module" src="car3d.js"></script>
 </body>

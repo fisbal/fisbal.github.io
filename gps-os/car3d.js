@@ -156,7 +156,8 @@ function create(map) {
     const dh = ((st.hdg - s.hdg + 540) % 360) - 180; s.hdg = (s.hdg + dh * 0.18 + 360) % 360;
     let alt = 0; try { alt = map.queryTerrainElevation([s.lng, s.lat]) || 0; } catch {}
     const mpp = 78271.517 * Math.cos(s.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
-    const scale = Math.max(1, (84 * mpp) / car.userData.length);
+    // a readable size when zoomed out; in the low driving view the car sits close to the eye, so it needs less
+    const px = map.getPitch() > 66 ? 72 : 84, scale = Math.max(1, (px * mpp) / car.userData.length);
     car.scale.set(-scale, scale, scale); // undo the mirror in getMatrixForModel so faces are not culled
     car.rotation.y = -s.hdg * Math.PI / 180 + Math.PI;
     const now = performance.now();
