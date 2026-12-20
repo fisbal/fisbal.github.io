@@ -89,6 +89,13 @@
   <label class="row"><input type="checkbox" id="optTerrain" checked> 3D terrain and hillshade</label>
   <label class="row"><input type="checkbox" id="optBuildings" checked> 3D buildings</label>
   <label class="row"><input type="checkbox" id="optVoice" checked> Voice guidance</label>
+  <h3>Language and voice</h3>
+  <div id="voiceBox">
+    <label class="field"><span>Language</span><select id="optLang" aria-label="Language"></select></label>
+    <label class="field"><span>Voice</span><select id="optVoiceName" aria-label="Voice"></select></label>
+    <label class="field"><span>Speed</span><input type="range" id="optRate" min="0.7" max="1.4" step="0.05" aria-label="Voice speed"></label>
+    <button type="button" id="btnTestVoice" class="ghost wide">&#9654; Test the voice</button>
+  </div>
   <h3>Offline maps</h3>
   <p id="offStore" class="muted small"></p>
   <label class="row"><input type="checkbox" id="optOffDem" checked> Include terrain</label>
@@ -152,6 +159,7 @@
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 <script src="offline.js"></script>
 <script src="navui.js"></script>

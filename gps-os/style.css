@@ -250,3 +250,8 @@ body.neon .exitCallout{background:linear-gradient(135deg,#ff7a1a,#ff3d6e)}
 body.hudOn .maplibregl-ctrl-bottom-right{display:none}
 body.neon #hudAlert{background:linear-gradient(135deg,#0b1a3a,#132b66)}
 @media (min-width:760px){#hudAlert{right:auto;left:16px;top:calc(var(--hudTop,100px) + 26px + var(--safe-t))}#hudThen:not([hidden])~#hudAlert{left:200px;top:calc(var(--hudTop,100px) + 26px + var(--safe-t))}}
+/* language and voice */
+#voiceBox{display:grid;gap:8px;margin-bottom:8px}
+.field{display:grid;grid-template-columns:72px 1fr;align-items:center;gap:8px;font-size:14px}
+.field select{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:14px;padding:0 8px;width:100%}
+.field input[type=range]{width:100%;accent-color:var(--blue)}

@@ -118,7 +118,7 @@ function decorate() {
   applyBuildings();
   if (S.style === 'neon') neonize();
   // up close, the map's own flat road lines give way to the real-width roads above
-  if (map.getLayer('drv-asphalt-0')) for (const l of map.getStyle().layers) {
+  if (map.getLayer('drv-asphalt-0-1')) for (const l of map.getStyle().layers) {
     if (l.type !== 'line' || l['source-layer'] !== 'transportation' || l.id.startsWith('drv-') || /rail|path|transit|ferry|aerial|pier|tunnel|track|cable/.test(l.id)) continue;
     try { map.setPaintProperty(l.id, 'line-opacity', ['interpolate', ['linear'], ['zoom'], 14.5, 1, 15.5, 0]); } catch {}
   }
@@ -131,31 +131,40 @@ function decorate() {
 
 /* Close-to-reality roads for the driving view: asphalt at its real width (metres, not pixels), white edge lines,
    dashed lane lines and a yellow centre line on two-way roads, the way roads really look from a car. */
-// widths per road class in metres; each class gets its own layers so widths stay zoom-only (exact and fast on the GPU)
-const ROAD_W = [[['motorway', 'trunk'], 12.5], [['primary'], 13], [['secondary'], 11], [['tertiary'], 9.5], [['minor', 'raceway', 'busway'], 8], [['service'], 5]];
+// road widths in metres per class: [two-way road, one carriageway of a divided road]. Each class gets its own
+// layers so widths stay zoom-only (exact on the GPU), and divided roads are drawn as two narrower carriageways.
+const ROAD_W = [[['motorway', 'trunk'], 14, 11.5], [['primary'], 13, 7.5], [['secondary'], 11, 7], [['tertiary'], 9.5, 6.5], [['minor', 'raceway', 'busway'], 8, 5], [['service'], 5, 3.5]];
 const metres = m => ['interpolate', ['exponential', 2], ['zoom'], 14, m * 0.28, 22, m * 0.28 * 256]; // ground metres → pixels (512 px tiles, ~43° lat)
 const mark = m => ['interpolate', ['exponential', 2], ['zoom'], 14, 0.7, 22, m * 0.28 * 256]; // painted lines: never thinner than ~1 px
 /* Close-to-reality roads for the driving view: asphalt at its real width, kerbs, white edge lines,
    dashed lane lines and a yellow centre line on two-way roads, the way roads really look from a car. */
 function ensureDriveRoads() {
-  if (S.style === 'satellite' || S.style === 'hybrid' || map.getLayer('drv-asphalt-0')) return;
+  if (S.style === 'satellite' || S.style === 'hybrid' || map.getLayer('drv-asphalt-0-1')) return;
   const st = map.getStyle(), src = Object.keys(st.sources).find(k => st.sources[k].type === 'vector' && k !== 'route');
   if (!src) return;
   const N = S.style === 'neon';
   const before = (st.layers.find(l => l.type === 'fill-extrusion') || st.layers.find(l => l.type === 'symbol') || {}).id;
   const fade = v => ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, v];
   const add = l => { try { map.addLayer(l, before); } catch (e) { console.warn(e); } };
-  const grp = (cls, extra) => ['all', ['match', ['get', 'class'], cls, true, false], ['!=', ['get', 'brunnel'], 'tunnel'], ...(extra ? [extra] : [])];
-  const L = (id, cls, extra, paint, layout = {}) => add({ id, type: 'line', source: src, 'source-layer': 'transportation', minzoom: 12, filter: grp(cls, extra), layout: { 'line-join': 'round', ...layout }, paint });
-  const two = ['!=', ['get', 'oneway'], 1];
-  ROAD_W.forEach(([cls, w], i) => L('drv-kerb-' + i, cls, null, { 'line-color': N ? '#0f1830' : '#c9c6bf', 'line-opacity': fade(1), 'line-width': metres(w + 3) }));
-  ROAD_W.forEach(([cls, w], i) => L('drv-asphalt-' + i, cls, null, { 'line-color': N ? '#161d2e' : i === 0 ? '#5d636c' : '#686d75', 'line-opacity': fade(1), 'line-width': metres(w) }));
-  ROAD_W.forEach(([cls, w], i) => {
-    L('drv-edge-' + i, cls, null, { 'line-color': N ? '#4fd8ff' : '#f6f6f2', 'line-opacity': fade(N ? 0.85 : 0.95), 'line-width': mark(0.2), 'line-gap-width': metres(w - 1) });
-    if (w >= 11) for (const sg of [-1, 1]) L(`drv-lane-${i}${sg}`, cls, i === 0 ? null : ['==', ['get', 'oneway'], 1],
-      { 'line-color': N ? 'rgba(160,220,255,.8)' : '#f4f4f0', 'line-opacity': fade(0.9), 'line-width': mark(0.15), 'line-dasharray': [3, 5], 'line-offset': metres(sg * w / 6) });
-    if (i >= 1 && i <= 3) L('drv-centre-' + i, cls, two, { 'line-color': N ? '#ff9a2e' : '#f2c230', 'line-opacity': fade(1), 'line-width': mark(0.12), 'line-gap-width': mark(0.2) });
-    if (i === 4) L('drv-centre-' + i, cls, two, { 'line-color': N ? 'rgba(160,220,255,.6)' : 'rgba(255,255,255,.85)', 'line-opacity': fade(1), 'line-width': mark(0.12), 'line-dasharray': [3, 6] });
+  const ONE = ['==', ['get', 'oneway'], 1], TWO = ['!=', ['get', 'oneway'], 1];
+  const L = (id, cls, dir, paint) => add({ id, type: 'line', source: src, 'source-layer': 'transportation', minzoom: 12,
+    filter: ['all', ['match', ['get', 'class'], cls, true, false], ['!=', ['get', 'brunnel'], 'tunnel'], dir], layout: { 'line-join': 'round' }, paint });
+  const V = []; ROAD_W.forEach(([cls, w2, w1], i) => { V.push({ i, cls, w: w2, dir: TWO, two: true }); V.push({ i, cls, w: w1, dir: ONE, two: false }); });
+  const key = v => `${v.i}-${v.two ? 2 : 1}`;
+  V.forEach(v => L('drv-kerb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : '#c9c6bf', 'line-opacity': fade(1), 'line-width': metres(v.w + 2.5) }));
+  V.forEach(v => L('drv-asphalt-' + key(v), v.cls, v.dir, { 'line-color': N ? '#161d2e' : v.i === 0 ? '#5d636c' : '#686d75', 'line-opacity': fade(1), 'line-width': metres(v.w) }));
+  const dash = { 'line-color': N ? 'rgba(160,220,255,.8)' : '#f4f4f0', 'line-opacity': fade(0.9), 'line-width': mark(0.15), 'line-dasharray': [3, 5] };
+  V.forEach(v => {
+    const k = key(v);
+    L('drv-edge-' + k, v.cls, v.dir, { 'line-color': N ? '#4fd8ff' : '#f6f6f2', 'line-opacity': fade(N ? 0.85 : 0.95), 'line-width': mark(0.2), 'line-gap-width': metres(v.w - 0.8) });
+    const lanes = Math.max(1, Math.round(v.w / 3.5)); // lanes across this road (or carriageway)
+    if (v.two) {
+      if (v.i <= 3) L('drv-centre-' + k, v.cls, v.dir, { 'line-color': N ? '#ff9a2e' : '#f2c230', 'line-opacity': fade(1), 'line-width': mark(0.12), 'line-gap-width': mark(0.2) });
+      else if (v.i === 4) L('drv-centre-' + k, v.cls, v.dir, { ...dash, 'line-dasharray': [3, 6] });
+      if (lanes >= 4) for (const sg of [-1, 1]) L(`drv-lane-${k}${sg}`, v.cls, v.dir, { ...dash, 'line-offset': metres(sg * v.w / 4) });
+    } else if (lanes >= 2) {
+      for (let j = 1; j < lanes; j++) L(`drv-lane-${k}-${j}`, v.cls, v.dir, { ...dash, 'line-offset': metres((j / lanes - 0.5) * v.w) });
+    }
   });
 }
 function ensureBuildings() {
@@ -192,13 +201,13 @@ function addRouteLayers() {
   if (!map.getLayer('route-casing')) {
     const c = MODE_COLOR[S.mode] || MODE_COLOR.car, lay = { 'line-cap': 'round', 'line-join': 'round' };
     map.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: lay,
-      paint: { 'line-color': c[1], 'line-blur': 6, 'line-opacity': 0.3, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 10, 16, 18, 40, 20, 90] } });
+      paint: { 'line-color': c[1], 'line-blur': 6, 'line-opacity': 0.3, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 10, 14, 15, 16, 22, 360] } });
     map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: lay,
-      paint: { 'line-color': c[0], 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 10, 7, 18, 20, 20, 48] } });
+      paint: { 'line-color': c[0], 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 10, 7, 15, 8, 22, 300] } });
     map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: lay,
-      paint: { 'line-color': c[1], 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 10, 4, 18, 14, 20, 36] } });
+      paint: { 'line-color': c[1], 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 10, 4, 15, 5, 22, 230] } });
     map.addLayer({ id: 'route-flow', type: 'line', source: 'route', layout: lay,
-      paint: { 'line-color': '#ffffff', 'line-opacity': 0.85, 'line-dasharray': [0, 4, 3], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 18, 4] } });
+      paint: { 'line-color': '#ffffff', 'line-opacity': 0.85, 'line-dasharray': [0, 4, 3], 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 10, 1.5, 15, 2, 22, 70] } });
   }
 }
 /* Night neon: a dark city with glowing roads, inspired by futuristic navigation displays. */
@@ -698,6 +707,7 @@ function stepIcon(s) {
   return ICON[s.maneuver.modifier] || '↑';
 }
 function stepText(s) {
+  if (window.gpsI18n) return gpsI18n.stepText(s);
   const m = s.maneuver, road = s.name || s.ref || '', mod = m.modifier || '';
   const onto = road ? ` onto ${road}` : '';
   switch (m.type) {
@@ -777,29 +787,66 @@ function distToLine(p, coords) {
 function navTick() {
   const r = S.route; if (!r) return;
   const me = [S.pos.lng, S.pos.lat];
-  if (hav(me, [r.dest.lng, r.dest.lat]) < 30) { say('You have arrived'); toast('You have arrived'); stopNav(); return; }
+  if (hav(me, [r.dest.lng, r.dest.lat]) < 30) { { const t = window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived'; say(t); toast(t); } stopNav(); return; }
   const step = r.steps[S.stepIdx];
   if (step) {
     const d = hav(me, step.maneuver.location);
     if (d < Math.max(20, S.pos.acc)) { S.stepIdx = Math.min(S.stepIdx + 1, r.steps.length - 1); showStep(); return; }
     showStep(d);
     const key = S.stepIdx + (d < 60 ? 'now' : d < 400 ? 'soon' : '');
-    if (d < 400 && !S.spoken[key]) { S.spoken[key] = 1; say(d < 60 ? stepText(step) : `In ${fmtDist(d)}, ${stepText(step)}`); }
+    if (d < 400 && !S.spoken[key]) { S.spoken[key] = 1; say(d < 60 ? stepText(step) : window.gpsI18n ? gpsI18n.t('in')(fmtDist(d), stepText(step)) : `In ${fmtDist(d)}, ${stepText(step)}`); }
   }
   const off = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates);
   S.offCount = off > Math.max(50, S.pos.acc * 1.5) ? S.offCount + 1 : 0;
   if (S.offCount >= 3 && Date.now() - S.lastReroute > 15000) {
-    S.lastReroute = Date.now(); S.offCount = 0; toast('Rerouting…'); say('Rerouting');
+    S.lastReroute = Date.now(); S.offCount = 0; { const t = window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t); }
     routeTo(r.dest, true).then(() => { if (S.route) { S.stepIdx = 1; S.spoken = {}; showStep(); } });
   }
 }
-function say(text) {
-  if (!S.voice) return;
+function say(text, force) {
+  if (!S.voice && !force) return;
+  const lang = window.gpsI18n ? gpsI18n.tts() : (navigator.language || 'en-US'), rate = store.get('voiceRate', 1), pick = store.get('voiceName', '');
   // installed Android app: the phone's own voice (Android's web view has no speechSynthesis)
-  if (window.MBVoice) { try { MBVoice.stop(); MBVoice.speak(text, navigator.language || 'en-US', 'f', 1, 1, 1); } catch {} return; }
+  if (window.MBVoice) { try { MBVoice.stop(); MBVoice.speak(text, lang, pick === 'm' ? 'm' : 'f', pick === 'm' ? 0.9 : 1, rate, 1); } catch {} return; }
   if (!('speechSynthesis' in window)) return;
-  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = navigator.language || 'en-US'; speechSynthesis.speak(u); } catch {}
+  try {
+    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = rate;
+    const v = speechSynthesis.getVoices().find(x => x.voiceURI === pick) || bestVoice(lang); if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch {}
 }
+// the most natural voice the device has for a language: neural/online voices first, then the exact region
+function bestVoice(lang) {
+  const vs = (window.speechSynthesis?.getVoices() || []).filter(v => v.lang.replace('_', '-').toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
+  const score = v => (/natural|neural|online|premium|enhanced|google/i.test(v.name) ? 4 : 0) + (v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase() ? 2 : 0) + (v.localService ? 0 : 1);
+  return vs.sort((a, b) => score(b) - score(a))[0] || null;
+}
+/* Language and voice settings */
+function fillVoices() {
+  const sel = $('optVoiceName'), lang = window.gpsI18n ? gpsI18n.tts() : 'en-US', pick = store.get('voiceName', '');
+  let opts;
+  if (window.MBVoice) opts = [['f', 'Female'], ['m', 'Male']];
+  else {
+    const vs = (window.speechSynthesis?.getVoices() || []).filter(v => v.lang.replace('_', '-').toLowerCase().startsWith(lang.slice(0, 2)));
+    opts = [['', 'Best available'], ...vs.map(v => [v.voiceURI, `${v.name.replace(/^(Microsoft|Google)\s*/, '').replace(/\s*-\s*.*$/, '')} (${v.lang})`])];
+  }
+  sel.innerHTML = opts.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join('');
+  sel.value = opts.some(o => o[0] === pick) ? pick : opts[0][0];
+}
+if (window.gpsI18n) {
+  $('optLang').innerHTML = gpsI18n.langs.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
+  $('optLang').value = gpsI18n.lang;
+  $('optLang').addEventListener('change', e => {
+    gpsI18n.lang = e.target.value; store.set('voiceName', window.MBVoice ? store.get('voiceName', 'f') : ''); fillVoices();
+    if (S.route) { renderRoute($('rFrom').textContent); if (S.nav) showStep(); }
+    say(gpsI18n.t('test'), true);
+  });
+}
+$('optVoiceName').addEventListener('change', e => { store.set('voiceName', e.target.value); say(window.gpsI18n ? gpsI18n.t('test') : 'Voice test', true); });
+$('optRate').value = store.get('voiceRate', 1);
+$('optRate').addEventListener('change', e => { store.set('voiceRate', +e.target.value); say(window.gpsI18n ? gpsI18n.t('test') : 'Voice test', true); });
+$('btnTestVoice').addEventListener('click', () => say(window.gpsI18n ? gpsI18n.t('test') : 'Voice test', true));
+fillVoices(); window.speechSynthesis?.addEventListener?.('voiceschanged', fillVoices);
 
 /* ---------- sheet (phone) ---------- */
 $('grip').addEventListener('click', () => $('sheet').classList.toggle('min'));

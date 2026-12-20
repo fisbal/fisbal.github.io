@@ -9,6 +9,7 @@ const map = window.gpsMap;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.max(0, Math.round(m / 10) * 10) + ' m';
 const night = () => document.body.classList.contains('neon');
+const tr = (k, en) => (window.gpsI18n ? gpsI18n.t(k) : en);
 
 /* ---------- arrows ---------- */
 const ANG = { uturn: -180, 'sharp left': -135, left: -90, 'slight left': -42, straight: 0, none: 0, 'slight right': 42, right: 90, 'sharp right': 135 };
@@ -312,8 +313,9 @@ function checkAlerts() {
   if (!a) { el.hidden = true; return; }
   const d = Math.max(0, a.at - here), K = KIND[a.k];
   el.hidden = false; el.className = a.k;
-  el.innerHTML = `<i style="background:${K.bg}">${K.svg}</i><span><b>${K.label}</b>${a.maxspeed ? ' · ' + esc(a.maxspeed) : ''}</span><em>${fmtDist(d)}</em>`;
-  if (!AL.said[a.id]) { AL.said[a.id] = 1; beep(a.k === 'camera' || a.k === 'redlight'); if (S.voice) window.gpsSay?.(`${K.say}, ${fmtDist(Math.round(d / 50) * 50 || d)}`); }
+  const LB = window.gpsI18n ? gpsI18n.alert(a.k) : [K.label, K.say];
+  el.innerHTML = `<i style="background:${K.bg}">${K.svg}</i><span><b>${esc(LB[0])}</b>${a.maxspeed ? ' · ' + esc(a.maxspeed) : ''}</span><em>${fmtDist(d)}</em>`;
+  if (!AL.said[a.id]) { AL.said[a.id] = 1; beep(a.k === 'camera' || a.k === 'redlight'); if (S.voice) window.gpsSay?.(`${LB[1]}, ${fmtDist(Math.round(d / 50) * 50 || d)}`); }
 }
 
 /* ---------- map callout + road chip ---------- */
@@ -328,9 +330,9 @@ function update(dist) {
   const d = dist != null ? dist : prev.distance || 0;
   $('hudArrow').innerHTML = maneuverSVG(s);
   $('hudDist').textContent = s.maneuver.type === 'arrive' && d < 30 ? 'Now' : fmtDist(d);
-  const road = s.name || s.ref || (s.destinations ? s.destinations.split(',')[0] : '') || ({ arrive: 'Your destination', 'off ramp': 'Take the exit', fork: 'Keep ' + ((s.maneuver.modifier || '').includes('left') ? 'left' : 'right'), 'on ramp': 'Take the ramp' }[s.maneuver.type] || 'Continue');
+  const road = s.name || s.ref || (s.destinations ? s.destinations.split(',')[0] : '') || ({ arrive: tr('dest', 'Your destination'), 'off ramp': tr('takeExit', 'Take the exit'), fork: (window.gpsI18n ? gpsI18n.t('keep')(gpsI18n.t('side')[(s.maneuver.modifier || '').includes('left') ? 'left' : 'right']) : 'Keep ' + ((s.maneuver.modifier || '').includes('left') ? 'left' : 'right')), 'on ramp': tr('takeRamp', 'Take the ramp') }[s.maneuver.type] || (window.gpsI18n ? gpsI18n.stepText(s) : 'Continue'));
   $('hudRoad').textContent = road;
-  const toward = s.destinations && s.name ? 'toward ' + s.destinations.replace(/,\s*/g, ' / ') : s.destinations && !s.name && s.destinations.split(',').length > 1 ? s.destinations.split(',').slice(1).join(' / ').trim() : '';
+  const toward = s.destinations && s.name ? tr('toward', 'toward') + ' ' + s.destinations.replace(/,\s*/g, ' / ') : s.destinations && !s.name && s.destinations.split(',').length > 1 ? s.destinations.split(',').slice(1).join(' / ').trim() : '';
   $('hudToward').textContent = toward; $('hudToward').hidden = !toward;
   const ex = s.exits ? String(s.exits).split(';')[0] : '';
   $('hudExit').textContent = ex ? 'Exit ' + ex : (s.ref || ''); $('hudExit').hidden = !(ex || (s.ref && s.name));
@@ -340,7 +342,7 @@ function update(dist) {
   // then
   const nx = r.steps[i + 1];
   const thenOn = nx && s.distance < 220 && s.maneuver.type !== 'arrive';
-  $('hudThen').hidden = !thenOn; if (thenOn) $('hudThen').innerHTML = `Then ${arrowSVG(nx.maneuver.type === 'arrive' ? 'straight' : nx.maneuver.modifier || 'straight', { w: 8, h: 11 })} <span>${esc(nx.name || (nx.destinations || '').split(',')[0] || (nx.maneuver.type === 'arrive' ? 'arrive' : ''))}</span>`;
+  $('hudThen').hidden = !thenOn; if (thenOn) $('hudThen').innerHTML = `${esc(tr('then', 'Then'))} ${arrowSVG(nx.maneuver.type === 'arrive' ? 'straight' : nx.maneuver.modifier || 'straight', { w: 8, h: 11 })} <span>${esc(nx.name || (nx.destinations || '').split(',')[0] || (nx.maneuver.type === 'arrive' ? tr('dest', 'Your destination') : ''))}</span>`;
   // junction view
   showJV(jvWanted(s, d) ? s : null, i);
   // callout at the maneuver for exits and forks
