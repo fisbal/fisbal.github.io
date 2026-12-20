@@ -41,6 +41,7 @@ a{color:var(--blue)}
 .fab.active{background:var(--blue);color:#fff}
 .fab.follow{box-shadow:0 0 0 4px rgba(10,92,255,.35),var(--shadow)}
 #needle{transition:transform .2s}
+#btnNorth{position:relative}#cardinal{position:absolute;left:0;right:0;bottom:3px;font:700 10px/1 system-ui,sans-serif;text-align:center;opacity:.8;pointer-events:none}
 #layerMenu{position:fixed;z-index:6;right:72px;top:calc(76px + var(--safe-t));width:min(300px,calc(100vw - 96px));border-radius:var(--r);padding:14px 16px}
 #layerMenu h3{font-size:13px;margin:4px 0 8px;color:var(--muted);font-weight:600}
 .row{display:flex;gap:10px;align-items:center;min-height:40px}

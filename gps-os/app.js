@@ -37,7 +37,7 @@ const S = {
   voice: store.get('voice', true),
   mode: store.get('mode', 'car'),
   vehicle: (v => (['dot', 'sport', 'black', 'pearl', 'blue', 'taxi', 'police', 'concept', 'gclass', 'jeep', 'jeepblk', 'jeepred', 'holo'].includes(v) ? v : v === 'bike' ? 'dot' : v === 'suv' ? 'gclass' : 'sport'))(store.get('vehicle', 'sport')),
-  pos: null, heading: null, follow: false, watch: null,
+  pos: null, heading: null, follow: false, watch: null, northUp: store.get('northUp', false),
   place: null, route: null, nav: false, stepIdx: 0, offCount: 0, lastReroute: 0, spoken: {},
   wake: null
 };
@@ -351,7 +351,8 @@ map.on('moveend', () => {
   const c = map.getCenter();
   store.set('view', { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() });
 });
-map.on('rotate', () => { $('needle').style.transform = `rotate(${-map.getBearing()}deg)`; });
+map.on('rotate', () => { const b = map.getBearing(); $('needle').style.transform = `rotate(${-b}deg)`;
+  const c = $('cardinal'); if (c) c.textContent = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((b % 360) + 360) % 360 / 45) % 8]; });
 map.on('error', e => { if (e && e.error && /Failed to fetch|NetworkError/i.test(String(e.error.message))) toast('Offline: showing saved map areas only'); });
 
 function setStyle(name) {
@@ -548,7 +549,7 @@ function followCam() {
   if (S.nav && S.heading != null) {
     // driving camera: low and close behind the car, the car in the lower third, the road ahead filling the screen.
     // The centre is pinned to the ground height under the car, so hills and terrain don't push the car off screen.
-    opts.bearing = S.heading; opts.pitch = 72; opts.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)); opts.easing = t => t;
+    opts.bearing = S.heading; opts.pitch = 60; opts.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)); opts.easing = t => t;
     const top = Math.round(innerHeight * (innerWidth >= 760 ? 0.36 : 0.32));
     opts.padding = { top, bottom: 0, left: 0, right: 0 };
     // (easeTo ignores elevation in MapLibre 5, so set it first with a jump, then glide)
@@ -574,26 +575,46 @@ function predicted(now) {
   }
   return { pt: keepRight(p, brg), brg, on: p, i };
 }
+// the way the route goes from here: along it when on it, toward it when still off it (a parking lot, a driveway)
+function routeBrg(now) {
+  if (GL.rb && now - GL.rbAt < 1000) return GL.rb;
+  let b = S.heading;
+  if (S.route) { const c = S.route.geometry.coordinates, me = [S.pos.lng, S.pos.lat];
+    const m = S.snapped && S.routeIdx != null ? { i: S.routeIdx, pt: S.snapPt || me, d: 0 } : nearestOn(c, me);
+    if (m.d > 25) b = gBrg(me, m.pt);
+    else { let j = m.i + 1; while (j < c.length - 1 && gDist(m.pt, c[j]) < 15) j++; b = gBrg(m.pt, c[Math.min(j, c.length - 1)]); } }
+  GL.rb = b; GL.rbAt = now; return b;
+}
 function glide(now) {
   requestAnimationFrame(glide);
-  if (!(S.nav && S.mode === 'car' && S.pos)) { GL.disp = null; GL.z = null; return; }
+  if (!(S.nav && S.mode === 'car' && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; return; }
   const dt = GL.last ? Math.min(0.1, (now - GL.last) / 1000) : 0.016; GL.last = now;
   const pr = predicted(now);
-  if (!GL.disp || gDist(GL.disp, pr.pt) > 80) { GL.disp = pr.pt.slice(); GL.hdg = pr.brg ?? 0; }
+  if (!GL.disp || gDist(GL.disp, pr.pt) > 80) { GL.disp = pr.pt.slice(); GL.hdg = pr.brg ?? routeBrg(now) ?? 0; }
   const a = 1 - Math.exp(-dt / 0.2);
   GL.disp[0] += (pr.pt[0] - GL.disp[0]) * a; GL.disp[1] += (pr.pt[1] - GL.disp[1]) * a;
-  if (pr.brg != null) { const d = ((pr.brg - GL.hdg + 540) % 360) - 180; GL.hdg = (GL.hdg + d * (1 - Math.exp(-dt / 0.4)) + 360) % 360; }
+  // Steady heading: GPS heading jitters at low speed, so the car and camera only turn when really moving, smoothly
+  // and never faster than 75°/s. Standing still (or before the first move) they face along the route instead.
+  const v = S.pos.spd || 0;
+  let want = null;
+  if (v >= 1.5 && pr.brg != null) { want = pr.brg; GL.hdgOk = true; }
+  else if (!GL.hdgOk) want = routeBrg(now); // not moved yet: face the way the route goes
+  if (want != null) { const d = ((want - GL.hdg + 540) % 360) - 180, step = d * (1 - Math.exp(-dt / 0.45)), lim = 75 * dt;
+    GL.hdg = (GL.hdg + Math.max(-lim, Math.min(lim, step)) + 360) % 360; }
   meMarker.setLngLat(GL.disp); meMarker.setRotation(GL.hdg);
   // 4 times a second the route is trimmed to start under the gliding car, and the accuracy ring follows it
   if (now - (GL.trim || 0) > 250) {
     GL.trim = now;
     if (pr.on && S.route) setRouteData({ type: 'LineString', coordinates: [pr.on, ...S.route.geometry.coordinates.slice(pr.i + 1)] });
-    const src = map.getSource('acc'); if (src) src.setData({ type: 'FeatureCollection', features: [circle(GL.disp[0], GL.disp[1], Math.max(S.pos.acc || 1, 1))] });
+    // while driving the accuracy ring only shows when the fix is poor (it hid the road around the car)
+    const src = map.getSource('acc'); if (src) src.setData({ type: 'FeatureCollection', features: (S.pos.acc || 0) > 30 ? [circle(GL.disp[0], GL.disp[1], S.pos.acc)] : [] });
   }
   if (car3d && use3d()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg);
   if (S.follow) {
     GL.z = GL.z == null ? map.getZoom() : GL.z + (GL.zoom - GL.z) * (1 - Math.exp(-dt / 1.2));
-    map.jumpTo({ center: GL.disp, bearing: GL.hdg, pitch: 72, zoom: GL.z, padding: { top: GL.top || Math.round(innerHeight * 0.32), bottom: 0, left: 0, right: 0 } });
+    // chase camera: locked behind the car (heading up), or north up when chosen with the compass button
+    const tp = S.northUp ? 35 : 60; GL.p = GL.p == null ? tp : GL.p + (tp - GL.p) * (1 - Math.exp(-dt / 0.6));
+    map.jumpTo({ center: GL.disp, bearing: S.northUp ? 0 : GL.hdg, pitch: GL.p, zoom: GL.z, padding: { top: Math.round((GL.top || innerHeight * 0.32) * (S.northUp ? 0.45 : 1)), bottom: 0, left: 0, right: 0 } });
   }
 }
 requestAnimationFrame(glide);
@@ -674,7 +695,12 @@ $('btnLocate').addEventListener('click', () => {
   map.flyTo({ center: [S.pos.lng, S.pos.lat], zoom: Math.max(map.getZoom(), 16), duration: 1000 });
 });
 map.on('dragstart', () => { if (S.follow && !S.nav) { S.follow = false; $('btnLocate').classList.remove('follow'); } });
-$('btnNorth').addEventListener('click', () => map.easeTo({ bearing: 0, duration: 600 }));
+$('btnNorth').addEventListener('click', () => {
+  // while driving the compass switches the camera between heading up (behind the car) and north up
+  if (S.nav && S.mode === 'car') { S.northUp = !S.northUp; store.set('northUp', S.northUp); S.follow = true; $('btnLocate').classList.add('follow');
+    toast(S.northUp ? 'North up' : 'Heading up: the map turns with the car', 1800); return; }
+  map.easeTo({ bearing: 0, duration: 600 });
+});
 $('btn3d').addEventListener('click', () => {
   const flat = map.getPitch() > 10;
   map.easeTo({ pitch: flat ? 0 : 60, duration: 700 });
