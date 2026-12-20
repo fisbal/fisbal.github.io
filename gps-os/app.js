@@ -122,6 +122,11 @@ function decorate() {
     if (l.type !== 'line' || l['source-layer'] !== 'transportation' || l.id.startsWith('drv-') || /rail|path|transit|ferry|aerial|pier|tunnel|track|cable/.test(l.id)) continue;
     try { map.setPaintProperty(l.id, 'line-opacity', ['interpolate', ['linear'], ['zoom'], 14.5, 1, 15.5, 0]); } catch {}
   }
+  // up close the ground turns from paper-white to a soft earthy tone, like real ground beside a road
+  if (map.getLayer('drv-asphalt-0-1') && S.style !== 'neon') for (const l of map.getStyle().layers) if (l.type === 'background') {
+    const c0 = map.getPaintProperty(l.id, 'background-color');
+    if (typeof c0 === 'string') try { map.setPaintProperty(l.id, 'background-color', ['interpolate', ['linear'], ['zoom'], 14.5, c0, 16, '#e3dfd3']); } catch {}
+  }
   addRouteLayers();
   ensureCarLayer();
   colorRoute();

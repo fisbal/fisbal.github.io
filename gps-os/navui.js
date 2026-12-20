@@ -317,7 +317,7 @@ const ARW = {
   straight: [[0, -.25], [5.5, -.25], [5.5, -.9], [8, 0], [5.5, .9], [5.5, .25], [0, .25]],
   right: [[0, -.25], [4.9, -.25], [4.9, 1.2], [5.7, 1.2], [4.6, 2.3], [3.5, 1.2], [4.3, 1.2], [4.3, .25], [0, .25]],
 };
-for (const k in ARW) ARW[k] = ARW[k].map(([f, r]) => [f * 1.5, r * 1.8]); // real arrows are ~7.5 m long
+for (const k in ARW) ARW[k] = ARW[k].map(([f, r]) => [f * 1.8, r * 2.4]); // real arrows are ~7.5 m long
 ARW.left = ARW.right.map(([f, r]) => [f, -r]).reverse();
 function laneArrows(c, cum) {
   const S = window.gpsS, out = []; if (S.mode !== 'car') return out;
