@@ -62,8 +62,6 @@ const map = new maplibregl.Map({
 });
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 window.gpsMap = map; window.gpsS = S;
-// Tilted driving view: fewer, closer map pieces toward the horizon, so the ground ahead fills in about twice as fast.
-try { map.setSourceTileLodParams(3, 2); } catch {}
 
 function toast(msg, ms = 3200) {
   const t = $('toast'); t.textContent = msg; t.hidden = false;
