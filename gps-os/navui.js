@@ -10,6 +10,17 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.max(0, Math.round(m / 10) * 10) + ' m';
 const night = () => document.body.classList.contains('neon');
 const tr = (k, en) => (window.gpsI18n ? gpsI18n.t(k) : en);
+// OpenStreetMap Overpass: the main server first, then free public mirrors when it is busy (it often answers 429/504 at rush hour)
+const OVP = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+let ovpFirst = 0;
+async function ovp(q) {
+  for (let n = 0; n < OVP.length; n++) {
+    const i = (ovpFirst + n) % OVP.length;
+    try { const r = await fetch(OVP[i], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      if (r.ok) { ovpFirst = i; return r; } } catch {}
+  }
+  throw new Error('overpass unavailable');
+}
 
 /* ---------- arrows ---------- */
 const ANG = { uturn: -180, 'sharp left': -135, left: -90, 'slight left': -42, straight: 0, none: 0, 'slight right': 42, right: 90, 'sharp right': 135 };
@@ -219,7 +230,7 @@ async function lookupLimit(lat, lng) {
   SPD.busy = true; SPD.t = Date.now(); SPD.at = [lng, lat];
   try {
     const q = `[out:json][timeout:8];way(around:18,${lat.toFixed(6)},${lng.toFixed(6)})[highway][maxspeed];out tags 4;`;
-    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    const r = await ovp(q);
     const j = await r.json(); const ways = j.elements || [];
     const name = (window.gpsS?.route?.steps?.[(window.gpsS.stepIdx || 1) - 1]?.name) || '';
     const w = ways.find(x => name && x.tags.name === name) || ways[0];
@@ -373,7 +384,7 @@ async function loadTrees(L, req) {
   const S = window.gpsS; if (!S?.route) return;
   const q = `[out:json][timeout:25];(node(around:35,${L})[natural=tree];way(around:35,${L})[natural=tree_row];);out geom 6000;`;
   try {
-    const j = await (await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })).json();
+    const j = await (await ovp(q)).json();
     if (req !== AL.req) return;
     const pts = [];
     for (const e of j.elements || []) {
@@ -415,7 +426,7 @@ async function loadAlerts() {
   drawArrows(c, cum); loadTrees(L, req);
   const q = `[out:json][timeout:25];(node(around:30,${L})[highway=speed_camera];node(around:30,${L})[enforcement];node(around:22,${L})[railway=level_crossing];node(around:18,${L})[traffic_calming];node(around:30,${L})[hazard];way(around:60,${L})[amenity=school];node(around:20,${L})[highway~"^(traffic_signals|stop|crossing)$"];);out center tags 3000;`;
   try {
-    const j = await (await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })).json();
+    const j = await (await ovp(q)).json();
     if (req !== AL.req) return;
     const seen = new Set();
     for (const e of j.elements || []) {
@@ -567,7 +578,7 @@ window.gpsHud = { start, stop, update, alerts: () => AL.list, paint: () => PAINT
       const [x, y] = k.split('/').map(Number), bb = bounds(x, y, 14).map(v => v.toFixed(5)).join(',');
       try {
         const q = `[out:json][timeout:20];node[highway=traffic_signals](${bb});out 2000;`;
-        const j = await (await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })).json();
+        const j = await (await ovp(q)).json();
         for (const e of j.elements || []) pts.set(e.id, [e.lon, e.lat]);
         flush();
       } catch { done.delete(k); } finally { busy--; }
@@ -575,6 +586,7 @@ window.gpsHud = { start, stop, update, alerts: () => AL.list, paint: () => PAINT
   }
   map.on('style.load', () => setTimeout(ensure, 300));
   if (map.isStyleLoaded()) ensure(); else map.once('idle', ensure);
-  let t; map.on('moveend', () => { clearTimeout(t); t = setTimeout(load, 600); });
+  // throttle, not debounce: while driving the map moves every frame, so a debounce would never fire
+  let t = 0; map.on('moveend', () => { if (!t) t = setTimeout(() => { t = 0; load(); }, 800); });
   window.gpsLights = { count: () => pts.size, load };
 })();

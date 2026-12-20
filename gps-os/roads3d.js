@@ -346,7 +346,38 @@ function ENGINE() {
       return out; };
     const Yp = stripes(yellow, 0.12), Wp = stripes(white, 0.15);
     const fc = (paths, k, raw) => { const ps = raw ? paths : polys(paths); return ps.length ? [{ type: 'Feature', properties: { k }, geometry: { type: 'MultiPolygon', coordinates: ps } }] : []; };
-    return { type: 'FeatureCollection', features: [...fc(A, 'a'), ...fc(M, 'm'), ...fc(K, 'k'), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
+    // 5. live traffic painted onto the road itself: the slow part of the lane turns orange, a jam red, a closure dark red.
+    //    TomTom's lines are not OSM's, so each slow stretch is matched to our road (within 9 m, same heading) and
+    //    drawn on that road's own lanes: one side of the centre line when TomTom gives a direction, else the full width.
+    const T = { tj: [], ts: [], tc: [] };
+    if (msg.flow && msg.flow.length) {
+      const fg = new Map(), FG = 20, fsegs = [];
+      for (const f of msg.flow) for (const l of f.L) { const m = l.map(c => toM(c[0], c[1]));
+        for (let i = 0; i + 1 < m.length; i++) { const sg = { a: m[i], b: m[i + 1], cat: f.closed ? 'tc' : f.lvl < 0.35 ? 'tj' : 'ts', one: f.one };
+          fsegs.push(sg); const k = Math.floor((m[i][0] + m[i + 1][0]) / 2 / FG) + ':' + Math.floor((m[i][1] + m[i + 1][1]) / 2 / FG); (fg.get(k) || fg.set(k, []).get(k)).push(sg); } }
+      const match = (p, d) => { const gx = Math.floor(p[0] / FG), gy = Math.floor(p[1] / FG); let best = null, bd = 9;
+        for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) for (const sg of fg.get(x + ':' + y) || []) {
+          const pr = proj(p, sg.a, sg.b); if (pr.d >= bd) continue;
+          const ux = sg.b[0] - sg.a[0], uy = sg.b[1] - sg.a[1], L = Math.hypot(ux, uy) || 1, cos = (ux * d[0] + uy * d[1]) / L;
+          if (Math.abs(cos) < 0.8) continue; bd = pr.d; best = { sg, side: sg.one ? (cos > 0 ? -1 : 1) : 0 }; }
+        return best; };
+      const band = (seg, a, b) => { const L = offset(seg, a), Rr = offset(seg, b); const ring = L.concat(Rr.reverse()).map(toLL); ring.push(ring[0]); return [ring]; };
+      S.forEach(s => {
+        if (s.rank >= 5) return;
+        let cur = null, key0 = '';
+        const flush = () => { if (cur && cur.pts.length > 2) { const e = s.hw - 0.45;
+          const [a, b] = cur.side < 0 ? [-0.25, -e] : cur.side > 0 ? [e, 0.25] : [e, -e];
+          for (let i = 0; i < cur.pts.length - 1; i += 40) T[cur.cat].push(band(cur.pts.slice(i, i + 41), a, b)); } cur = null; };
+        for (let i = 0; i < s.s.length; i++) {
+          const p = s.s[i], q = s.s[Math.min(s.s.length - 1, i + 1)], o = s.s[Math.max(0, i - 1)], dx = q[0] - o[0], dy = q[1] - o[1], L = Math.hypot(dx, dy) || 1;
+          const m = match(p, [dx / L, dy / L]); const side = m ? (s.one ? 0 : m.side) : 0, k = m ? m.sg.cat + side : '';
+          if (k !== key0) { flush(); key0 = k; if (m) cur = { cat: m.sg.cat, side, pts: [] }; }
+          if (cur) cur.pts.push(p);
+        }
+        flush();
+      });
+    }
+    return { type: 'FeatureCollection', features: [...fc(A, 'a'), ...fc(M, 'm'), ...fc(K, 'k'), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
   }
   if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope)
     self.onmessage = e => { let gj = null, err = null; try { gj = compute(e.data); } catch (x) { err = String(x && x.stack || x); } self.postMessage({ id: e.data.id, gj, err }); };
@@ -362,12 +393,16 @@ function ENGINE() {
     const before = (['drv-route-asphalt', 'route-glow', 'route-casing'].find(id => map.getLayer(id))) ||
       (L.find(l => l.type === 'symbol') || {}).id;
     const N = styleName() === 'neon';
-    const ex = (id, kind, color, base, top, grad) => map.addLayer({ id, type: 'fill-extrusion', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], kind],
-      paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': base, 'fill-extrusion-height': top, 'fill-extrusion-vertical-gradient': grad } }, before);
+    const ex = (id, kind, color, base, top, grad, op) => map.addLayer({ id, type: 'fill-extrusion', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], kind],
+      paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': base, 'fill-extrusion-height': top, 'fill-extrusion-vertical-gradient': grad, 'fill-extrusion-opacity': op || 1 } }, before);
     try {
       ex('r3d-asph', 'a', N ? '#161d2e' : '#45494f', 0, H, true);
       ex('r3d-median', 'm', N ? '#0f1a22' : '#bdbab1', 0, H + 0.1, true);
       ex('r3d-kerb', 'k', N ? '#2a3a66' : '#d9d5cc', 0, H + KERB, false);
+      // live traffic tint on the lanes (fed from traffic.js's TomTom flow layer when the person has a key)
+      ex('r3d-tslow', 'ts', '#ff8a1f', H + 0.003, H + 0.012, false, 0.82);
+      ex('r3d-tjam', 'tj', '#e3261f', H + 0.003, H + 0.012, false, 0.82);
+      ex('r3d-tclosed', 'tc', '#7a0010', H + 0.003, H + 0.012, false, 0.82);
       ex('r3d-white', 'w', N ? '#a0dcff' : '#f4f3ee', H + 0.005, H + PAINT, false);
       ex('r3d-yellow', 'y', N ? '#ff9a2e' : '#f2c230', H + 0.005, H + PAINT, false);
     } catch (e) { console.warn(e); return false; }
@@ -375,7 +410,7 @@ function ENGINE() {
   }
   function setVisible(v) {
     on = v; window.gpsRoadLift = v ? H : 0;
-    for (const id of ['r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-white', 'r3d-yellow']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none');
+    for (const id of ['r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none');
     // the flat ground roads stay underneath as a fallback far away, but their kerb and curb lines would show as
     // extra lines beside the raised slab, so those step aside while the 3D roads are up
     for (const l of map.getStyle().layers) if (/^drv-(kerb|curb|edge)-/.test(l.id)) try { map.setLayoutProperty(l.id, 'visibility', v ? 'none' : 'visible'); } catch {}
@@ -414,8 +449,20 @@ function ENGINE() {
       const g = f.geometry; const L = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : null;
       if (L) feats.push({ p: { class: p.class, oneway: p.oneway, brunnel: p.brunnel }, L });
     }
+    // live traffic (slow parts only) from the TomTom flow layer, when it is on
+    const flow = [];
+    if (map.getSource('tt-flow')) try {
+      for (const f of map.querySourceFeatures('tt-flow', { sourceLayer: 'Traffic flow' })) {
+        const p = f.properties || {}, lvl = +(p.traffic_level ?? 1), closed = p.road_closure !== undefined;
+        if (!closed && !(lvl < 0.6)) continue;
+        const g = f.geometry, L = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : null;
+        if (L) flow.push({ L, lvl, closed, one: p.traffic_road_coverage === 'one_side' });
+      }
+      // up close the tint on our own lanes replaces TomTom's own lines, which never sit exactly on OSM roads
+      for (const id of ['tt-flow-full', 'tt-flow-side']) if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', ['step', ['zoom'], 0.92, 15, 0]);
+    } catch {}
     busy = true; lastRun = performance.now(); origin = c;
-    const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats };
+    const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow };
     pending = { id: msg.id, t: performance.now() };
     startWorker();
     if (worker) worker.postMessage(msg);
