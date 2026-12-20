@@ -1,5 +1,5 @@
 /* GPS OS service worker: app shell offline + map tile cache (stale-while-revalidate). */
-const SHELL = 'gpsos-shell-v15', TILES = 'gpsos-tiles-v1', MAX_TILES = 20000;
+const SHELL = 'gpsos-shell-v16', TILES = 'gpsos-tiles-v1', MAX_TILES = 20000;
 const SHELL_FILES = ['./', 'index.html', 'style.css', 'app.js', 'offline.js', 'navui.js', 'i18n.js', 'router-worker.js', 'car3d.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'models/ferrari.glb', 'models/ferrari_ao.png',
   ...['sport','black','pearl','blue','taxi','police','concept','gclass','jeep','jeepblk','jeepred','holo'].map(k => `models/thumbs/${k}.png`),
   'https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css'];
@@ -25,6 +25,17 @@ self.addEventListener('fetch', e => {
     const key = canon(req.url);
     e.respondWith((async () => {
       const hit = await caches.match(key); // saved areas first, then the rolling tile cache
+      // A saved-area tile older than a day is shown at once and quietly refreshed in its area,
+      // so being online keeps the offline maps up to date.
+      const area = hit?.headers.get('x-gpsos-area');
+      if (area && Date.now() - +(hit.headers.get('x-gpsos-saved') || 0) > 864e5) {
+        e.waitUntil(fetch(req).then(async r => {
+          if (!r.ok) return; const buf = await r.arrayBuffer();
+          await (await caches.open('gpsos-area-' + area)).put(key, new Response(buf, { headers: { 'Content-Type': r.headers.get('Content-Type') || '', 'x-gpsos-area': area, 'x-gpsos-saved': String(Date.now()) } }));
+        }).catch(() => {}));
+        return hit;
+      }
+      if (area) return hit;
       const net = fetch(req).then(r => {
         if (r.ok) { const copy = r.clone(); caches.open(TILES).then(c => c.put(key, copy)); if (++writes % 200 === 0) trim(); }
         return r;

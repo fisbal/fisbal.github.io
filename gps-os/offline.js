@@ -120,7 +120,7 @@ async function nearest(ll) {
 }
 
 /* ---------- planning and downloading ---------- */
-let job = null;
+let job = null, refreshing = null;
 async function vectorTemplate() {
   try { const j = await (await fetch(TILEJSON)).json(); if (j.tiles?.[0]) return j.tiles[0]; } catch {}
   const r = await caches.match(TILEJSON); if (r) return (await r.json()).tiles[0];
@@ -188,7 +188,7 @@ async function start(p) {
         for (let a = 0; a < 3; a++) { r = await fetch(dl(url), { signal: ctl.signal }); if (r.ok || r.status === 404 || r.status === 204) break; await new Promise(s => setTimeout(s, 600 * (a + 1))); }
         if (r.ok) {
           const buf = await r.arrayBuffer(); bytes += buf.byteLength;
-          await cache.put(canon(url), new Response(buf, { headers: { 'Content-Type': r.headers.get('Content-Type') || '' } }));
+          await cache.put(canon(url), new Response(buf, { headers: { 'Content-Type': r.headers.get('Content-Type') || '', 'x-gpsos-area': id, 'x-gpsos-saved': String(Date.now()) } }));
           if (kind === 'vector' && t[0] === 14 && buf.byteLength) {
             try {
               for (const f of namesFromTile(buf, ...t)) { const k = f.n + '|' + f.c + '|' + f.x.toFixed(3) + '|' + f.y.toFixed(3); if (!seen.has(k)) { seen.add(k); index.push(f); } }
@@ -219,7 +219,7 @@ function show(state) {
 /* ---------- list of saved areas ---------- */
 async function render() {
   const list = areas();
-  $('offList').innerHTML = list.map(a => `<li data-id="${esc(a.id)}"><div><b>${esc(a.name)}</b><small>${mb(a.bytes)} · ${nf(a.places || 0)} places · ${a.sat ? 'with satellite · ' : ''}${esc(a.date)}</small></div><button class="ghost" data-act="go">Show</button><button class="ghost" data-act="del" aria-label="Delete ${esc(a.name)}">Delete</button></li>`).join('');
+  $('offList').innerHTML = list.map(a => `<li data-id="${esc(a.id)}"><div><b>${esc(a.name)}</b><small>${mb(a.bytes)} · ${nf(a.places || 0)} places · ${a.sat ? 'with satellite · ' : ''}${refreshing === a.id ? 'updating…' : 'updated ' + esc(a.updated || a.date)}</small></div><button class="ghost" data-act="upd" aria-label="Update ${esc(a.name)} now">Update</button><button class="ghost" data-act="go">Show</button><button class="ghost" data-act="del" aria-label="Delete ${esc(a.name)}">Delete</button></li>`).join('');
   try {
     const e = await navigator.storage?.estimate?.();
     const persisted = await navigator.storage?.persisted?.();
@@ -230,6 +230,7 @@ async function render() {
 $('offList').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const id = b.closest('li').dataset.id, a = areas().find(x => x.id === id); if (!a) return;
+  if (b.dataset.act === 'upd') { refreshArea(a, true); return; }
   if (b.dataset.act === 'go') map.fitBounds([[a.bb[0], a.bb[1]], [a.bb[2], a.bb[3]]], { padding: 40, duration: 1400 });
   if (b.dataset.act === 'del') {
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure?'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Delete'; }, 3000); return; }
@@ -271,6 +272,48 @@ function net() { $('netBadge').hidden = navigator.onLine; }
 addEventListener('online', net); addEventListener('offline', net); net();
 
 show('idle'); render();
+/* ---------- online keeps offline up to date ----------
+   OpenFreeMap publishes fresh OpenStreetMap data every week. When the device is online, each saved area
+   older than 7 days is quietly downloaded again (street map + place index; terrain never changes,
+   satellite photos are yearly). The service worker also refreshes any saved tile you look at online. */
+const today = () => new Date().toISOString().slice(0, 10);
+async function refreshArea(a, manual) {
+  if (refreshing || job || !navigator.onLine) { if (manual) $('saveStatus').textContent = navigator.onLine ? 'Another update is running.' : 'Needs a connection to update.'; return; }
+  refreshing = a.id; render();
+  let ok = 0, fail = 0;
+  try {
+    const vt = await vectorTemplate(), cache = await caches.open('gpsos-area-' + a.id);
+    const queue = tiles(a.bb, 0, 14), index = [], seen = new Set();
+    const worker = async () => {
+      while (queue.length && navigator.onLine && !job) {
+        const t = queue.shift(), url = fill(vt, t);
+        try {
+          const r = await fetch(dl(url));
+          if (!r.ok) { if (r.status !== 404 && r.status !== 204) fail++; continue; }
+          const buf = await r.arrayBuffer();
+          await cache.put(canon(url), new Response(buf, { headers: { 'Content-Type': r.headers.get('Content-Type') || '', 'x-gpsos-area': a.id, 'x-gpsos-saved': String(Date.now()) } }));
+          if (t[0] === 14 && buf.byteLength) try { for (const f of namesFromTile(buf, ...t)) { const k = f.n + '|' + f.c + '|' + f.x.toFixed(3) + '|' + f.y.toFixed(3); if (!seen.has(k)) { seen.add(k); index.push(f); } } } catch {}
+          ok++;
+        } catch { fail++; }
+      }
+    };
+    await Promise.all(Array.from({ length: 3 }, worker));
+    if (!queue.length && fail === 0) {
+      await cache.put(location.origin + '/__offline/index-' + a.id + '.json', new Response(JSON.stringify(index), { headers: { 'Content-Type': 'application/json' } }));
+      idxCache[a.id] = index;
+      saveAreas(areas().map(x => x.id === a.id ? { ...x, updated: today(), places: index.length } : x));
+      if (manual) $('saveStatus').textContent = `${a.name} is up to date with today's map.`;
+    } else if (manual) $('saveStatus').textContent = `Update of ${a.name} paused; it will finish next time you're online.`;
+  } catch (e) { if (manual) $('saveStatus').textContent = 'Update failed: ' + e.message; }
+  refreshing = null; render();
+}
+async function autoRefresh() {
+  if (!navigator.onLine || navigator.connection?.saveData) return;
+  const old = areas().filter(a => (Date.now() - Date.parse(a.updated || a.date)) / 864e5 >= 7);
+  for (const a of old) { if (!navigator.onLine) break; await refreshArea(a, false); }
+}
+addEventListener('online', () => setTimeout(autoRefresh, 15000));
+setTimeout(autoRefresh, 30000);
 /* ---------- offline directions (router-worker.js) ---------- */
 let worker = null, seq = 0; const waiting = {};
 function route(from, to, mode) {
@@ -282,5 +325,5 @@ function route(from, to, mode) {
   return new Promise((res, rej) => { const id = ++seq; waiting[id] = { res, rej }; worker.postMessage({ id, from, to, mode }); });
 }
 
-window.gpsOffline = { search, nearest, areas, render, canon, route };
+window.gpsOffline = { search, nearest, areas, render, canon, route, refreshArea, autoRefresh };
 }
