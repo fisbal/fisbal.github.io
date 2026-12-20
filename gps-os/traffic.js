@@ -1,0 +1,484 @@
+/* GPS OS live traffic and fastest routes.
+   - Road closures and road works, live and keyless: Québec 511 open data (MTQ WFS, CC BY 4.0).
+   - Live speeds on every road (optional): TomTom Traffic + Routing free plan, with the person's own free key
+     (no card). The key stays on this device (localStorage), never in the code.
+   - Speeds learned from your own drives, by place, weekday/weekend and hour (stays on this device).
+   Every trip gets up to 3 OSRM alternatives (+ TomTom's traffic-optimal path rebuilt on OSRM for turn-by-turn,
+   + a Valhalla detour when every option crosses a closure). Each one is timed with traffic and the fastest wins.
+   While driving it re-checks every few minutes and switches to a faster route, like Waze/Google. */
+(() => {
+const map = window.gpsMap, S = window.gpsS;
+if (!map || !S) return;
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('gpsos.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('gpsos.' + k, JSON.stringify(v)); } catch {} }
+};
+const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving/';
+const VALHALLA = 'https://valhalla1.openstreetmap.de/route';
+const MTQ = L => `https://ws.mapserver.transports.gouv.qc.ca/swtq?service=wfs&version=2.0.0&request=GetFeature&typeNames=ms:${L}&outputFormat=geojson&srsName=EPSG:4326`;
+const TT = 'https://api.tomtom.com';
+const QC_BOX = [-79.9, 44.9, -56.9, 62.7];
+const cfg = { show: store.get('trafficShow', true), key: store.get('ttKey', ''), keyOk: null };
+
+/* ---------- words ---------- */
+const W = {
+  en: { faster: m => `Faster route found. You save ${m} minutes.`, closed: 'Road closed ahead. Finding a way around.', jam: m => `Heavy traffic ahead, about ${m} minutes of delay.`,
+    fastest: 'Fastest', slower: m => `+${m} min`, delay: m => `${m} min traffic`, clear: 'traffic clear', works: 'road works', closure: 'closed road avoided', via: 'via',
+    head: 'Live traffic', show: 'Show traffic, closures and road works', key: 'TomTom key (free)', keyPh: 'optional: paste your free key',
+    on: 'Live speeds on every road: ON (TomTom).', bad: 'This TomTom key does not work. Check it and paste it again.',
+    off: 'Now using: closures and road works (Québec 511) and speeds learned from your drives. For live speeds on every road like Google and Waze, get a free TomTom key (no card) at ', learned: n => `${n} road spots learned from your drives.` },
+  fr: { faster: m => `Itinéraire plus rapide trouvé. Vous gagnez ${m} minutes.`, closed: 'Route fermée devant. Recherche d’un détour.', jam: m => `Circulation dense devant, environ ${m} minutes de retard.`,
+    fastest: 'Le plus rapide', slower: m => `+${m} min`, delay: m => `${m} min de trafic`, clear: 'circulation fluide', works: 'travaux', closure: 'fermeture évitée', via: 'par',
+    head: 'Trafic en direct', show: 'Afficher le trafic, les fermetures et les travaux', key: 'Clé TomTom (gratuite)', keyPh: 'facultatif : collez votre clé gratuite',
+    on: 'Vitesses en direct sur toutes les routes : ACTIVÉ (TomTom).', bad: 'Cette clé TomTom ne fonctionne pas. Vérifiez-la et collez-la de nouveau.',
+    off: 'En ce moment : fermetures et travaux (Québec 511) et vitesses apprises de vos trajets. Pour la vitesse en direct sur toutes les routes comme Google et Waze, obtenez une clé TomTom gratuite (sans carte) sur ', learned: n => `${n} endroits appris de vos trajets.` }
+};
+const w = k => (W[String(window.gpsI18n?.lang || navigator.language || 'en').slice(0, 2)] || W.en)[k] ?? W.en[k];
+const say = t => { try { window.gpsSay?.(t); } catch {} };
+const toast = (t, ms) => { try { window.gpsToast?.(t, ms); } catch {} };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------- geometry ---------- */
+function hav(a, b) {
+  const R = 6371000, t = Math.PI / 180, dLa = (b[1] - a[1]) * t, dLo = (b[0] - a[0]) * t;
+  const x = Math.sin(dLa / 2) ** 2 + Math.cos(a[1] * t) * Math.cos(b[1] * t) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+function distToLine(p, c) {
+  let best = Infinity; const k = Math.cos(p[1] * Math.PI / 180) * 111320, ky = 110540;
+  for (let i = 0; i < c.length - 1; i++) {
+    const ax = (c[i][0] - p[0]) * k, ay = (c[i][1] - p[1]) * ky, bx = (c[i + 1][0] - p[0]) * k, by = (c[i + 1][1] - p[1]) * ky;
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    let t = L ? -(ax * dx + ay * dy) / L : 0; t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(ax + t * dx, ay + t * dy); if (d < best) best = d;
+  }
+  return best;
+}
+const lineLen = c => { let s = 0; for (let i = 1; i < c.length; i++) s += hav(c[i - 1], c[i]); return s; };
+function sample(c, step) { // points every `step` metres along a line
+  const out = [c[0]]; let carry = 0;
+  for (let i = 1; i < c.length; i++) {
+    const d = hav(c[i - 1], c[i]); let pos = step - carry;
+    while (pos <= d) { const f = pos / d; out.push([c[i - 1][0] + (c[i][0] - c[i - 1][0]) * f, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * f]); pos += step; }
+    carry = (carry + d) % step;
+  }
+  if (out.length < 2) out.push(c[c.length - 1]);
+  return out;
+}
+const bbox = c => c.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [180, 90, -180, -90]);
+const meet = (a, b, pad) => a[0] - pad <= b[2] && b[0] - pad <= a[2] && a[1] - pad <= b[3] && b[1] - pad <= a[3];
+const inBox = (p, b) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3];
+const bearing = (a, b) => { const t = Math.PI / 180, y = Math.sin((b[0] - a[0]) * t) * Math.cos(b[1] * t), x = Math.cos(a[1] * t) * Math.sin(b[1] * t) - Math.sin(a[1] * t) * Math.cos(b[1] * t) * Math.cos((b[0] - a[0]) * t); return (Math.atan2(y, x) / t + 360) % 360; };
+function share(a, b) { // how much of route a runs on route b (0..1)
+  const pts = sample(a, 150); let n = 0;
+  for (const p of pts) if (distToLine(p, b) < 25) n++;
+  return n / pts.length;
+}
+
+/* ---------- Québec 511: closures and road works, live, no key ---------- */
+let qc = { feats: [], t: 0, busy: null };
+const parseQC = s => { const d = s ? new Date(String(s).replace(/\//g, '-').replace(' ', 'T')) : null; return d && !isNaN(d) ? d.getTime() : null; };
+function classify(entrave, major) {
+  const e = String(entrave || '').trim(), x = e.toLowerCase();
+  if (!e) return null;
+  if (/^fermeture\s*$|route fermée|fermeture complète|pont fermé|accès fermé|fermeture hivernale/.test(x) || x === 'fermeture') return { kind: 'closed', pen: 3600 };
+  if (/alternance|contresens/.test(x)) return { kind: 'lane', pen: 240 };
+  if (/fermeture de \d+ voies? sur|réduction du nombre|fermeture de la voie|voies? déviées|rétrécies/.test(x)) return { kind: 'lane', pen: major ? 180 : 90 };
+  if (/accotement|aucune fermeture|hors normes/.test(x)) return { kind: 'works', pen: 15 };
+  if (/traversier|traverse|service/.test(x)) return null;
+  return { kind: 'works', pen: 45 };
+}
+async function loadQC(force) {
+  if (!force && Date.now() - qc.t < 4 * 60e3) return qc.feats;
+  if (qc.busy) return qc.busy;
+  qc.busy = (async () => {
+    const fr = String(window.gpsI18n?.lang || 'en').startsWith('fr'), now = Date.now(), out = [];
+    const [ev, ch] = await Promise.all(['evenements', 'chantiers_mtmdet'].map(L => fetch(MTQ(L)).then(r => r.json()).catch(() => null)));
+    for (const f of ev?.features || []) {
+      const p = f.properties || {}, c = classify(p.entrave, true); if (!c || f.geometry?.type !== 'LineString') continue;
+      out.push({ ...c, id: 'e' + p.identifiant, coords: f.geometry.coordinates, title: `${p.entrave}${p.cause ? ' · ' + p.cause : ''}`,
+        text: [p.localisation, p.municipalite, p.direction, p.duree && 'Durée : ' + p.duree, p.detour && 'Détour : ' + p.detour].filter(Boolean).join('\n') });
+    }
+    for (const f of ch?.features || []) {
+      const p = f.properties || {}, a = parseQC(p.debut), b = parseQC(p.fin);
+      if ((a && a > now) || (b && b < now)) continue;
+      const c = classify(p.entrave, /majeure/i.test(p.entraveType || '')); if (!c || f.geometry?.type !== 'LineString') continue;
+      out.push({ ...c, id: 'c' + p.identifiant, coords: f.geometry.coordinates, title: String(p.entrave || '').split('\n')[0],
+        text: (fr ? p.descriptionFrancais : p.descriptionAnglais || p.descriptionFrancais) || p.localisation || '' });
+    }
+    for (const f of out) f.box = bbox(f.coords);
+    if (ev || ch) { qc.feats = out; qc.t = Date.now(); }
+    drawQC(); return qc.feats;
+  })().finally(() => { qc.busy = null; });
+  return qc.busy;
+}
+// which closures / works does a route run through (not just cross over or under)
+function hits(coords, feats) {
+  if (!feats.length) return [];
+  const rb = bbox(coords), out = [];
+  for (const f of feats) {
+    if (!meet(rb, f.box, 0.002)) continue;
+    const len = lineLen(f.coords), pts = sample(f.coords, Math.max(8, Math.min(25, len / 4)));
+    let n = 0; for (const p of pts) if (distToLine(p, coords) < 18) n++;
+    if (n >= 2 && (n / pts.length >= 0.5 || n * 25 >= 120)) out.push(f);
+  }
+  return out;
+}
+
+/* ---------- speeds learned from your own drives (stay on this device) ---------- */
+let learn = store.get('learn', {}), learnDirty = false;
+const cell = (lng, lat) => Math.round(lat * 900) + ':' + Math.round(lng * 650); // ~120 m squares
+const bucket = (d = new Date()) => (d.getDay() % 6 === 0 ? 'e' : 'w') + d.getHours();
+function learned(lng, lat, d) {
+  const c = cell(lng, lat), h = d.getHours(), we = d.getDay() % 6 === 0 ? 'e' : 'w';
+  for (const hh of [h, (h + 23) % 24, (h + 1) % 24]) { const v = learn[c + '|' + we + hh]; if (v && v[1] >= 3) return v[0]; }
+  return null;
+}
+let lastRec = null;
+setInterval(() => {
+  const p = S.pos; if (!p || p === lastRec || p.spd == null || isNaN(p.spd) || (p.acc || 99) > 35) return;
+  lastRec = p;
+  if (!(S.nav || p.spd >= 1.5)) return; // count red lights and queues while driving a route, not a parked phone
+  const k = cell(p.lng, p.lat) + '|' + bucket(), v = learn[k] || [0, 0], n = Math.min(v[1] + 1, 25);
+  learn[k] = [+(v[0] + (p.spd - v[0]) / n).toFixed(2), n]; learnDirty = true;
+}, 3000);
+setInterval(() => {
+  if (!learnDirty) return; learnDirty = false;
+  const keys = Object.keys(learn);
+  if (keys.length > 40000) for (const k of keys) if (learn[k][1] < 2) delete learn[k];
+  store.set('learn', learn);
+}, 30000);
+function keylessTime(r) { // OSRM time, with your learned speeds where you have driven before
+  const d = new Date(), pts = r.geometry?.coordinates || []; let t = 0, any = 0, j = 0;
+  for (const leg of r.legs || []) {
+    const a = leg.annotation;
+    if (!a?.distance) { t += leg.duration; continue; }
+    for (let i = 0; i < a.distance.length; i++, j++) { // annotation i spans overview points j..j+1
+      const dist = a.distance[i], base = a.duration[i], sp = dist / Math.max(base, 0.1), p = pts[Math.min(j, pts.length - 1)];
+      const ls = p ? learned(p[0], p[1], d) : null;
+      if (ls) { any++; t += dist / Math.max(1.5, Math.min(ls, sp * 1.3)); } else t += base;
+    }
+  }
+  return { time: t, learned: any };
+}
+
+/* ---------- TomTom (optional free key) ---------- */
+const ttQ = () => `key=${encodeURIComponent(cfg.key)}&traffic=true&travelMode=car&routeType=fastest&sectionType=traffic&computeTravelTimeFor=all&routeRepresentation=polyline`;
+function ttParse(j) {
+  const r = j?.routes?.[0]; if (!r) throw new Error('no TomTom route');
+  const pts = r.legs.flatMap(l => l.points).map(p => [p.longitude, p.latitude]);
+  const secs = (r.sections || []).filter(s => s.sectionType === 'TRAFFIC' && s.endPointIndex > s.startPointIndex).map(s => ({
+    a: s.startPointIndex, b: s.endPointIndex, delay: s.delayInSeconds || 0, speed: s.effectiveSpeedInKmh,
+    cat: s.simpleCategory === 'ROAD_CLOSURE' ? 'closed' : s.simpleCategory === 'ROAD_WORK' ? 'works' : s.magnitudeOfDelay >= 3 ? 'jam' : 'slow'
+  }));
+  return { pts, secs, time: r.summary.travelTimeInSeconds, base: r.summary.noTrafficTravelTimeInSeconds ?? r.summary.travelTimeInSeconds - (r.summary.trafficDelayInSeconds || 0), delay: r.summary.trafficDelayInSeconds || 0, dist: r.summary.lengthInMeters };
+}
+async function ttFetch(url, body) {
+  const r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+  if (r.status === 401 || r.status === 403) { cfg.keyOk = false; status(); throw new Error('TomTom key refused'); }
+  if (!r.ok) throw new Error('TomTom ' + r.status);
+  if (cfg.keyOk !== true) { cfg.keyOk = true; status(); }
+  return ttParse(await r.json());
+}
+const ll = p => `${p[1].toFixed(6)},${p[0].toFixed(6)}`;
+const ttBest = (a, b) => ttFetch(`${TT}/routing/1/calculateRoute/${ll(a)}:${ll(b)}/json?${ttQ()}`);
+function ttScore(coords) { // live travel time of exactly this path
+  let gap = 15, pts;
+  do { pts = [coords[0]]; for (const p of coords) if (hav(pts[pts.length - 1], p) >= gap) pts.push(p); gap *= 1.6; } while (pts.length > 1500);
+  if (pts[pts.length - 1] !== coords[coords.length - 1]) pts.push(coords[coords.length - 1]);
+  return ttFetch(`${TT}/routing/1/calculateRoute/${ll(coords[0])}:${ll(coords[coords.length - 1])}/json?${ttQ()}`,
+    { supportingPoints: pts.map(p => ({ latitude: +p[1].toFixed(6), longitude: +p[0].toFixed(6) })) });
+}
+
+/* ---------- routes ---------- */
+const OSRM_Q = 'overview=full&geometries=geojson&steps=true&annotations=distance,duration,speed';
+function mergeLegs(r) { // one leg, one depart and one arrive, so via points never show up as stops
+  if (r.legs.length < 2) return r;
+  const steps = r.legs.flatMap((l, i) => l.steps.filter(s => !((s.maneuver.type === 'arrive' && i < r.legs.length - 1) || (s.maneuver.type === 'depart' && i > 0))));
+  const ann = { distance: [], duration: [], speed: [] };
+  for (const l of r.legs) for (const k in ann) ann[k].push(...(l.annotation?.[k] || []));
+  r.legs = [{ steps, distance: r.distance, duration: r.duration, summary: r.legs.map(l => l.summary).filter(Boolean).join(', '), annotation: ann }];
+  return r;
+}
+async function osrm(pts, extra = '') {
+  const j = await (await fetch(`${OSRM}${pts.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(';')}?${OSRM_Q}${extra}`)).json();
+  if (j.code !== 'Ok') throw new Error(j.message || j.code);
+  return j;
+}
+// TomTom's traffic-optimal path, rebuilt on OSRM through 3 via points so turn-by-turn works the same
+async function guided(tb) {
+  const c = tb.pts, L = lineLen(c), want = [0.25, 0.5, 0.75].map(f => f * L), vias = [];
+  let s = 0, k = 0;
+  for (let i = 1; i < c.length && k < want.length; i++) { s += hav(c[i - 1], c[i]); if (s >= want[k]) { vias.push([c[i], Math.round(bearing(c[i - 1], c[Math.min(i + 3, c.length - 1)]))]); k++; } }
+  const pts = [c[0], ...vias.map(v => v[0]), c[c.length - 1]];
+  const j = await osrm(pts, `&continue_straight=true&bearings=;${vias.map(v => v[1] + ',35').join(';')};&radiuses=unlimited;${vias.map(() => 40).join(';')};unlimited`);
+  const r = mergeLegs(j.routes[0]);
+  if (r.distance > tb.dist * 1.15 + 300) throw new Error('guided route drifted');
+  return r;
+}
+// a Valhalla route that steers around closed roads (OSRM can't avoid an area)
+async function aroundClosures(a, b, closed) {
+  const polys = closed.slice(0, 20).map(f => { const [x0, y0, x1, y1] = f.box, p = 0.0004; return [[x0 - p, y0 - p], [x1 + p, y0 - p], [x1 + p, y1 + p], [x0 - p, y1 + p], [x0 - p, y0 - p]]; });
+  const body = { locations: [{ lon: a[0], lat: a[1] }, { lon: b[0], lat: b[1] }], costing: 'auto', format: 'osrm', shape_format: 'geojson', exclude_polygons: polys, directions_options: { units: 'kilometers', language: String(window.gpsI18n?.lang || 'en').startsWith('fr') ? 'fr-FR' : 'en-US' } };
+  const j = await (await fetch(VALHALLA + '?json=' + encodeURIComponent(JSON.stringify(body)))).json();
+  if (j.code !== 'Ok' || !j.routes?.length) throw new Error('no detour');
+  return j.routes[0];
+}
+function trafficFeatures(c) {
+  const f = [];
+  if (c.tt) for (const s of c.tt.secs) f.push({ type: 'Feature', properties: { cat: s.cat }, geometry: { type: 'LineString', coordinates: c.tt.pts.slice(s.a, s.b + 1) } });
+  for (const h of c.hits) if (h.kind !== 'closed') f.push({ type: 'Feature', properties: { cat: h.kind === 'lane' ? 'slow' : 'works' }, geometry: { type: 'LineString', coordinates: h.coords } });
+  return f;
+}
+function finish(c) { // traffic time into the route itself, so every ETA in the app includes traffic
+  const r = c.r, base = r.duration, eta = Math.max(c.time - c.block, base * 0.6);
+  const k = eta / (base || 1);
+  if (!r._base) { r._base = base; for (const l of r.legs) for (const s of l.steps) s.duration *= k; r.duration = eta; }
+  r.traffic = { delay: Math.max(0, Math.round(eta - (c.tt ? c.tt.base : base))), live: !!c.tt, works: c.hits.filter(h => h.kind !== 'closed').length, closedAvoided: c.avoided, src: c.src, features: trafficFeatures(c), learned: c.learned || 0 };
+  return r;
+}
+async function plan(from, dest) {
+  const a = [from.lng, from.lat], b = [dest.lng, dest.lat];
+  const quebec = inBox(a, QC_BOX) || inBox(b, QC_BOX);
+  const live = !!cfg.key && cfg.keyOk !== false && navigator.onLine;
+  const [j, feats, tb] = await Promise.all([
+    osrm([a, b], '&alternatives=3'),
+    quebec ? loadQC().catch(() => []) : [],
+    live ? ttBest(a, b).catch(() => null) : null
+  ]);
+  const cands = j.routes.map(r => ({ r, src: 'osrm' }));
+  for (const c of cands) c.hits = hits(c.r.geometry.coordinates, feats);
+  if (cands.every(c => c.hits.some(h => h.kind === 'closed'))) {
+    const closed = [...new Set(cands.flatMap(c => c.hits.filter(h => h.kind === 'closed')))];
+    try { const r = await aroundClosures(a, b, closed); cands.push({ r, src: 'valhalla', hits: hits(r.geometry.coordinates, feats), avoided: true }); } catch {}
+  }
+  const score = async c => {
+    c.block = c.hits.filter(h => h.kind === 'closed').length * 3600;
+    if (live) { try { c.tt = await ttScore(c.r.geometry.coordinates); c.time = c.tt.time + c.block; return; } catch {} }
+    const k = keylessTime(c.r); c.learned = k.learned;
+    c.time = k.time + c.block + c.hits.reduce((s, h) => s + (h.kind === 'closed' ? 0 : h.pen), 0);
+  };
+  await Promise.all(cands.map(score));
+  if (tb) {
+    const best = Math.min(...cands.map(c => c.time));
+    if (tb.time < best - Math.max(60, best * 0.04) && !cands.some(c => share(tb.pts, c.r.geometry.coordinates) > 0.92)) {
+      try { const r = await guided(tb); const c = { r, src: 'tomtom', hits: hits(r.geometry.coordinates, feats) }; await score(c); cands.push(c); } catch {}
+    }
+  }
+  cands.sort((x, y) => x.time - y.time);
+  // drop near-duplicates of a faster route
+  const keep = [];
+  for (const c of cands) if (!keep.some(k => share(c.r.geometry.coordinates, k.r.geometry.coordinates) > 0.9)) keep.push(c);
+  const routes = keep.slice(0, 3).map(finish);
+  return { code: 'Ok', routes, traffic: { live: routes[0].traffic.live, quebec } };
+}
+
+/* ---------- map layers ---------- */
+const empty = () => ({ type: 'FeatureCollection', features: [] });
+const fc = f => ({ type: 'FeatureCollection', features: f });
+const COL = { closed: '#b0001e', jam: '#e5252a', slow: '#ff9500', works: '#f5c400', lane: '#ff9500' };
+let altData = empty(), trafficData = empty();
+function firstOf(test) { return map.getStyle()?.layers.find(test)?.id; }
+function addLayers() {
+  if (!map.getStyle()) return;
+  const night = S.style === 'neon';
+  // live flow on every road (TomTom), under the real-width driving roads and the route
+  if (map.getLayer('tt-flow')) map.removeLayer('tt-flow');
+  if (map.getSource('tt-flow')) map.removeSource('tt-flow');
+  if (cfg.show && cfg.key && cfg.keyOk !== false) {
+    map.addSource('tt-flow', { type: 'raster', tileSize: 256, maxzoom: 22, attribution: 'Traffic © TomTom',
+      tiles: [`${TT}/traffic/map/4/tile/flow/${night ? 'relative0-dark' : 'relative0'}/{z}/{x}/{y}.png?key=${encodeURIComponent(cfg.key)}`] });
+    map.addLayer({ id: 'tt-flow', type: 'raster', source: 'tt-flow', paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0.95, 16.5, 0.35] } },
+      firstOf(l => l.id.startsWith('drv-')) || firstOf(l => l.id === 'route-glow') || firstOf(l => l.type === 'symbol'));
+  }
+  if (!map.getSource('route-alts')) map.addSource('route-alts', { type: 'geojson', data: altData });
+  if (!map.getLayer('route-alts')) {
+    const before = map.getLayer('route-glow') ? 'route-glow' : undefined, lay = { 'line-cap': 'round', 'line-join': 'round' };
+    map.addLayer({ id: 'route-alts-casing', type: 'line', source: 'route-alts', layout: lay, paint: { 'line-color': night ? '#0b1224' : '#5f6b7d', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5, 15, 11] } }, before);
+    map.addLayer({ id: 'route-alts', type: 'line', source: 'route-alts', layout: lay, paint: { 'line-color': night ? '#5d6c8f' : '#aab6c8', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 15, 7.5] } }, before);
+    map.addLayer({ id: 'route-alts-label', type: 'symbol', source: 'route-alts', layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 15, 'text-allow-overlap': true },
+      paint: { 'text-color': '#1d2533', 'text-halo-color': '#ffffff', 'text-halo-width': 2.5 } });
+  }
+  if (!map.getSource('route-traffic')) map.addSource('route-traffic', { type: 'geojson', data: trafficData });
+  if (!map.getLayer('route-traffic') && map.getLayer('route-line')) {
+    const wd = map.getPaintProperty('route-line', 'line-width');
+    map.addLayer({ id: 'route-traffic', type: 'line', source: 'route-traffic', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['match', ['get', 'cat'], 'closed', COL.closed, 'jam', COL.jam, 'works', COL.works, COL.slow], 'line-width': wd ?? 6 } }, map.getLayer('route-flow') ? 'route-flow' : undefined);
+  }
+  // Québec 511 closures and road works
+  if (!map.getSource('tq')) map.addSource('tq', { type: 'geojson', data: qcData() });
+  if (!map.getSource('tq-pt')) map.addSource('tq-pt', { type: 'geojson', data: qcPts() });
+  if (!map.getLayer('tq-line')) {
+    map.addLayer({ id: 'tq-line', type: 'line', source: 'tq', layout: { 'line-cap': 'round' },
+      paint: { 'line-color': ['match', ['get', 'kind'], 'closed', COL.closed, 'lane', COL.lane, COL.works], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 16, 9], 'line-opacity': 0.9, 'line-dasharray': [1.2, 0.8] } },
+      map.getLayer('route-glow') ? 'route-glow' : undefined);
+    map.addLayer({ id: 'tq-pt', type: 'circle', source: 'tq-pt', minzoom: 7,
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 4, 14, 9], 'circle-color': ['match', ['get', 'kind'], 'closed', COL.closed, 'lane', COL.lane, COL.works], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
+    map.addLayer({ id: 'tq-pt-x', type: 'symbol', source: 'tq-pt', minzoom: 11, layout: { 'text-field': ['match', ['get', 'kind'], 'closed', '×', '!'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff' } });
+  }
+  vis();
+}
+function vis() {
+  const v = cfg.show ? 'visible' : 'none';
+  for (const id of ['tq-line', 'tq-pt', 'tq-pt-x']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v);
+  const a = S.nav ? 'none' : 'visible';
+  for (const id of ['route-alts', 'route-alts-casing', 'route-alts-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', a);
+}
+const qcData = () => fc(qc.feats.map(f => ({ type: 'Feature', properties: { kind: f.kind, id: f.id }, geometry: { type: 'LineString', coordinates: f.coords } })));
+const qcPts = () => fc(qc.feats.map(f => ({ type: 'Feature', properties: { kind: f.kind, id: f.id }, geometry: { type: 'Point', coordinates: f.coords[Math.floor(f.coords.length / 2)] } })));
+function drawQC() { map.getSource('tq')?.setData(qcData()); map.getSource('tq-pt')?.setData(qcPts()); }
+map.on('style.load', addLayers);
+if (map.isStyleLoaded()) addLayers();
+for (const id of ['tq-pt', 'tq-line']) {
+  map.on('click', id, e => {
+    const f = qc.feats.find(x => x.id === e.features?.[0]?.properties?.id); if (!f) return;
+    const d = document.createElement('div'); d.className = 'tqPop';
+    const b = document.createElement('b'); b.textContent = f.title; const p = document.createElement('p'); p.textContent = f.text;
+    const s = document.createElement('small'); s.textContent = 'Québec 511 · MTMD';
+    d.append(b, p, s); new maplibregl.Popup({ maxWidth: '300px' }).setLngLat(e.lngLat).setDOMContent(d).addTo(map);
+  });
+  map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
+}
+// keep the Québec layer fresh when the map is in Québec
+let lastQC = 0;
+function maybeQC() {
+  if (!cfg.show || !navigator.onLine || Date.now() - lastQC < 5 * 60e3) return;
+  const c = map.getCenter();
+  if (inBox([c.lng, c.lat], QC_BOX)) { lastQC = Date.now(); loadQC(true).catch(() => {}); }
+}
+map.on('moveend', maybeQC); setTimeout(maybeQC, 2500); setInterval(maybeQC, 60e3);
+
+/* ---------- route choices in the route card ---------- */
+let shown = null;
+function label(r, best) {
+  const d = Math.round((r.duration - best.duration) / 60);
+  return d <= 0 ? w('fastest') : w('slower')(d);
+}
+function show(res) {
+  shown = res?.traffic ? res : null;
+  const box = altBox();
+  if (!shown) { altData = empty(); trafficData = empty(); map.getSource('route-alts')?.setData(altData); map.getSource('route-traffic')?.setData(trafficData); box.hidden = true; return; }
+  const cur = S.route, routes = shown.routes, best = routes[0];
+  const sel = routes.findIndex(r => r.geometry === cur?.geometry || r.geometry?.coordinates === cur?.geometry?.coordinates);
+  altData = fc(routes.map((r, i) => i === sel ? null : { type: 'Feature', properties: { i, label: label(r, routes[sel < 0 ? 0 : sel]) }, geometry: r.geometry }).filter(Boolean));
+  map.getSource('route-alts')?.setData(altData);
+  setTraffic((routes[sel] || best).traffic.features);
+  box.hidden = false;
+  box.innerHTML = routes.map((r, i) => {
+    const t = r.traffic, d = Math.round(t.delay / 60), road = (r.legs?.[0]?.summary || '').split(',')[0];
+    const bits = [fmtDist(r.distance), road && `${w('via')} ${esc(road)}`,
+      t.live || t.learned ? (d >= 1 ? `<em class="${d >= 10 ? 'red' : 'amb'}">${w('delay')(d)}</em>` : `<em class="grn">${w('clear')}</em>`) : '',
+      t.works ? `<em class="amb">${t.works} ${w('works')}</em>` : '', t.closedAvoided ? `<em class="red">${w('closure')}</em>` : ''].filter(Boolean);
+    return `<button class="alt${i === sel ? ' on' : ''}" data-i="${i}"><b>${fmtTime(r.duration)}</b><span>${i === 0 ? w('fastest') + ' · ' : ''}${bits.join(' · ')}</span></button>`;
+  }).join('');
+}
+function setTraffic(f) { trafficData = fc(f || []); map.getSource('route-traffic')?.setData(trafficData); }
+function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m / 10) * 10 + ' m'; }
+function fmtTime(s) { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${Math.max(m, 1)} min`; }
+function altBox() {
+  let b = $('altBox');
+  if (!b) {
+    b = document.createElement('div'); b.id = 'altBox'; b.hidden = true;
+    const after = $('rFrom'); after?.parentNode?.insertBefore(b, after.nextSibling);
+    b.addEventListener('click', e => { const x = e.target.closest('.alt'); if (x) pick(+x.dataset.i); });
+  }
+  return b;
+}
+function pick(i) {
+  const r = shown?.routes[i]; if (!r || !window.gpsUseRoute) return;
+  window.gpsUseRoute(r, S.nav); show(shown);
+}
+for (const id of ['route-alts', 'route-alts-casing']) map.on('click', id, e => { const i = e.features?.[0]?.properties?.i; if (i != null) pick(+i); });
+
+/* ---------- while driving: watch traffic ahead, switch to a faster route ---------- */
+let lastCheck = 0, checking = false, sawClosed = new Set(), sawJam = new Set();
+function nearestIdx(c, p) { let bi = 0, bd = Infinity; for (let i = 0; i < c.length; i++) { const d = hav(c[i], p); if (d < bd) { bd = d; bi = i; } } return bi; }
+async function recheck() {
+  const r = S.route, pos = S.pos; if (!r || !pos || !navigator.onLine || r.traffic == null) return;
+  checking = true;
+  try {
+    const me = [pos.lng, pos.lat], c = r.geometry.coordinates, i = nearestIdx(c, me), rest = [me, ...c.slice(i + 1)];
+    if (rest.length < 3 || lineLen(rest) < 1500) return;
+    const restBase = r.duration * (lineLen(rest) / Math.max(1, r.distance));
+    const live = !!cfg.key && cfg.keyOk !== false;
+    const feats = inBox(me, QC_BOX) ? await loadQC().catch(() => []) : [];
+    const blocked = hits(rest, feats).filter(h => h.kind === 'closed' && !sawClosed.has(h.id));
+    let cur = restBase, curTT = null;
+    if (live) { try { curTT = await ttScore(rest); cur = curTT.time; setTraffic(trafficFeatures({ tt: curTT, hits: hits(rest, feats) })); } catch {} }
+    // heavy traffic ahead (live): say it once
+    if (curTT) for (const s of curTT.secs) if ((s.cat === 'jam' || s.cat === 'closed') && s.delay >= 120 && !sawJam.has(s.a + ':' + Math.round(s.delay / 60))) {
+      const ahead = lineLen(curTT.pts.slice(0, s.a + 1)); if (ahead > 4000) continue;
+      sawJam.add(s.a + ':' + Math.round(s.delay / 60)); say(w('jam')(Math.round(s.delay / 60))); break;
+    }
+    const res = await plan({ lng: me[0], lat: me[1] }, r.dest);
+    const best = res.routes[0], gain = cur - best.duration;
+    const different = share(best.geometry.coordinates, rest) < 0.9;
+    if (blocked.length && different) {
+      blocked.forEach(h => sawClosed.add(h.id)); say(w('closed')); toast(w('closed'), 5000);
+      window.gpsUseRoute(best, true); show(res); return;
+    }
+    if (different && gain >= Math.max(120, cur * 0.08)) {
+      const m = Math.round(gain / 60); say(w('faster')(m)); toast(w('faster')(m), 6000);
+      window.gpsUseRoute(best, true); show(res); return;
+    }
+    // same road, new traffic: keep the ETA honest
+    if (curTT && restBase > 0) { const k = cur / restBase; if (Math.abs(k - 1) > 0.05) { for (const s of r.steps.slice(Math.max(0, (S.stepIdx || 1) - 1))) s.duration *= k; r.duration = r.duration - restBase + cur; } }
+  } catch {} finally { checking = false; }
+}
+setInterval(() => {
+  vis();
+  if (!S.route && shown) show(null);
+  if (!S.nav) { sawClosed.clear(); sawJam.clear(); return; }
+  const every = cfg.key && cfg.keyOk !== false ? 3 * 60e3 : 4 * 60e3;
+  if (!checking && Date.now() - lastCheck > every) { lastCheck = Date.now(); if (Date.now() - (S.lastReroute || 0) > 20000) recheck(); }
+}, 2000);
+// a new trip starts a fresh check cycle
+const _start = () => { lastCheck = Date.now(); };
+document.addEventListener('click', e => { if (e.target.closest?.('#btnGo')) _start(); }, true);
+
+/* ---------- settings ---------- */
+function status() {
+  const p = $('trafficStatus'); if (!p) return;
+  const n = Object.keys(learn).length;
+  if (cfg.key && cfg.keyOk === false) { p.textContent = w('bad'); p.className = 'muted small bad'; return; }
+  p.className = 'muted small';
+  if (cfg.key) { p.textContent = w('on') + (n ? ' ' + w('learned')(n) : ''); return; }
+  p.textContent = w('off');
+  const a = document.createElement('a'); a.href = 'https://developer.tomtom.com/'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'developer.tomtom.com';
+  p.append(a, '.' + (n ? ' ' + w('learned')(n) : ''));
+}
+function settings() {
+  const menu = $('layerMenu'); if (!menu || $('trafficBox')) return;
+  const anchor = [...menu.querySelectorAll('h3')].find(h => /offline/i.test(h.textContent));
+  const box = document.createElement('div'); box.id = 'trafficBox';
+  box.innerHTML = `<h3>${esc(w('head'))}</h3>
+    <label class="row"><input type="checkbox" id="optTraffic"> ${esc(w('show'))}</label>
+    <label class="field"><span>${esc(w('key'))}</span><input id="optTTKey" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(w('keyPh'))}"></label>
+    <p id="trafficStatus" class="muted small"></p>`;
+  menu.insertBefore(box, anchor || null);
+  $('optTraffic').checked = cfg.show; $('optTTKey').value = cfg.key;
+  $('optTraffic').addEventListener('change', e => { cfg.show = e.target.checked; store.set('trafficShow', cfg.show); addLayers(); if (cfg.show) { lastQC = 0; maybeQC(); } });
+  $('optTTKey').addEventListener('change', async e => {
+    cfg.key = e.target.value.trim(); store.set('ttKey', cfg.key); cfg.keyOk = null; status();
+    if (cfg.key) { try { const r = await fetch(`${TT}/traffic/map/4/tile/flow/relative0/0/0/0.png?key=${encodeURIComponent(cfg.key)}`); cfg.keyOk = r.ok; } catch { cfg.keyOk = null; } }
+    status(); addLayers();
+  });
+  status();
+}
+settings();
+if (cfg.key) fetch(`${TT}/traffic/map/4/tile/flow/relative0/0/0/0.png?key=${encodeURIComponent(cfg.key)}`).then(r => { cfg.keyOk = r.ok; status(); if (!r.ok) addLayers(); }).catch(() => {});
+
+const css = document.createElement('style');
+css.textContent = `#altBox{display:flex;flex-direction:column;gap:6px;margin:8px 0 10px}
+#altBox .alt{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:9px 12px;border-radius:12px;border:2px solid var(--line);background:none;color:var(--ink);font:inherit;cursor:pointer}
+#altBox .alt.on{border-color:var(--blue);background:light-dark(rgba(10,92,255,.07),rgba(47,139,255,.14))}
+#altBox .alt b{font-size:18px}#altBox .alt span{font-size:13px;color:var(--muted)}
+#altBox em{font-style:normal;font-weight:600}#altBox em.grn{color:var(--green)}#altBox em.amb{color:#d98200}#altBox em.red{color:var(--red)}
+#trafficStatus.bad{color:var(--red)}.small{font-size:13px}
+.tqPop b{display:block;margin-bottom:4px}.tqPop p{margin:0 0 6px;white-space:pre-line;font-size:13px}.tqPop small{color:#667}`;
+document.head.appendChild(css);
+
+window.gpsTraffic = { plan, show, loadQC, get live() { return !!cfg.key && cfg.keyOk !== false; } };
+})();

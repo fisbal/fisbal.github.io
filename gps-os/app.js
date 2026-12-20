@@ -690,7 +690,11 @@ async function routeTo(dest, quiet) {
   const url = `${ROUTER(S.mode)}${from.lng},${from.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`;
   try {
     let j = null;
-    if (navigator.onLine) try { j = await (await fetch(url)).json(); } catch {}
+    if (navigator.onLine) {
+      // cars: up to 3 routes timed with live traffic, closures and road works; the fastest wins (traffic.js)
+      if (S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest); } catch {}
+      if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); } catch {}
+    }
     if (!j || j.code !== 'Ok') {
       // no connection (or the route server is down): plan the trip on this device from the saved maps
       if (!window.gpsOffline || !gpsOffline.areas().length) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : 'Directions without internet need a saved area. Open Layers → Offline maps and download this area first.');
@@ -699,12 +703,9 @@ async function routeTo(dest, quiet) {
     }
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route');
     const r = j.routes[0];
-    // draw the route from the car itself, even when the GPS puts you a few metres off the road
-    if (hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
-    S.routeIdx = null;
-    S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: r.legs.flatMap(l => l.steps), dest };
-    setRouteData(r.geometry); colorRoute();
+    useRoute(r, from, dest);
     renderRoute(fromLabel);
+    window.gpsTraffic?.show(j.traffic ? j : null);
     if (!quiet) {
       const b = r.geometry.coordinates.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(r.geometry.coordinates[0], r.geometry.coordinates[0]));
       const wide = innerWidth >= 760;
@@ -712,6 +713,20 @@ async function routeTo(dest, quiet) {
     }
   } catch (err) { toast((navigator.onLine ? 'No route found: ' : '') + err.message, 5500); }
 }
+function useRoute(r, from, dest) {
+  // draw the route from the car itself, even when the GPS puts you a few metres off the road
+  if (from && hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
+  S.routeIdx = null;
+  S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: r.legs.flatMap(l => l.steps), dest, traffic: r.traffic };
+  setRouteData(r.geometry); colorRoute();
+}
+// switch to another route (a choice in the route card, or a faster one found while driving)
+window.gpsUseRoute = (r, driving) => {
+  const dest = S.route?.dest; if (!dest) return;
+  useRoute(r, S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, dest);
+  renderRoute($('rFrom').textContent);
+  if (driving && S.nav) { S.stepIdx = 1; S.spoken = {}; S.lastReroute = Date.now(); showStep(); }
+};
 function setRouteData(g) { map.getSource('route')?.setData({ type: 'Feature', geometry: g, properties: {} }); }
 
 const ICON = { left: '↰', right: '↱', 'sharp left': '↰', 'sharp right': '↱', 'slight left': '↖', 'slight right': '↗', straight: '↑', uturn: '↶' };
