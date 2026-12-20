@@ -267,6 +267,43 @@ function along(c, p) { // index + fraction of the closest point on the route
   }
   return b;
 }
+/* Road paint at junctions, sized from the Quebec MTQ Pavement Marking Technical Manual (2019):
+   stop line 600 mm wide across the approach lanes; crosswalk bars white where there are lights or a
+   Stop sign and yellow where there are none; drawn flat on the road, under the route. */
+const PAINT = [];
+function paintMark(c, e) {
+  const p = [e.lon, e.lat], m = along(c, p); if (m.d > 18 || m.i >= c.length - 1) return;
+  const a = c[m.i], b = c[m.i + 1], lat0 = a[1], kx = Math.cos(lat0 * Math.PI / 180) * 111320, ky = 110540;
+  let ux = (b[0] - a[0]) * kx, uy = (b[1] - a[1]) * ky; const L = Math.hypot(ux, uy); if (!L) return; ux /= L; uy /= L;
+  const nx = uy, ny = -ux; // right-hand normal (driver's right)
+  const o = [a[0] + (b[0] - a[0]) * m.t, a[1] + (b[1] - a[1]) * m.t];
+  const P = (f, r) => [o[0] + (ux * f + nx * r) / kx, o[1] + (uy * f + ny * r) / ky]; // f metres ahead, r metres to the right
+  const rect = (f0, f1, r0, r1) => [[P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1), P(f0, r0)]];
+  const t = e.tags, hw = t.highway;
+  if (hw === 'crossing') {
+    if (t.crossing === 'unmarked' || t.crossing === 'no') return;
+    const sig = t.crossing === 'traffic_signals' || t.crossing_ref === 'traffic_signals' || t.crossing === 'controlled';
+    const add = (g, col) => PAINT.push({ type: 'Feature', properties: { c: col }, geometry: { type: 'Polygon', coordinates: g } });
+    if (sig) { // signalized: twin parallel white lines, 30 cm wide, 3 m apart (Ontario MTO 7.3.4), stop line 1 m before (7.3.3)
+      add(rect(-1.8, -1.5, -3.6, 3.6), 'w'); add(rect(1.5, 1.8, -3.6, 3.6), 'w'); add(rect(-3.4, -2.8, 0.2, 3.6), 'w');
+    } else { // no lights: zebra stripes 3 m long, yellow in Quebec (MTQ table 1)
+      for (let r = -3.5; r < 3.4; r += 1.1) add(rect(-1.5, 1.5, r, r + 0.5), 'y');
+    }
+  } else { // traffic_signals or stop: stop line across our side of the road, just before the junction
+    const f = hw === 'stop' ? -2 : -9;
+    PAINT.push({ type: 'Feature', properties: { c: 'w' }, geometry: { type: 'Polygon', coordinates: rect(f - 0.6, f, 0.2, 3.6) } });
+  }
+}
+function flushPaint() {
+  const map = window.gpsMap; if (!map) return;
+  const data = { type: 'FeatureCollection', features: PAINT.slice() };
+  if (map.getSource('roadpaint')) { map.getSource('roadpaint').setData(data); return; }
+  if (!PAINT.length) return;
+  map.addSource('roadpaint', { type: 'geojson', data });
+  const before = (map.getStyle().layers.find(l => l.id === 'drv-route-kerb') ? map.getStyle().layers.find(l => l.type === 'fill-extrusion' || l.id === 'route-glow') : null)?.id;
+  map.addLayer({ id: 'roadpaint', type: 'fill', source: 'roadpaint', minzoom: 14,
+    paint: { 'fill-color': ['match', ['get', 'c'], 'y', '#f2c230', '#f7f7f3'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.95], 'fill-antialias': true } }, before);
+}
 async function loadAlerts() {
   const S = window.gpsS, r = S?.route; clearAlerts(); if (!r || !navigator.onLine) return;
   const c = r.geometry.coordinates, cum = [0];
@@ -276,12 +313,13 @@ async function loadAlerts() {
   const step = Math.max(120, cum[cum.length - 1] / 450), pts = []; let next = 0;
   c.forEach((q, i) => { if (cum[i] >= next || i === c.length - 1) { pts.push(q[1].toFixed(5), q[0].toFixed(5)); next = cum[i] + step; } });
   const L = pts.join(',');
-  const q = `[out:json][timeout:25];(node(around:30,${L})[highway=speed_camera];node(around:30,${L})[enforcement];node(around:22,${L})[railway=level_crossing];node(around:18,${L})[traffic_calming];node(around:30,${L})[hazard];way(around:60,${L})[amenity=school];);out center tags 900;`;
+  const q = `[out:json][timeout:25];(node(around:30,${L})[highway=speed_camera];node(around:30,${L})[enforcement];node(around:22,${L})[railway=level_crossing];node(around:18,${L})[traffic_calming];node(around:30,${L})[hazard];way(around:60,${L})[amenity=school];node(around:20,${L})[highway~"^(traffic_signals|stop|crossing)$"];);out center tags 3000;`;
   try {
     const j = await (await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })).json();
     if (req !== AL.req) return;
     const seen = new Set();
     for (const e of j.elements || []) {
+      if (e.type === 'node' && /^(traffic_signals|stop|crossing)$/.test(e.tags?.highway || '')) { paintMark(c, e); if (e.tags.highway === 'crossing') continue; }
       const k = kindOf(e.tags || {}); if (!k) continue;
       const ll = e.type === 'node' ? [e.lon, e.lat] : e.center ? [e.center.lon, e.center.lat] : null; if (!ll) continue;
       const m = along(c, ll); if (m.d > (k === 'school' ? 90 : 35)) continue;
@@ -289,6 +327,7 @@ async function loadAlerts() {
       const key = k + Math.round(at / 40); if (seen.has(key)) continue; seen.add(key);
       AL.list.push({ k, ll, at, id: e.type + e.id, maxspeed: e.tags.maxspeed });
     }
+    flushPaint();
     AL.list.sort((a, b) => a.at - b.at);
     for (const a of AL.list.slice(0, 250)) {
       const el = document.createElement('div'); el.className = 'roadAlert ' + a.k; el.innerHTML = KIND[a.k].svg; el.title = KIND[a.k].label;
@@ -298,7 +337,7 @@ async function loadAlerts() {
     if (n && window.gpsToast) window.gpsToast(`${n} camera${n > 1 ? 's' : ''} on this route`);
   } catch { /* alerts are a bonus: no network, no alerts */ }
 }
-function clearAlerts() { AL.markers.forEach(m => m.remove()); AL.markers = []; AL.list = []; AL.said = {}; $('hudAlert').hidden = true; }
+function clearAlerts() { PAINT.length = 0; flushPaint(); AL.markers.forEach(m => m.remove()); AL.markers = []; AL.list = []; AL.said = {}; $('hudAlert').hidden = true; }
 function beep(hi) {
   try {
     const ac = AL.ac || (AL.ac = new (window.AudioContext || window.webkitAudioContext)()), t = ac.currentTime;
@@ -383,5 +422,5 @@ $('hudMute').addEventListener('click', () => { const S = window.gpsS; if (!S) re
 $('hudEnd').addEventListener('click', () => window.gpsEndRoute?.());
 $('hudTop').addEventListener('click', () => { const S = window.gpsS; if (overview && S) { overview = false; S.follow = true; $('hudOverview').classList.remove('active'); } });
 
-window.gpsHud = { start, stop, update, alerts: () => AL.list, topPad: () => ($('hud').hidden ? 260 : $('hudTop').offsetHeight + 60), arrowSVG, maneuverSVG };
+window.gpsHud = { start, stop, update, alerts: () => AL.list, paint: () => PAINT, topPad: () => ($('hud').hidden ? 260 : $('hudTop').offsetHeight + 60), arrowSVG, maneuverSVG };
 }
