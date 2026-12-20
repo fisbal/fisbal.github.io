@@ -304,6 +304,85 @@ function flushPaint() {
   map.addLayer({ id: 'roadpaint', type: 'fill', source: 'roadpaint', minzoom: 14,
     paint: { 'fill-color': ['match', ['get', 'c'], 'y', '#f2c230', '#f7f7f3'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.95], 'fill-antialias': true } }, before);
 }
+/* ---------- realistic street: lane arrows before turns + real trees along the route ---------- */
+function ptAt(c, cum, dist) { // point + bearing at a distance along the route
+  dist = Math.max(0, Math.min(cum[cum.length - 1], dist)); let i = 0;
+  while (i < cum.length - 2 && cum[i + 1] < dist) i++;
+  const t = cum[i + 1] > cum[i] ? (dist - cum[i]) / (cum[i + 1] - cum[i]) : 0, a = c[i], b = c[i + 1];
+  const k = Math.cos(a[1] * Math.PI / 180) * 111320, ky = 110540;
+  return { pt: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], ux: (b[0] - a[0]) * k, uy: (b[1] - a[1]) * ky, k, ky };
+}
+// painted arrow shapes in metres: [forward, right]; drawn in the car's lane (1.8 m right of the road centre)
+const ARW = {
+  straight: [[0, -.25], [5.5, -.25], [5.5, -.9], [8, 0], [5.5, .9], [5.5, .25], [0, .25]],
+  right: [[0, -.25], [4.9, -.25], [4.9, 1.2], [5.7, 1.2], [4.6, 2.3], [3.5, 1.2], [4.3, 1.2], [4.3, .25], [0, .25]],
+};
+for (const k in ARW) ARW[k] = ARW[k].map(([f, r]) => [f * 1.5, r * 1.8]); // real arrows are ~7.5 m long
+ARW.left = ARW.right.map(([f, r]) => [f, -r]).reverse();
+function laneArrows(c, cum) {
+  const S = window.gpsS, out = []; if (S.mode !== 'car') return out;
+  for (const st of S.route.steps.slice(1)) {
+    const mt = st.maneuver.type, mod = st.maneuver.modifier || '';
+    if (mt === 'arrive' || mt === 'depart' || mod === 'straight' || mod === 'uturn' || !mod) continue;
+    const m = along(c, st.maneuver.location); if (m.d > 20) continue;
+    const at = cum[m.i] + m.t * (cum[m.i + 1] - cum[m.i]), shape = ARW[mod.includes('right') ? 'right' : 'left'];
+    for (const back of [22, 55]) {
+      if (at - back < 10) continue;
+      const q = ptAt(c, cum, at - back), L = Math.hypot(q.ux, q.uy); if (!L) continue;
+      const ux = q.ux / L, uy = q.uy / L, nx = uy, ny = -ux;
+      const ring = shape.map(([f, r]) => [q.pt[0] + (ux * f + nx * (r + 1.8)) / q.k, q.pt[1] + (uy * f + ny * (r + 1.8)) / q.ky]); ring.push(ring[0]);
+      out.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } });
+    }
+  }
+  return out;
+}
+function setLayerData(id, feats, layers) {
+  const map = window.gpsMap; if (!map) return;
+  const data = { type: 'FeatureCollection', features: feats };
+  if (map.getSource(id)) { map.getSource(id).setData(data); return; }
+  if (!feats.length) return;
+  map.addSource(id, { type: 'geojson', data });
+  layers().forEach(([l, before]) => { try { map.addLayer(l, before); } catch (e) { console.warn(e); } });
+}
+function drawArrows(c, cum) {
+  setLayerData('lanearrows', laneArrows(c, cum), () => [[{ id: 'lanearrows', type: 'fill', source: 'lanearrows', minzoom: 14,
+    paint: { 'fill-color': '#ffffff', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.95] } }]]);
+}
+// Real trees from OpenStreetMap (natural=tree, tree rows) along the route, drawn as 3D trunk + crown.
+async function loadTrees(L, req) {
+  const S = window.gpsS; if (!S?.route) return;
+  const q = `[out:json][timeout:25];(node(around:35,${L})[natural=tree];way(around:35,${L})[natural=tree_row];);out geom 6000;`;
+  try {
+    const j = await (await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })).json();
+    if (req !== AL.req) return;
+    const pts = [];
+    for (const e of j.elements || []) {
+      if (e.type === 'node') pts.push([e.lon, e.lat, e.id]);
+      else if (e.geometry) { // a tree every 9 m along a tree row
+        const g = e.geometry; let carry = 0;
+        for (let i = 0; i < g.length - 1; i++) {
+          const a = [g[i].lon, g[i].lat], b = [g[i + 1].lon, g[i + 1].lat], d = hav(a, b);
+          for (let x = carry; x < d; x += 9) pts.push([a[0] + (b[0] - a[0]) * x / d, a[1] + (b[1] - a[1]) * x / d, e.id * 31 + i * 7 + x]);
+          carry = (carry - d) % 9; if (carry < 0) carry += 9;
+        }
+      }
+    }
+    const oct = (p, r) => { const k = Math.cos(p[1] * Math.PI / 180) * 111320, ring = []; for (let i = 0; i <= 8; i++) { const a = i * Math.PI / 4 + Math.PI / 8; ring.push([p[0] + Math.cos(a) * r / k, p[1] + Math.sin(a) * r / 110540]); } return [ring]; };
+    const feats = [];
+    for (const p of pts.slice(0, 4000)) {
+      const h = 6 + (Math.abs(Math.sin(p[2])) * 4), w = 1.8 + Math.abs(Math.cos(p[2])) * 1.2, shade = Math.abs(Math.sin(p[2] * 3.1));
+      feats.push({ type: 'Feature', properties: { part: 't', h: 2.6, b: 0 }, geometry: { type: 'Polygon', coordinates: oct(p, 0.22) } });
+      // rounded crown from three stacked tiers (wide, middle, top), like a low-poly tree
+      feats.push({ type: 'Feature', properties: { part: 'c', h: 2.2 + (h - 2.2) * 0.5, b: 2.2, s: shade }, geometry: { type: 'Polygon', coordinates: oct(p, w * 0.82) } });
+      feats.push({ type: 'Feature', properties: { part: 'c', h: 2.2 + (h - 2.2) * 0.82, b: 2.2 + (h - 2.2) * 0.25, s: shade * 0.8 + 0.1 }, geometry: { type: 'Polygon', coordinates: oct(p, w) } });
+      feats.push({ type: 'Feature', properties: { part: 'c', h, b: 2.2 + (h - 2.2) * 0.7, s: Math.min(1, shade + 0.25) }, geometry: { type: 'Polygon', coordinates: oct(p, w * 0.55) } });
+    }
+    const map = window.gpsMap, before = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+    setLayerData('trees', feats, () => [[{ id: 'trees', type: 'fill-extrusion', source: 'trees', minzoom: 14,
+      paint: { 'fill-extrusion-color': ['case', ['==', ['get', 'part'], 't'], '#6b4f3a', ['interpolate', ['linear'], ['get', 's'], 0, '#4f7d3a', 1, '#7aa35a']],
+        'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 0.95 } }, before]]);
+  } catch { /* trees are a bonus */ }
+}
 async function loadAlerts() {
   const S = window.gpsS, r = S?.route; clearAlerts(); if (!r || !navigator.onLine) return;
   const c = r.geometry.coordinates, cum = [0];
@@ -313,6 +392,7 @@ async function loadAlerts() {
   const step = Math.max(120, cum[cum.length - 1] / 450), pts = []; let next = 0;
   c.forEach((q, i) => { if (cum[i] >= next || i === c.length - 1) { pts.push(q[1].toFixed(5), q[0].toFixed(5)); next = cum[i] + step; } });
   const L = pts.join(',');
+  drawArrows(c, cum); loadTrees(L, req);
   const q = `[out:json][timeout:25];(node(around:30,${L})[highway=speed_camera];node(around:30,${L})[enforcement];node(around:22,${L})[railway=level_crossing];node(around:18,${L})[traffic_calming];node(around:30,${L})[hazard];way(around:60,${L})[amenity=school];node(around:20,${L})[highway~"^(traffic_signals|stop|crossing)$"];);out center tags 3000;`;
   try {
     const j = await (await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })).json();
@@ -337,7 +417,7 @@ async function loadAlerts() {
     if (n && window.gpsToast) window.gpsToast(`${n} camera${n > 1 ? 's' : ''} on this route`);
   } catch { /* alerts are a bonus: no network, no alerts */ }
 }
-function clearAlerts() { PAINT.length = 0; flushPaint(); AL.markers.forEach(m => m.remove()); AL.markers = []; AL.list = []; AL.said = {}; $('hudAlert').hidden = true; }
+function clearAlerts() { PAINT.length = 0; flushPaint(); setLayerData('trees', [], () => []); setLayerData('lanearrows', [], () => []); AL.markers.forEach(m => m.remove()); AL.markers = []; AL.list = []; AL.said = {}; $('hudAlert').hidden = true; }
 function beep(hi) {
   try {
     const ac = AL.ac || (AL.ac = new (window.AudioContext || window.webkitAudioContext)()), t = ac.currentTime;

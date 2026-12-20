@@ -457,6 +457,18 @@ function nearestOn(coords, p, from = 0, to = coords.length - 1) {
   }
   return best;
 }
+/* Drive on the right like a real car: the car and the route sit in the right-hand lane, half a lane
+   (1.8 m) right of the road's centre line, not across both directions. */
+const LANE_OFF = 1.8;
+function keepRight(pt, brg) {
+  if (S.mode !== 'car' || brg == null) return pt;
+  const r = (brg + 90) * Math.PI / 180, k = Math.cos(pt[1] * Math.PI / 180) * 111320;
+  return [pt[0] + Math.sin(r) * LANE_OFF / k, pt[1] + Math.cos(r) * LANE_OFF / 110540];
+}
+function applyLane() {
+  const off = S.mode === 'car' ? metres(LANE_OFF) : 0;
+  for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flow']) if (map.getLayer(id)) map.setPaintProperty(id, 'line-offset', off);
+}
 function snapPos() {
   S.snapped = false;
   const me = [S.pos.lng, S.pos.lat], tol = Math.max(35, Math.min(80, (S.pos.acc || 10) * 1.6));
@@ -466,8 +478,9 @@ function snapPos() {
     let m = S.routeIdx != null ? nearestOn(c, me, S.routeIdx - 5, S.routeIdx + 60) : { d: Infinity };
     if (m.d > tol) m = nearestOn(c, me);
     if (m.d <= tol) {
-      S.routeIdx = m.i; S.pos.lng = m.pt[0]; S.pos.lat = m.pt[1]; S.snapped = true;
+      S.routeIdx = m.i; S.snapped = true;
       if ((S.pos.spd || 0) > 0.5 || S.heading == null || m.d < 15) S.heading = m.brg;
+      const lp = keepRight(m.pt, m.brg); S.pos.lng = lp[0]; S.pos.lat = lp[1];
       setRouteData({ type: 'LineString', coordinates: [m.pt, ...c.slice(m.i + 1)] });
     }
     return;
@@ -481,7 +494,10 @@ function snapPos() {
     const turn = S.heading == null ? 0 : Math.abs(((m.brg - S.heading) % 180 + 270) % 180 - 90); // 0 = same line of travel
     if (turn < 40 && m.d < best.d) best = m;
   }
-  if (best.d <= Math.min(25, tol)) { S.pos.lng = best.pt[0]; S.pos.lat = best.pt[1]; S.snapped = true; }
+  if (best.d <= Math.min(25, tol)) {
+    const b = Math.abs(((best.brg - S.heading + 540) % 360) - 180) > 90 ? best.brg + 180 : best.brg; // the way we are driving
+    const lp = keepRight(best.pt, b); S.pos.lng = lp[0]; S.pos.lat = lp[1]; S.snapped = true;
+  }
 }
 function followCam() {
   if (!S.pos) return;
@@ -724,7 +740,7 @@ async function routeTo(dest, quiet) {
     }
   } catch (err) { toast((navigator.onLine ? 'No route found: ' : '') + err.message, 5500); }
 }
-function setRouteData(g) { map.getSource('route')?.setData({ type: 'Feature', geometry: g, properties: {} }); }
+function setRouteData(g) { map.getSource('route')?.setData({ type: 'Feature', geometry: g, properties: {} }); applyLane(); }
 
 const ICON = { left: '↰', right: '↱', 'sharp left': '↰', 'sharp right': '↱', 'slight left': '↖', 'slight right': '↗', straight: '↑', uturn: '↶' };
 function stepIcon(s) {
@@ -852,8 +868,8 @@ function navTick() {
     else if (secs <= 125 && d > 1500) tell('2min', inTxt(I ? I.t('min')(2) : '2 minutes', stepText(step)));
   }
   const off = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates);
-  S.offCount = off > Math.max(50, S.pos.acc * 1.5) ? S.offCount + 1 : 0;
-  if (S.offCount >= 3 && Date.now() - S.lastReroute > 15000) {
+  S.offCount = off > Math.max(35, S.pos.acc * 1.3) ? S.offCount + 1 : 0; // react fast: 2 fixes off the route (about 2 s) triggers a new route
+  if (S.offCount >= 2 && Date.now() - S.lastReroute > 8000) {
     S.lastReroute = Date.now(); S.offCount = 0; { const t = window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t); }
     routeTo(r.dest, true).then(() => { if (S.route) { S.stepIdx = 1; S.spoken = {}; showStep(); } });
   }
