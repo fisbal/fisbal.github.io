@@ -151,16 +151,20 @@ function ensureDriveRoads() {
     filter: ['all', ['match', ['get', 'class'], cls, true, false], ['!=', ['get', 'brunnel'], 'tunnel'], dir], layout: { 'line-join': 'round' }, paint });
   const V = []; ROAD_W.forEach(([cls, w2, w1], i) => { V.push({ i, cls, w: w2, dir: TWO, two: true }); V.push({ i, cls, w: w1, dir: ONE, two: false }); });
   const key = v => `${v.i}-${v.two ? 2 : 1}`;
-  V.forEach(v => L('drv-kerb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : '#c9c6bf', 'line-opacity': fade(1), 'line-width': metres(v.w + 2.5) }));
-  V.forEach(v => L('drv-asphalt-' + key(v), v.cls, v.dir, { 'line-color': N ? '#161d2e' : v.i === 0 ? '#5d636c' : '#686d75', 'line-opacity': fade(1), 'line-width': metres(v.w) }));
-  const dash = { 'line-color': N ? 'rgba(160,220,255,.8)' : '#f4f4f0', 'line-opacity': fade(0.9), 'line-width': mark(0.15), 'line-dasharray': [3, 5] };
+  // Painted like a real road and drawn in passes, so crossings stay clean: soft kerb → white edge band → asphalt on top.
+  // Because every road's asphalt covers every road's edge band, edge lines stop at junctions instead of cutting across them.
+  V.forEach(v => L('drv-kerb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : '#d5d1c8', 'line-opacity': fade(1), 'line-width': metres(v.w + 1.2) }));
+  const band = w => ['interpolate', ['exponential', 2], ['zoom'], 14, w * 0.28 + 1.1, 22, (w + 0.5) * 0.28 * 256];
+  V.forEach(v => L('drv-edge-' + key(v), v.cls, v.dir, { 'line-color': N ? '#4fd8ff' : '#f7f7f3', 'line-opacity': fade(N ? 0.8 : 1), 'line-width': band(v.w - 0.9) }));
+  V.forEach(v => L('drv-asphalt-' + key(v), v.cls, v.dir, { 'line-color': N ? '#161d2e' : v.i === 0 ? '#575d66' : '#646a73', 'line-opacity': fade(1), 'line-width': metres(v.w - 0.9) }));
+  // Lane paint at real proportions: 12 cm wide, 3 m dashes with 6 m gaps (dash lengths are in line-width units).
+  const dash = { 'line-color': N ? 'rgba(160,220,255,.8)' : '#f4f4f0', 'line-opacity': fade(0.9), 'line-width': mark(0.12), 'line-dasharray': [25, 50] };
   V.forEach(v => {
     const k = key(v);
-    L('drv-edge-' + k, v.cls, v.dir, { 'line-color': N ? '#4fd8ff' : '#f6f6f2', 'line-opacity': fade(N ? 0.85 : 0.95), 'line-width': mark(0.2), 'line-gap-width': metres(v.w - 0.8) });
     const lanes = Math.max(1, Math.round(v.w / 3.5)); // lanes across this road (or carriageway)
     if (v.two) {
       if (v.i <= 3) L('drv-centre-' + k, v.cls, v.dir, { 'line-color': N ? '#ff9a2e' : '#f2c230', 'line-opacity': fade(1), 'line-width': mark(0.12), 'line-gap-width': mark(0.2) });
-      else if (v.i === 4) L('drv-centre-' + k, v.cls, v.dir, { ...dash, 'line-dasharray': [3, 6] });
+      else if (v.i === 4) L('drv-centre-' + k, v.cls, v.dir, { ...dash, 'line-dasharray': [25, 40] });
       if (lanes >= 4) for (const sg of [-1, 1]) L(`drv-lane-${k}${sg}`, v.cls, v.dir, { ...dash, 'line-offset': metres(sg * v.w / 4) });
     } else if (lanes >= 2) {
       for (let j = 1; j < lanes; j++) L(`drv-lane-${k}-${j}`, v.cls, v.dir, { ...dash, 'line-offset': metres((j / lanes - 0.5) * v.w) });
@@ -201,8 +205,8 @@ function addRouteLayers() {
   const drvFirst = map.getStyle().layers.find(l => l.id.startsWith('drv-kerb-'));
   if (drvFirst && !map.getLayer('drv-route-asphalt')) {
     const N = S.style === 'neon', fade = v => ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, v], lay = { 'line-cap': 'round', 'line-join': 'round' };
-    map.addLayer({ id: 'drv-route-kerb', type: 'line', source: 'route', layout: lay, paint: { 'line-color': N ? '#0f1830' : '#c9c6bf', 'line-opacity': fade(1), 'line-width': metres(10) } }, drvFirst.id);
-    map.addLayer({ id: 'drv-route-asphalt', type: 'line', source: 'route', layout: lay, paint: { 'line-color': N ? '#161d2e' : '#686d75', 'line-opacity': fade(1), 'line-width': metres(7.5) } }, drvFirst.id);
+    map.addLayer({ id: 'drv-route-kerb', type: 'line', source: 'route', layout: lay, paint: { 'line-color': N ? '#0f1830' : '#d5d1c8', 'line-opacity': fade(1), 'line-width': metres(8.7) } }, drvFirst.id);
+    map.addLayer({ id: 'drv-route-asphalt', type: 'line', source: 'route', layout: lay, paint: { 'line-color': N ? '#161d2e' : '#646a73', 'line-opacity': fade(1), 'line-width': metres(6.6) } }, drvFirst.id);
   }
   if (!map.getLayer('route-casing')) {
     const c = MODE_COLOR[S.mode] || MODE_COLOR.car, lay = { 'line-cap': 'round', 'line-join': 'round' };
