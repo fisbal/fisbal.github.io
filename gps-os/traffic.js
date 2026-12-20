@@ -277,8 +277,8 @@ async function plan(from, dest) {
 /* ---------- map layers ---------- */
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 const fc = f => ({ type: 'FeatureCollection', features: f });
-const FLOW_IDS = ['tt-flow-ok', 'tt-flow-full', 'tt-flow-side'], TAP_IDS = [...FLOW_IDS, 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed'], JAM = 0.35, SLOW = 0.75;
-const TCOL = { closed: '#7a0010', red: '#e5252a', yellow: '#ffc400', green: '#1fb455' };
+const FLOW_IDS = ['tt-flow-ok', 'tt-flow-full', 'tt-flow-side'], TAP_IDS = [...FLOW_IDS, 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed'], JAM = 0.35, SLOW = 0.6;
+const TCOL = { closed: '#7a0010', red: '#e3261f', yellow: '#ff8a1f', green: '#1fb455' }; // same colours as the lane tint in roads3d.js
 const COL = { closed: '#b0001e', jam: '#e5252a', slow: '#ff9500', works: '#f5c400', lane: '#ff9500' };
 let altData = empty(), trafficData = empty();
 function firstOf(test) { return map.getStyle()?.layers.find(test)?.id; }
