@@ -59,6 +59,9 @@ const map = new maplibregl.Map({
   // open straight where you were last seen, already at street level (no globe intro: it showed only sky on phones)
   center: store.get('lastPos', null) || view.center, zoom: store.get('lastPos', null) ? 16.5 : Math.min(view.zoom, 15), pitch: 45, bearing: 0,
   maxPitch: 80,
+  // the map's road lines are simplified for zoom 14; past ~19 junctions turn into blobs and markings break up,
+  // so stop where the drawing still matches the real road (Google stops at a similar real-world scale)
+  maxZoom: 19.2,
   attributionControl: false,
   hash: false
 });
