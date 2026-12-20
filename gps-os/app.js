@@ -170,10 +170,17 @@ function ensureDriveRoads() {
   // kerb / paved shoulder: highways keep 1 m of asphalt outside the white edge line, like real paved shoulders
   V.forEach(v => L('drv-kerb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : v.i === 0 ? '#3f434a' : '#d5d1c8', 'line-opacity': fade(1), 'line-width': metres(v.w + (v.i === 0 ? 2 : 1.2)) }));
   const band = w => ['interpolate', ['exponential', 2], ['zoom'], 14, w * 0.28 + 1.1, 22, (w + 0.5) * 0.28 * 256];
+  // curb face: a thin shadow line where the kerb drops to the road, so curbs read as raised
+  V.filter(v => v.i > 0).forEach(v => L('drv-curb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : '#9c978c', 'line-opacity': fade(1), 'line-width': metres(v.w + 0.35) }));
   V.forEach(v => L('drv-edge-' + key(v), v.cls, v.dir, { 'line-color': N ? '#4fd8ff' : '#f7f7f3', 'line-opacity': fade(N ? 0.8 : 1), 'line-width': band(v.w - 0.9) }));
   V.forEach(v => L('drv-asphalt-' + key(v), v.cls, v.dir, { 'line-color': N ? '#161d2e' : v.i === 0 ? '#3f434a' : '#474c54', 'line-opacity': fade(1), 'line-width': metres(v.w - 0.9) }));
+  // divided highways: concrete median barrier along the left edge (light top, shadowed side)
+  V.filter(v => v.i === 0 && !v.two).forEach(v => {
+    L('drv-barrier-s-' + key(v), v.cls, v.dir, { 'line-color': N ? '#22304f' : '#8e8b85', 'line-opacity': fade(1), 'line-width': metres(0.7), 'line-offset': metres(-(v.w / 2 + 0.75)) });
+    L('drv-barrier-' + key(v), v.cls, v.dir, { 'line-color': N ? '#3b4a7a' : '#d9d6cf', 'line-opacity': fade(1), 'line-width': metres(0.45), 'line-offset': metres(-(v.w / 2 + 0.85)) });
+  });
   // Lane paint at real proportions: 12 cm wide, 3 m dashes with 6 m gaps (dash lengths are in line-width units).
-  const dash = { 'line-color': N ? 'rgba(160,220,255,.8)' : '#f4f4f0', 'line-opacity': fade(0.9), 'line-width': mark(0.12), 'line-dasharray': [25, 50] };
+  const dash = { 'line-color': N ? 'rgba(160,220,255,.8)' : '#f1f0ea', 'line-opacity': fade(0.82), 'line-width': mark(0.12), 'line-dasharray': [25, 50] };
   V.forEach(v => {
     const k = key(v);
     const lanes = Math.max(1, Math.round(v.w / 3.5)); // lanes across this road (or carriageway)

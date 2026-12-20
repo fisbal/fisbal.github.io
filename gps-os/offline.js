@@ -219,6 +219,7 @@ function show(state) {
 /* ---------- list of saved areas ---------- */
 async function render() {
   const list = areas();
+  $('btnUpdateMaps').hidden = !list.length; $('btnUpdateMaps').textContent = list.length > 1 ? `Update all ${list.length} saved maps` : 'Update saved map';
   $('offList').innerHTML = list.map(a => `<li data-id="${esc(a.id)}"><div><b>${esc(a.name)}</b><small>${mb(a.bytes)} · ${nf(a.places || 0)} places · ${a.sat ? 'with satellite · ' : ''}${refreshing === a.id ? 'updating…' : 'updated ' + esc(a.updated || a.date)}</small></div><button class="ghost" data-act="upd" aria-label="Update ${esc(a.name)} now">Update</button><button class="ghost" data-act="go">Show</button><button class="ghost" data-act="del" aria-label="Delete ${esc(a.name)}">Delete</button></li>`).join('');
   try {
     const e = await navigator.storage?.estimate?.();
@@ -283,7 +284,7 @@ async function refreshArea(a, manual) {
   let ok = 0, fail = 0;
   try {
     const vt = await vectorTemplate(), cache = await caches.open('gpsos-area-' + a.id);
-    const queue = tiles(a.bb, 0, 14), index = [], seen = new Set();
+    const queue = tiles(a.bb, 0, 14), total = queue.length, index = [], seen = new Set();
     const worker = async () => {
       while (queue.length && navigator.onLine && !job) {
         const t = queue.shift(), url = fill(vt, t);
@@ -293,7 +294,7 @@ async function refreshArea(a, manual) {
           const buf = await r.arrayBuffer();
           await cache.put(canon(url), new Response(buf, { headers: { 'Content-Type': r.headers.get('Content-Type') || '', 'x-gpsos-area': a.id, 'x-gpsos-saved': String(Date.now()) } }));
           if (t[0] === 14 && buf.byteLength) try { for (const f of namesFromTile(buf, ...t)) { const k = f.n + '|' + f.c + '|' + f.x.toFixed(3) + '|' + f.y.toFixed(3); if (!seen.has(k)) { seen.add(k); index.push(f); } } } catch {}
-          ok++;
+          ok++; if (manual && ok % 10 === 0) $('saveStatus').textContent = `Updating ${a.name}: ${nf(ok)} of ${nf(total)} pieces…`;
         } catch { fail++; }
       }
     };
@@ -307,6 +308,15 @@ async function refreshArea(a, manual) {
   } catch (e) { if (manual) $('saveStatus').textContent = 'Update failed: ' + e.message; }
   refreshing = null; render();
 }
+async function updateAll() {
+  const list = areas(); if (!list.length) return;
+  if (!navigator.onLine) { $('saveStatus').textContent = 'Needs a connection to update.'; return; }
+  $('btnUpdateMaps').disabled = true;
+  for (const [i, a] of list.entries()) { $('saveStatus').textContent = `Updating ${i + 1} of ${list.length}: ${a.name}…`; await refreshArea(a, true); }
+  $('btnUpdateMaps').disabled = false;
+  $('saveStatus').textContent = list.length > 1 ? `All ${list.length} saved maps are up to date with today's map.` : `${list[0].name} is up to date with today's map.`;
+}
+$('btnUpdateMaps').addEventListener('click', updateAll);
 async function autoRefresh() {
   if (!navigator.onLine || navigator.connection?.saveData) return;
   const old = areas().filter(a => (Date.now() - Date.parse(a.updated || a.date)) / 864e5 >= 7);
