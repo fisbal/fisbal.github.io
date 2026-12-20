@@ -285,13 +285,13 @@ function paintMark(c, e) {
     const sig = t.crossing === 'traffic_signals' || t.crossing_ref === 'traffic_signals' || t.crossing === 'controlled';
     const add = (g, col) => PAINT.push({ type: 'Feature', properties: { c: col }, geometry: { type: 'Polygon', coordinates: g } });
     if (sig) { // signalized: twin parallel white lines, 30 cm wide, 3 m apart (Ontario MTO 7.3.4), stop line 1 m before (7.3.3)
-      add(rect(-1.8, -1.5, -3.6, 3.6), 'w'); add(rect(1.5, 1.8, -3.6, 3.6), 'w'); add(rect(-3.4, -2.8, 0.2, 3.6), 'w');
+      add(rect(-1.8, -1.5, -3.2, 3.2), 'w'); add(rect(1.5, 1.8, -3.2, 3.2), 'w'); add(rect(-3.4, -2.8, 0.15, 3.2), 'w');
     } else { // no lights: zebra stripes 3 m long, yellow in Quebec (MTQ table 1)
-      for (let r = -3.5; r < 3.4; r += 1.1) add(rect(-1.5, 1.5, r, r + 0.5), 'y');
+      for (let r = -3.05; r < 3.0; r += 1.1) add(rect(-1.5, 1.5, r, r + 0.5), 'y');
     }
   } else { // traffic_signals or stop: stop line across our side of the road, just before the junction
     const f = hw === 'stop' ? -2 : -9;
-    PAINT.push({ type: 'Feature', properties: { c: 'w' }, geometry: { type: 'Polygon', coordinates: rect(f - 0.6, f, 0.2, 3.6) } });
+    PAINT.push({ type: 'Feature', properties: { c: 'w' }, geometry: { type: 'Polygon', coordinates: rect(f - 0.6, f, 0.15, 3.2) } });
   }
 }
 function flushPaint() {
@@ -369,6 +369,11 @@ function update(dist) {
   const d = dist != null ? dist : prev.distance || 0;
   $('hudArrow').innerHTML = maneuverSVG(s);
   $('hudDist').textContent = s.maneuver.type === 'arrive' && d < 30 ? 'Now' : fmtDist(d);
+  // last minute: live countdown every second with a shrinking bar, so the driver sees exactly when to turn
+  const secs = S.toStep && S.toStep.d === dist ? S.toStep.secs : null, final = secs != null && secs <= 60 && d > 15;
+  const sk = S.toStep && S.toStep.d === dist && d < 800 ? S.toStep.skip : ''; $('hudSkip').hidden = !sk; $('hudSkip').textContent = sk ? '⚠ ' + sk : '';
+  $('hudTop').classList.toggle('final', final); $('hudCount').hidden = !final;
+  if (final) { $('hudCount').querySelector('b').textContent = Math.max(1, Math.round(secs)) + ' s'; $('hudCount').querySelector('i').style.width = (Math.max(0, Math.min(1, secs / 60)) * 100).toFixed(1) + '%'; }
   const road = s.name || s.ref || (s.destinations ? s.destinations.split(',')[0] : '') || ({ arrive: tr('dest', 'Your destination'), 'off ramp': tr('takeExit', 'Take the exit'), fork: (window.gpsI18n ? gpsI18n.t('keep')(gpsI18n.t('side')[(s.maneuver.modifier || '').includes('left') ? 'left' : 'right']) : 'Keep ' + ((s.maneuver.modifier || '').includes('left') ? 'left' : 'right')), 'on ramp': tr('takeRamp', 'Take the ramp') }[s.maneuver.type] || (window.gpsI18n ? gpsI18n.stepText(s) : 'Continue'));
   $('hudRoad').textContent = road;
   const toward = s.destinations && s.name ? tr('toward', 'toward') + ' ' + s.destinations.replace(/,\s*/g, ' / ') : s.destinations && !s.name && s.destinations.split(',').length > 1 ? s.destinations.split(',').slice(1).join(' / ').trim() : '';

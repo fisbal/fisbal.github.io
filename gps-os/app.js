@@ -153,7 +153,17 @@ function ensureDriveRoads() {
   const key = v => `${v.i}-${v.two ? 2 : 1}`;
   // Painted like a real road and drawn in passes, so crossings stay clean: soft kerb → white edge band → asphalt on top.
   // Because every road's asphalt covers every road's edge band, edge lines stop at junctions instead of cutting across them.
-  V.forEach(v => L('drv-kerb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : '#d5d1c8', 'line-opacity': fade(1), 'line-width': metres(v.w + 1.2) }));
+  // Roadside, under everything: concrete sidewalks and footpaths, then a grass verge and gravel edge along highways.
+  const walk = (id, w, col) => add({ id, type: 'line', source: src, 'source-layer': 'transportation', minzoom: 12,
+    filter: ['all', ['==', ['get', 'class'], 'path'], ['!=', ['get', 'brunnel'], 'tunnel'], ['match', ['get', 'subclass'], ['footway', 'sidewalk', 'pedestrian', 'path', 'steps', 'crossing'], true, false]],
+    layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': col, 'line-opacity': fade(1), 'line-width': metres(w) } });
+  walk('drv-walk-edge', 2.4, N ? '#0d1526' : '#cbc6bc'); walk('drv-walk', 1.9, N ? '#141c30' : '#e6e3dc');
+  V.filter(v => v.i === 0).forEach(v => {
+    L('drv-verge-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0b1a1a' : '#c9dcae', 'line-opacity': fade(0.9), 'line-width': metres(v.w + 9) });
+    L('drv-gravel-' + key(v), v.cls, v.dir, { 'line-color': N ? '#101626' : '#b9b3a6', 'line-opacity': fade(1), 'line-width': metres(v.w + 3.4) });
+  });
+  // kerb / paved shoulder: highways keep 1 m of asphalt outside the white edge line, like real paved shoulders
+  V.forEach(v => L('drv-kerb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : v.i === 0 ? '#3f434a' : '#d5d1c8', 'line-opacity': fade(1), 'line-width': metres(v.w + (v.i === 0 ? 2 : 1.2)) }));
   const band = w => ['interpolate', ['exponential', 2], ['zoom'], 14, w * 0.28 + 1.1, 22, (w + 0.5) * 0.28 * 256];
   V.forEach(v => L('drv-edge-' + key(v), v.cls, v.dir, { 'line-color': N ? '#4fd8ff' : '#f7f7f3', 'line-opacity': fade(N ? 0.8 : 1), 'line-width': band(v.w - 0.9) }));
   V.forEach(v => L('drv-asphalt-' + key(v), v.cls, v.dir, { 'line-color': N ? '#161d2e' : v.i === 0 ? '#3f434a' : '#474c54', 'line-opacity': fade(1), 'line-width': metres(v.w - 0.9) }));
@@ -206,11 +216,13 @@ function addRouteLayers() {
     map.addLayer({ id: 'acc-fill', type: 'fill', source: 'acc', paint: { 'fill-color': '#0a5cff', 'fill-opacity': 0.12 } });
     map.addLayer({ id: 'acc-line', type: 'line', source: 'acc', paint: { 'line-color': '#0a5cff', 'line-opacity': 0.5, 'line-width': 1.5 } });
   }
-  const drvFirst = map.getStyle().layers.find(l => l.id.startsWith('drv-kerb-'));
-  if (drvFirst && !map.getLayer('drv-route-asphalt')) {
+  // The route's own road: drawn from the route line itself, above the map's roads, so the route always sits centred
+  // in a real-looking lane (map tiles are simplified and can sit a few metres off the true road line).
+  const drvAny = map.getStyle().layers.some(l => l.id.startsWith('drv-asphalt-'));
+  if (drvAny && !map.getLayer('drv-route-asphalt')) {
     const N = S.style === 'neon', fade = v => ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, v], lay = { 'line-cap': 'round', 'line-join': 'round' };
-    map.addLayer({ id: 'drv-route-kerb', type: 'line', source: 'route', layout: lay, paint: { 'line-color': N ? '#0f1830' : '#d5d1c8', 'line-opacity': fade(1), 'line-width': metres(8.7) } }, drvFirst.id);
-    map.addLayer({ id: 'drv-route-asphalt', type: 'line', source: 'route', layout: lay, paint: { 'line-color': N ? '#161d2e' : '#474c54', 'line-opacity': fade(1), 'line-width': metres(6.6) } }, drvFirst.id);
+    const before = (map.getStyle().layers.find(l => l.type === 'fill-extrusion') || map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
+    map.addLayer({ id: 'drv-route-asphalt', type: 'line', source: 'route', layout: lay, paint: { 'line-color': N ? '#161d2e' : '#474c54', 'line-opacity': fade(1), 'line-width': metres(6.2) } }, before);
   }
   if (!map.getLayer('route-casing')) {
     const c = MODE_COLOR[S.mode] || MODE_COLOR.car, lay = { 'line-cap': 'round', 'line-join': 'round' };
@@ -690,11 +702,7 @@ async function routeTo(dest, quiet) {
   const url = `${ROUTER(S.mode)}${from.lng},${from.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`;
   try {
     let j = null;
-    if (navigator.onLine) {
-      // cars: up to 3 routes timed with live traffic, closures and road works; the fastest wins (traffic.js)
-      if (S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest); } catch {}
-      if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); } catch {}
-    }
+    if (navigator.onLine) try { j = await (await fetch(url)).json(); } catch {}
     if (!j || j.code !== 'Ok') {
       // no connection (or the route server is down): plan the trip on this device from the saved maps
       if (!window.gpsOffline || !gpsOffline.areas().length) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : 'Directions without internet need a saved area. Open Layers → Offline maps and download this area first.');
@@ -703,9 +711,12 @@ async function routeTo(dest, quiet) {
     }
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route');
     const r = j.routes[0];
-    useRoute(r, from, dest);
+    // draw the route from the car itself, even when the GPS puts you a few metres off the road
+    if (hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
+    S.routeIdx = null;
+    S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: r.legs.flatMap(l => l.steps), dest };
+    setRouteData(r.geometry); colorRoute();
     renderRoute(fromLabel);
-    window.gpsTraffic?.show(j.traffic ? j : null);
     if (!quiet) {
       const b = r.geometry.coordinates.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(r.geometry.coordinates[0], r.geometry.coordinates[0]));
       const wide = innerWidth >= 760;
@@ -713,20 +724,6 @@ async function routeTo(dest, quiet) {
     }
   } catch (err) { toast((navigator.onLine ? 'No route found: ' : '') + err.message, 5500); }
 }
-function useRoute(r, from, dest) {
-  // draw the route from the car itself, even when the GPS puts you a few metres off the road
-  if (from && hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
-  S.routeIdx = null;
-  S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: r.legs.flatMap(l => l.steps), dest, traffic: r.traffic };
-  setRouteData(r.geometry); colorRoute();
-}
-// switch to another route (a choice in the route card, or a faster one found while driving)
-window.gpsUseRoute = (r, driving) => {
-  const dest = S.route?.dest; if (!dest) return;
-  useRoute(r, S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, dest);
-  renderRoute($('rFrom').textContent);
-  if (driving && S.nav) { S.stepIdx = 1; S.spoken = {}; S.lastReroute = Date.now(); showStep(); }
-};
 function setRouteData(g) { map.getSource('route')?.setData({ type: 'Feature', geometry: g, properties: {} }); }
 
 const ICON = { left: '↰', right: '↱', 'sharp left': '↰', 'sharp right': '↱', 'slight left': '↖', 'slight right': '↗', straight: '↑', uturn: '↶' };
@@ -815,6 +812,20 @@ function distToLine(p, coords) {
   }
   return best;
 }
+/* Close exits or streets just before ours, on the same side: say which one NOT to take.
+   Uses OSRM's intersections on the approach (each lists the roads you could enter there). */
+function skipCount(step, prev, d) {
+  if (!prev?.intersections || !step?.maneuver) return 0;
+  const mod = step.maneuver.modifier || '', side = mod.includes('right') ? 1 : mod.includes('left') ? -1 : 0; if (!side) return 0;
+  let n = 0;
+  for (const x of prev.intersections) {
+    const dm = hav(x.location, step.maneuver.location); if (dm < 25 || dm > Math.min(d, 600)) continue; // between us and the turn
+    if (x.in == null || !x.bearings) continue;
+    const inB = (x.bearings[x.in] + 180) % 360;
+    if (x.bearings.some((b, j) => j !== x.in && j !== x.out && x.entry?.[j] && Math.sign(((b - inB + 540) % 360) - 180) === side && Math.abs(((b - inB + 540) % 360) - 180) > 20)) n++;
+  }
+  return n >= 1 && n <= 3 ? n + 1 : 0;
+}
 function navTick() {
   const r = S.route; if (!r) return;
   const me = [S.pos.lng, S.pos.lat];
@@ -823,9 +834,22 @@ function navTick() {
   if (step) {
     const d = hav(me, step.maneuver.location);
     if (d < Math.max(20, S.pos.acc)) { S.stepIdx = Math.min(S.stepIdx + 1, r.steps.length - 1); showStep(); return; }
+    // Time to the turn: live speed, or the road's own average speed from the route when slow or unknown.
+    const prev = r.steps[S.stepIdx - 1], vRoad = prev && prev.duration > 0 ? prev.distance / prev.duration : 13.9;
+    const v = (S.pos.spd || 0) > 3 ? S.pos.spd * 0.7 + vRoad * 0.3 : vRoad, secs = d / Math.max(2, v);
+    const nth = skipCount(step, prev, d), isExit = /ramp|exit/.test(step.maneuver.type) || !!step.exits || /motorway|trunk/.test(prev?.intersections?.[0]?.classes?.join() || '');
+    const skip = nth ? (I0 => I0 ? I0.t('skip')(nth, isExit) : `Not the first ${isExit ? 'exit' : 'street'}: take the ${['', '', 'second', 'third', 'fourth'][nth]} one`)(window.gpsI18n) : '';
+    S.toStep = { d, secs, skip };
     showStep(d);
-    const key = S.stepIdx + (d < 60 ? 'now' : d < 400 ? 'soon' : '');
-    if (d < 400 && !S.spoken[key]) { S.spoken[key] = 1; say(d < 60 ? stepText(step) : window.gpsI18n ? gpsI18n.t('in')(fmtDist(d), stepText(step)) : `In ${fmtDist(d)}, ${stepText(step)}`); }
+    // Spoken reminders: about 2 minutes before, about 1 minute before, then close (400 m) and at the turn.
+    const I = window.gpsI18n, inTxt = (w, t) => I ? I.t('in')(w, t) : `In ${w}, ${t}`;
+    const tell = (key, txt) => { if (!S.spoken[S.stepIdx + key]) { S.spoken[S.stepIdx + key] = 1; say(txt); } };
+    const sx = skip ? '. ' + skip : '';
+    if (d < 60) tell('now', stepText(step));
+    else if (d < 400 && secs > 25) tell('soon', inTxt(fmtDist(d), stepText(step)) + sx);
+    else if (d < 400) { S.spoken[S.stepIdx + 'soon'] = 1; tell('last', inTxt(fmtDist(d), stepText(step)) + sx); }
+    else if (secs <= 65) tell('1min', inTxt(I ? I.t('min')(1) : 'one minute', stepText(step)) + ` (${fmtDist(d)})` + sx);
+    else if (secs <= 125 && d > 1500) tell('2min', inTxt(I ? I.t('min')(2) : '2 minutes', stepText(step)));
   }
   const off = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates);
   S.offCount = off > Math.max(50, S.pos.acc * 1.5) ? S.offCount + 1 : 0;

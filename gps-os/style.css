@@ -255,3 +255,11 @@ body.neon #hudAlert{background:linear-gradient(135deg,#0b1a3a,#132b66)}
 .field{display:grid;grid-template-columns:72px 1fr;align-items:center;gap:8px;font-size:14px}
 .field select{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:14px;padding:0 8px;width:100%}
 .field input[type=range]{width:100%;accent-color:var(--blue)}
+
+/* last-minute countdown in the turn card */
+#hudCount { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+#hudCount b { font-size: 15px; font-weight: 800; color: #9ff0b8; min-width: 44px; font-variant-numeric: tabular-nums; }
+#hudCount span { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.18); overflow: hidden; }
+#hudCount i { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #a3e635); border-radius: 3px; transition: width 1s linear; }
+#hudTop.final { box-shadow: 0 0 0 2px rgba(34,197,94,.75), 0 10px 30px rgba(0,0,0,.35); }
+#hudSkip { margin-top: 6px; padding: 5px 10px; border-radius: 10px; background: rgba(250,204,21,.16); color: #fde68a; font-weight: 700; font-size: 14px; line-height: 1.25; }
