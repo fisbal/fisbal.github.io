@@ -198,16 +198,24 @@ function addRouteLayers() {
     map.addLayer({ id: 'acc-fill', type: 'fill', source: 'acc', paint: { 'fill-color': '#0a5cff', 'fill-opacity': 0.12 } });
     map.addLayer({ id: 'acc-line', type: 'line', source: 'acc', paint: { 'line-color': '#0a5cff', 'line-opacity': 0.5, 'line-width': 1.5 } });
   }
+  const drvFirst = map.getStyle().layers.find(l => l.id.startsWith('drv-kerb-'));
+  if (drvFirst && !map.getLayer('drv-route-asphalt')) {
+    const N = S.style === 'neon', fade = v => ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, v], lay = { 'line-cap': 'round', 'line-join': 'round' };
+    map.addLayer({ id: 'drv-route-kerb', type: 'line', source: 'route', layout: lay, paint: { 'line-color': N ? '#0f1830' : '#c9c6bf', 'line-opacity': fade(1), 'line-width': metres(10) } }, drvFirst.id);
+    map.addLayer({ id: 'drv-route-asphalt', type: 'line', source: 'route', layout: lay, paint: { 'line-color': N ? '#161d2e' : '#686d75', 'line-opacity': fade(1), 'line-width': metres(7.5) } }, drvFirst.id);
+  }
   if (!map.getLayer('route-casing')) {
     const c = MODE_COLOR[S.mode] || MODE_COLOR.car, lay = { 'line-cap': 'round', 'line-join': 'round' };
+    // Route widths in real metres (thinner than one lane-pair) so the asphalt shows on both sides, with a pixel floor when zoomed out.
+    const rw = (m, min) => { const zc = Math.max(15, 14 + Math.log2(min / (m * 0.28))); return ['interpolate', ['exponential', 2], ['zoom'], 10, min * 0.7, zc, min, 22, m * 0.28 * 256]; };
     map.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: lay,
-      paint: { 'line-color': c[1], 'line-blur': 6, 'line-opacity': 0.3, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 10, 14, 15, 16, 22, 360] } });
+      paint: { 'line-color': c[1], 'line-blur': 3, 'line-opacity': 0.25, 'line-width': rw(4, 9) } });
     map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: lay,
-      paint: { 'line-color': c[0], 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 10, 7, 15, 8, 22, 300] } });
+      paint: { 'line-color': c[0], 'line-width': rw(3.2, 6) } });
     map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: lay,
-      paint: { 'line-color': c[1], 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 10, 4, 15, 5, 22, 230] } });
+      paint: { 'line-color': c[1], 'line-width': rw(2.5, 4) } });
     map.addLayer({ id: 'route-flow', type: 'line', source: 'route', layout: lay,
-      paint: { 'line-color': '#ffffff', 'line-opacity': 0.85, 'line-dasharray': [0, 4, 3], 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 10, 1.5, 15, 2, 22, 70] } });
+      paint: { 'line-color': '#ffffff', 'line-opacity': 0.85, 'line-dasharray': [0, 4, 3], 'line-width': rw(0.7, 1.5) } });
   }
 }
 /* Night neon: a dark city with glowing roads, inspired by futuristic navigation displays. */
