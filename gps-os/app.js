@@ -47,7 +47,7 @@ const view = store.get('view', { center: [-79.3832, 43.6532], zoom: 12, pitch: 5
 // whatever happens next, never leave the person stuck on the splash screen
 if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('android');
 setTimeout(() => document.body.classList.add('ready'), 6000);
-addEventListener('error', e => { const t = $('toast'); if (t && e.message) { t.textContent = 'Something went wrong: ' + e.message; t.hidden = false; } });
+addEventListener('error', e => { if (/already running|shaderPreludeCode/.test(e.message || '')) return; const t = $('toast'); if (t && e.message) { t.textContent = 'Something went wrong: ' + e.message; t.hidden = false; } });
 if (!window.maplibregl) {
   document.body.classList.add('ready');
   $('toast').textContent = 'The map engine did not load. Check the internet connection and open the app again.'; $('toast').hidden = false;
@@ -344,6 +344,9 @@ function setStyle(name) {
   for (const b of $('styleSeg').children) b.setAttribute('aria-pressed', String(b.dataset.style === name));
   document.documentElement.style.colorScheme = name === 'neon' ? 'dark' : '';
   document.body.classList.toggle('neon', name === 'neon');
+  // drop 3D terrain before swapping styles: MapLibre 5 crashes a frame (and then every frame: "already running")
+  // if terrain is still attached while the new style's shaders load. decorate() puts it back after style.load.
+  try { map.setTerrain(null); } catch {}
   map.setStyle(name === 'satellite' ? SAT_STYLE : STREETS, { diff: false });
 }
 if (S.style !== 'streets') setStyle(S.style);

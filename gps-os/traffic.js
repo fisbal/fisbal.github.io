@@ -452,7 +452,8 @@ function status() {
 }
 function settings() {
   const menu = $('layerMenu'); if (!menu || $('trafficBox')) return;
-  const anchor = [...menu.querySelectorAll('h3')].find(h => /offline/i.test(h.textContent));
+  // right under Map style, so it is found without scrolling on a phone
+  const anchor = [...menu.querySelectorAll('h3')].find(h => /marker|marqueur/i.test(h.textContent)) || [...menu.querySelectorAll('h3')].find(h => /offline/i.test(h.textContent));
   const box = document.createElement('div'); box.id = 'trafficBox';
   box.innerHTML = `<h3>${esc(w('head'))}</h3>
     <label class="row"><input type="checkbox" id="optTraffic"> ${esc(w('show'))}</label>
