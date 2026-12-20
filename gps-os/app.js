@@ -1029,7 +1029,14 @@ let deferredInstall = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; $('btnInstall').hidden = false; });
 $('btnInstall').addEventListener('click', async () => { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; $('btnInstall').hidden = true; });
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  // a new version takes over as soon as it is downloaded: reload once right away (or as soon as a trip ends),
+  // so a fix is live on the first open instead of the second
+  const had = !!navigator.serviceWorker.controller; let reloaded = false;
+  const swap = () => { if (reloaded) return; if (S.nav) return setTimeout(swap, 5000); reloaded = true; location.reload(); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) swap(); });
+  navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+}
 
 /* Start locating straight away if permission was already given. */
 // (the Android app's web view often can't answer the permission question, so a past success counts too)
