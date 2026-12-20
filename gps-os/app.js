@@ -62,6 +62,8 @@ const map = new maplibregl.Map({
 });
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 window.gpsMap = map; window.gpsS = S;
+// Tilted driving view: fewer, closer map pieces toward the horizon, so the ground ahead fills in about twice as fast.
+try { map.setSourceTileLodParams(3, 2); } catch {}
 
 function toast(msg, ms = 3200) {
   const t = $('toast'); t.textContent = msg; t.hidden = false;
@@ -217,7 +219,10 @@ function applyBuildings() {
   for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') map.setLayoutProperty(l.id, 'visibility', S.buildings ? 'visible' : 'none');
 }
 function applyTerrain() {
-  try { map.setTerrain(S.terrain ? { source: 'dem', exaggeration: 1.3 } : null); } catch {}
+  // While driving, the road is laid flat (like Google and Apple driving views): draped terrain made far map pieces
+  // load 5x slower and shifted roads sideways at piece edges. Hills come back as soon as the trip ends.
+  const on = S.terrain && !(S.nav && S.mode === 'car');
+  try { if (!!map.getTerrain() !== on) map.setTerrain(on ? { source: 'dem', exaggeration: 1.3 } : null); } catch {}
   if (map.getLayer('hillshade')) map.setLayoutProperty('hillshade', 'visibility', S.terrain ? 'visible' : 'none');
 }
 
@@ -807,13 +812,14 @@ async function startNav() {
   document.body.classList.add('nav'); $('banner').hidden = !!window.gpsHud; $('btnGo').textContent = 'Stop';
   $('sheet').classList.add('min');
   try { S.wake = await navigator.wakeLock?.request('screen'); } catch {}
+  applyTerrain();
   try { map.setProjection({ type: 'mercator' }); } catch {} // flat earth up close: a clean horizon in the low driving view
   window.gpsHud?.start(); showStep(); followCam();
   say(stepText(S.route.steps[0]));
 }
 function stopNav() {
   if (!S.nav) return;
-  S.nav = false; document.body.classList.remove('nav'); $('banner').hidden = true; $('btnGo').textContent = 'Start'; window.gpsHud?.stop(); try { map.setProjection({ type: 'globe' }); } catch {}
+  S.nav = false; document.body.classList.remove('nav'); $('banner').hidden = true; $('btnGo').textContent = 'Start'; window.gpsHud?.stop(); applyTerrain(); try { map.setProjection({ type: 'globe' }); } catch {}
   try { S.wake?.release(); } catch {} S.wake = null;
   map.easeTo({ pitch: 50, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 }
