@@ -291,8 +291,28 @@ function paintMark(c, e) {
     }
   } else { // traffic_signals or stop: stop line across our side of the road, just before the junction
     const f = hw === 'stop' ? -2 : -9;
+    if (hw === 'traffic_signals' && !SIG.some(q => hav(q, o) < 25)) { SIG.push(o); signalHead(P, f); }
     PAINT.push({ type: 'Feature', properties: { c: 'w' }, geometry: { type: 'Polygon', coordinates: rect(f - 0.6, f, 0.15, 3.2) } });
   }
+}
+/* Real traffic lights (OSM highway=traffic_signals): a pole on the right kerb with a mast arm over our lane
+   and a three-lamp head facing us, at real sizes (pole 5.5 m, head 1 m tall, bottom 4.4 m above the road).
+   The lamps are drawn unlit because the app cannot know the live signal colour. */
+const SIG = [], LIGHT = [];
+function signalHead(P, f) {
+  const box = (f0, f1, r0, r1, b, h, c) => LIGHT.push({ type: 'Feature', properties: { b, h, c },
+    geometry: { type: 'Polygon', coordinates: [[P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1), P(f0, r0)]] } });
+  // larger than life (x2) so they read on a phone screen from the driving camera
+  const fp = f + 1.5, R = 6.2, Z = 2;
+  box(fp - 0.13 * Z, fp + 0.13 * Z, R - 0.13 * Z, R + 0.13 * Z, 0, 5.6 * Z, 'pole');                 // pole
+  box(fp - 0.07 * Z, fp + 0.07 * Z, 1.2, R, 5.35 * Z, 5.5 * Z, 'pole');                             // mast arm over the lane
+  box(fp - 0.18 * Z, fp + 0.18 * Z, 1.85 - 0.2 * Z, 1.85 + 0.2 * Z, 4.4 * Z, 5.4 * Z, 'head');      // signal head over our lane
+  [['r', 5.08], ['y', 4.76], ['g', 4.44]].forEach(([c, b]) => box(fp - 0.26 * Z, fp - 0.18 * Z, 1.85 - 0.13 * Z, 1.85 + 0.13 * Z, b * Z, (b + 0.26) * Z, c)); // lamps facing us
+}
+function flushLights() {
+  setLayerData('lights', LIGHT.slice(), () => [[{ id: 'lights', type: 'fill-extrusion', source: 'lights', minzoom: 15,
+    paint: { 'fill-extrusion-color': ['match', ['get', 'c'], 'pole', '#6d7178', 'head', '#1d2024', 'r', '#e0352b', 'y', '#f0b323', 'g', '#2fbf6a', '#555'],
+      'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 1 } }, window.gpsMap.getStyle().layers.find(l => l.type === 'symbol')?.id]]);
 }
 function flushPaint() {
   const map = window.gpsMap; if (!map) return;
@@ -407,7 +427,7 @@ async function loadAlerts() {
       const key = k + Math.round(at / 40); if (seen.has(key)) continue; seen.add(key);
       AL.list.push({ k, ll, at, id: e.type + e.id, maxspeed: e.tags.maxspeed });
     }
-    flushPaint();
+    flushPaint(); flushLights();
     AL.list.sort((a, b) => a.at - b.at);
     for (const a of AL.list.slice(0, 250)) {
       const el = document.createElement('div'); el.className = 'roadAlert ' + a.k; el.innerHTML = KIND[a.k].svg; el.title = KIND[a.k].label;
@@ -417,7 +437,7 @@ async function loadAlerts() {
     if (n && window.gpsToast) window.gpsToast(`${n} camera${n > 1 ? 's' : ''} on this route`);
   } catch { /* alerts are a bonus: no network, no alerts */ }
 }
-function clearAlerts() { PAINT.length = 0; flushPaint(); setLayerData('trees', [], () => []); setLayerData('lanearrows', [], () => []); AL.markers.forEach(m => m.remove()); AL.markers = []; AL.list = []; AL.said = {}; $('hudAlert').hidden = true; }
+function clearAlerts() { PAINT.length = 0; SIG.length = 0; LIGHT.length = 0; flushPaint(); setLayerData('lights', [], () => []); setLayerData('trees', [], () => []); setLayerData('lanearrows', [], () => []); AL.markers.forEach(m => m.remove()); AL.markers = []; AL.list = []; AL.said = {}; $('hudAlert').hidden = true; }
 function beep(hi) {
   try {
     const ac = AL.ac || (AL.ac = new (window.AudioContext || window.webkitAudioContext)()), t = ac.currentTime;

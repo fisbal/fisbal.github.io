@@ -1,5 +1,5 @@
 /* GPS OS service worker: app shell offline + map tile cache (stale-while-revalidate). */
-const SHELL = 'gpsos-shell-v25', TILES = 'gpsos-tiles-v1', MAX_TILES = 20000;
+const SHELL = 'gpsos-shell-v27', TILES = 'gpsos-tiles-v1', MAX_TILES = 20000;
 const SHELL_FILES = ['./', 'index.html', 'style.css', 'app.js', 'offline.js', 'navui.js', 'i18n.js', 'router-worker.js', 'car3d.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'models/ferrari.glb', 'models/ferrari_ao.png',
   ...['sport','black','pearl','blue','taxi','police','concept','gclass','jeep','jeepblk','jeepred','holo'].map(k => `models/thumbs/${k}.png`),
   'https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css'];

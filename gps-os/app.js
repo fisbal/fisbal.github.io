@@ -45,6 +45,7 @@ const view = store.get('view', { center: [-79.3832, 43.6532], zoom: 12, pitch: 5
 
 /* ---------- map ---------- */
 // whatever happens next, never leave the person stuck on the splash screen
+if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('android');
 setTimeout(() => document.body.classList.add('ready'), 6000);
 addEventListener('error', e => { const t = $('toast'); if (t && e.message) { t.textContent = 'Something went wrong: ' + e.message; t.hidden = false; } });
 if (!window.maplibregl) {
@@ -319,6 +320,8 @@ map.on('style.load', () => {
     const t = map.getLayoutProperty(l.id, 'text-size'); if (t == null) continue;
     try { map.setLayoutProperty(l.id, 'text-size', scaleSize(t, k)); } catch {}
     try { if (/road|street|transportation|highway/.test(l.id)) { map.setPaintProperty(l.id, 'text-halo-width', 2); } } catch {}
+    // route number shields (369, 73…): one every ~400 px instead of a row of them along every road
+    try { if (/shield/.test(l.id)) map.setLayoutProperty(l.id, 'symbol-spacing', 420); } catch {}
   }
 });
 let introDone = false;
@@ -398,7 +401,7 @@ function drawMe() {
 }
 function sync3d() {
   if (!car3d) return;
-  if (use3d() && S.pos) car3d.setPose(S.pos.lng, S.pos.lat, S.heading ?? 0); else car3d.hide();
+  if (use3d() && S.pos) { if (gliding()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg); else car3d.setPose(S.pos.lng, S.pos.lat, S.heading ?? 0); } else car3d.hide();
 }
 function drawPicker() {
   $('vehGrid').innerHTML = PICK.map(([k, label]) => `<button data-v="${k}" aria-pressed="${k === S.vehicle}" title="${label}">${k === 'dot' ? '<span class="dotprev"></span>' : `<img src="models/thumbs/${k}.png" alt="" loading="lazy">`}<small>${label}</small></button>`).join('');
@@ -447,9 +450,10 @@ function onPos(p) {
   const first = !S.pos;
   S.raw = { lng: c.longitude, lat: c.latitude };
   S.pos = { lng: c.longitude, lat: c.latitude, acc: c.accuracy, alt: c.altitude, altAcc: c.altitudeAccuracy, spd: c.speed, hdg: c.heading, t: p.timestamp };
-  if (c.heading != null && !Number.isNaN(c.heading) && (c.speed || 0) > 1) S.heading = c.heading;
+  S.fixAt = performance.now();
+  if (c.heading != null && !Number.isNaN(c.heading) && (c.speed || 0) > 1) { S.heading = c.heading; S.movedOnce = true; }
   snapPos();
-  meMarker.setLngLat([S.pos.lng, S.pos.lat]).addTo(map);
+  meMarker.setLngLat(gliding() ? GL.disp : [S.pos.lng, S.pos.lat]).addTo(map);
   updateHeadingMarker();
   drawAccuracy();
   showStats();
@@ -493,7 +497,7 @@ function snapPos() {
     let m = S.routeIdx != null ? nearestOn(c, me, S.routeIdx - 5, S.routeIdx + 60) : { d: Infinity };
     if (m.d > tol) m = nearestOn(c, me);
     if (m.d <= tol) {
-      S.routeIdx = m.i; S.snapped = true;
+      S.routeIdx = m.i; S.snapped = true; S.snapPt = m.pt;
       if ((S.pos.spd || 0) > 0.5 || S.heading == null || m.d < 15) S.heading = m.brg;
       const lp = keepRight(m.pt, m.brg); S.pos.lng = lp[0]; S.pos.lat = lp[1];
       setRouteData({ type: 'LineString', coordinates: [m.pt, ...c.slice(m.i + 1)] });
@@ -516,6 +520,11 @@ function snapPos() {
 }
 function followCam() {
   if (!S.pos) return;
+  if (S.nav && S.mode === 'car' && S.heading != null) {
+    GL.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16));
+    GL.top = Math.round(innerHeight * (innerWidth >= 760 ? 0.36 : 0.32));
+    return;
+  }
   const opts = { center: [S.pos.lng, S.pos.lat], duration: 900, essential: true };
   if (S.nav && S.heading != null) {
     // driving camera: low and close behind the car, the car in the lower third, the road ahead filling the screen.
@@ -528,9 +537,50 @@ function followCam() {
   }
   map.easeTo(opts);
 }
+/* Smooth driving: GPS gives about one fix a second, so between fixes the car keeps rolling along the route at its
+   measured speed (dead reckoning, at most 1.5 s ahead) and the car, its marker and the camera are moved every
+   frame, easing out small corrections from each new fix, like the car glides in Google Maps or Waze. */
+var GL = { disp: null, hdg: 0, zoom: 18, z: null, top: 0, last: 0 };
+function gliding() { return !!(S.nav && S.mode === "car" && S.pos && GL && GL.disp); }
+function gDist(a, b) { const k = Math.cos(a[1] * Math.PI / 180) * 111320; return Math.hypot((b[0] - a[0]) * k, (b[1] - a[1]) * 110540); }
+function gBrg(a, b) { const k = Math.cos(a[1] * Math.PI / 180); return (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180 / Math.PI + 360) % 360; }
+function predicted(now) {
+  const v = S.pos.spd || 0, dt = Math.min(1.5, Math.max(0, (now - (S.fixAt || now)) / 1000));
+  if (!S.snapped || !S.snapPt || !S.route || v < 0.7) return { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: S.snapped && S.snapPt ? S.snapPt : null, i: S.routeIdx };
+  const c = S.route.geometry.coordinates; let i = S.routeIdx, p = S.snapPt, left = v * dt, brg = S.heading;
+  while (i < c.length - 1 && left > 0) {
+    const q = c[i + 1], d = gDist(p, q); if (d > 0.3) brg = gBrg(p, q);
+    if (d >= left) { const f = left / d; p = [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]; break; }
+    left -= d; p = q; i++;
+  }
+  return { pt: keepRight(p, brg), brg, on: p, i };
+}
+function glide(now) {
+  requestAnimationFrame(glide);
+  if (!(S.nav && S.mode === 'car' && S.pos)) { GL.disp = null; GL.z = null; return; }
+  const dt = GL.last ? Math.min(0.1, (now - GL.last) / 1000) : 0.016; GL.last = now;
+  const pr = predicted(now);
+  if (!GL.disp || gDist(GL.disp, pr.pt) > 80) { GL.disp = pr.pt.slice(); GL.hdg = pr.brg ?? 0; }
+  const a = 1 - Math.exp(-dt / 0.2);
+  GL.disp[0] += (pr.pt[0] - GL.disp[0]) * a; GL.disp[1] += (pr.pt[1] - GL.disp[1]) * a;
+  if (pr.brg != null) { const d = ((pr.brg - GL.hdg + 540) % 360) - 180; GL.hdg = (GL.hdg + d * (1 - Math.exp(-dt / 0.4)) + 360) % 360; }
+  meMarker.setLngLat(GL.disp); meMarker.setRotation(GL.hdg);
+  // 4 times a second the route is trimmed to start under the gliding car, and the accuracy ring follows it
+  if (now - (GL.trim || 0) > 250) {
+    GL.trim = now;
+    if (pr.on && S.route) setRouteData({ type: 'LineString', coordinates: [pr.on, ...S.route.geometry.coordinates.slice(pr.i + 1)] });
+    const src = map.getSource('acc'); if (src) src.setData({ type: 'FeatureCollection', features: [circle(GL.disp[0], GL.disp[1], Math.max(S.pos.acc || 1, 1))] });
+  }
+  if (car3d && use3d()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg);
+  if (S.follow) {
+    GL.z = GL.z == null ? map.getZoom() : GL.z + (GL.zoom - GL.z) * (1 - Math.exp(-dt / 1.2));
+    map.jumpTo({ center: GL.disp, bearing: GL.hdg, pitch: 72, zoom: GL.z, padding: { top: GL.top || Math.round(innerHeight * 0.32), bottom: 0, left: 0, right: 0 } });
+  }
+}
+requestAnimationFrame(glide);
 function updateHeadingMarker() {
   meEl.classList.toggle('heading', S.heading != null);
-  meMarker.setRotation(S.heading != null ? S.heading : 0);
+  if (!gliding()) meMarker.setRotation(S.heading != null ? S.heading : 0);
   sync3d();
 }
 function circle(lng, lat, r, n = 72) {
@@ -584,6 +634,9 @@ function startCompass() {
     if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;
     else if (e.absolute && e.alpha != null) h = (360 - e.alpha) % 360;
     if (h == null) return;
+    // In a car the phone sits in a mount at any angle, so its compass would spin the car sideways at red lights:
+    // while driving (or once the car has moved) the car keeps the road's direction instead.
+    if (S.mode === 'car' && (S.nav || S.movedOnce)) return;
     if (!S.pos || (S.pos.spd || 0) < 1) { S.heading = h; updateHeadingMarker(); }
   };
   const go = () => {
