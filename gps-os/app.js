@@ -56,7 +56,8 @@ if (!window.maplibregl) {
 const map = new maplibregl.Map({
   container: 'map',
   style: STREETS,
-  center: view.center, zoom: 1.6, pitch: 0, bearing: 0,
+  // open straight where you were last seen, already at street level (no globe intro: it showed only sky on phones)
+  center: store.get('lastPos', null) || view.center, zoom: store.get('lastPos', null) ? 16.5 : Math.min(view.zoom, 15), pitch: 45, bearing: 0,
   maxPitch: 80,
   attributionControl: false,
   hash: false
@@ -340,8 +341,7 @@ let introDone = false;
 map.once('style.load', () => {
   setTimeout(() => {
     document.body.classList.add('ready');
-    if (introDone || S.pos) return; introDone = true;
-    map.flyTo({ center: view.center, zoom: view.zoom, pitch: Math.max(view.pitch, 55), bearing: view.bearing || -17, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 5200, curve: 1.6, essential: true });
+    introDone = true;
   }, 350);
 });
 map.on('moveend', () => {
@@ -458,7 +458,7 @@ function startLocation() {
 function onPosErr(e) {
   const msg = e.code === 1 ? 'Location permission denied. Allow it in your browser settings.' : e.code === 3 ? 'Still waiting for a GPS fix… go near a window or outside.' : 'Position unavailable right now.';
   toast(msg, 5000);
-  if (e.code === 1) { navigator.geolocation.clearWatch(S.watch); S.watch = null; $('gpsDot').className = 'off'; $('gpsTitle').textContent = 'Location blocked'; }
+  if (e.code === 1) { store.set('locOk', false); navigator.geolocation.clearWatch(S.watch); S.watch = null; $('gpsDot').className = 'off'; $('gpsTitle').textContent = 'Location blocked'; }
 }
 function onPos(p) {
   const c = p.coords;
@@ -472,6 +472,7 @@ function onPos(p) {
   updateHeadingMarker();
   drawAccuracy();
   showStats();
+  if (first || !onPos.saved || Date.now() - onPos.saved > 30000) { onPos.saved = Date.now(); store.set('lastPos', [+c.longitude.toFixed(6), +c.latitude.toFixed(6)]); store.set('locOk', true); }
   if (first) { introDone = true; S.follow = true; map.flyTo({ center: [c.longitude, c.latitude], zoom: Math.max(map.getZoom(), 16), pitch: 55, duration: 1800 }); }
   else if (S.follow) followCam();
   $('btnLocate').classList.toggle('follow', S.follow);
@@ -1028,5 +1029,7 @@ $('btnInstall').addEventListener('click', async () => { if (!deferredInstall) re
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* Start locating straight away if permission was already given. */
-navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') startLocation(); }).catch(() => {});
+// (the Android app's web view often can't answer the permission question, so a past success counts too)
+if (store.get('locOk', false)) startLocation();
+else navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') startLocation(); }).catch(() => {});
 }
