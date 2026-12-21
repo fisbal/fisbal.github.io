@@ -77,6 +77,25 @@
       "_note": "Builds in its own repo (web, Android, Windows, Mac, self-updating). versionCode 2000+ so it installs over the old hub-factory APK (1000+)."
     },
     {
+      "id": "tablegamesos",
+      "name": "Table Games OS",
+      "os": true,
+      "file": "TableGamesOS",
+      "pkg": "com.martinb.tablegamesos",
+      "desc": "Family card and board games online, up to 10 players, with table chat, EN/FR.",
+      "factory": true,
+      "source": {
+        "repo": "fisbal/TableGamesOS",
+        "build": "npm ci && npx vite build --base ./",
+        "path": "dist"
+      },
+      "web": "/TableGamesOS/",
+      "code": "https://github.com/fisbal/TableGamesOS",
+      "icon": "icons/tablegamesos.png",
+      "bg": "#0b0a08",
+      "iconBg": "#060605"
+    },
+    {
       "id": "solitaire",
       "name": "MarbleOS Solitaire",
       "os": true,

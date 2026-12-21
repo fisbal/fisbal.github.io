@@ -76,7 +76,12 @@ const ICONS = {
    <path d="M150 370h212" ${GS(10)}/>`],
  'eden-solitaire': ['#8a5cf0', `<path d="M256 132C256 132 146 226 146 292C146 334 178 358 210 358C232 358 247 345 253 330C251 356 240 376 220 390H292C272 376 261 356 259 330C265 345 280 358 302 358C334 358 366 334 366 292C366 226 256 132 256 132Z" ${G}/>
    <path d="M256 214L266 256L308 266L266 276L256 318L246 276L204 266L246 256Z" fill="#0b0a08"/>
-   <path d="M256 236L262 260L286 266L262 272L256 296L250 272L226 266L250 260Z" fill="#fff4c2"/>`]
+   <path d="M256 236L262 260L286 266L262 272L256 296L250 272L226 266L250 260Z" fill="#fff4c2"/>`],
+ tablegamesos: ['#1f9d72', `<g transform="rotate(-16 256 300)"><rect x="168" y="150" width="112" height="160" rx="16" ${GS(9)}/></g>
+   <g transform="rotate(14 256 300)"><rect x="232" y="150" width="112" height="160" rx="16" ${GS(9)}/></g>
+   <rect x="196" y="164" width="120" height="172" rx="17" ${G}/>
+   <path d="M256 196l14 30 33 4-24 23 6 33-29-16-29 16 6-33-24-23 33-4z" fill="#0b0a08"/>
+   <path d="M256 214l8 17 19 2-14 13 4 19-17-9-17 9 4-19-14-13 19-2z" fill="#7fe0b4"/>`]
 };
 for (const [id,[glow,body]] of Object.entries(ICONS)){
  document.body.insertAdjacentHTML('beforeend',`<svg id="${id}" width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">${DEFS}${frame(glow)}${body}</svg>`);
