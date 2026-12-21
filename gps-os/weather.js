@@ -182,7 +182,8 @@ const puff = (() => { const c = document.createElement('canvas'); c.width = c.he
     gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); }
   return c; })();
 const flake = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'), gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.85)'); gr.addColorStop(1, 'rgba(235,242,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32); return c; })();
+  // white flake with a faint cool shadow rim, so it still reads over a pale snowy map
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.42, 'rgba(255,255,255,.95)'); gr.addColorStop(0.58, 'rgba(70,84,110,.22)'); gr.addColorStop(1, 'rgba(70,84,110,0)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32); return c; })();
 const sky = Array.from({ length: 7 }, () => ({ x: Math.random(), y: rand(0.02, 0.2), s: rand(0.6, 1.3), v: rand(0.6, 1.4) }));
 
 let running = false, last = 0, bolt = null, nextBolt = 3;
@@ -284,7 +285,7 @@ function draw(dt, nav) {
       const z = 0.4 + P.z[i] * 0.9, j = MAXP - 1 - i;
       P.y[j] += (40 + 60 * pk) * z * dt / Hpx * (1 + FX.snow * 0.3); P.x[j] += (wx * 2.2 * z + Math.sin(t * 1.3 + i) * 14) * dt / Wpx;
       if (P.y[j] > 1) { P.y[j] -= 1.02; P.x[j] = Math.random(); } if (P.x[j] > 1.03) P.x[j] -= 1.06; if (P.x[j] < -0.03) P.x[j] += 1.06;
-      const r = (1.6 + 3.4 * z) * (0.8 + 0.3 * pk); g.globalAlpha = 0.5 + 0.5 * P.s[j]; g.drawImage(flake, P.x[j] * Wpx - r, P.y[j] * Hpx - r, r * 2, r * 2);
+      const r = (2.4 + 4.2 * z) * (0.8 + 0.3 * pk); g.globalAlpha = 0.5 + 0.5 * P.s[j]; g.drawImage(flake, P.x[j] * Wpx - r, P.y[j] * Hpx - r, r * 2, r * 2);
     }
     g.globalAlpha = 1;
   }
