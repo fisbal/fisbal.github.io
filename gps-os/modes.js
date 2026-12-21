@@ -471,5 +471,6 @@ function reached(step, d) {
   if (nx && d > 25 && !step?.alight && hav(me, nx.maneuver.location) < d && hav(step.maneuver.location, nx.maneuver.location) > hav(me, nx.maneuver.location)) return true;
   return null;
 }
+window.gpsDrawMe?.(); // now that the walker / vehicle drawings exist
 window.gpsModes = { plan, clear, routeShown, reached, riding, tick: () => { /* called each GPS fix; the HUD wrapper does the work */ }, modeChanged };
 })();

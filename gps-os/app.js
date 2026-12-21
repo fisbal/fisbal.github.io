@@ -418,9 +418,11 @@ const meEl = document.createElement('div'); meEl.className = 'me';
 function drawMe() {
   // walking and transit: the classic blue dot with a heading cone; bike and plane: their own top-down icon
   const k = S.mode === 'car' ? S.vehicle : S.mode === 'bike' ? 'bike' : S.mode === 'plane' ? 'plane' : riding() ? window.gpsModes.riding() : 'walker';
-  const flat = k === 'dot' ? '<b></b><i></i>' : use3d() ? '' : `<u>${window.gpsModeIcon?.(k) || vehicleSVG(FLAT[k] || k)}</u>`;
+  // (modes.js loads after this file: until then a walker or bus has no drawing yet, so show the dot, never crash)
+  const art = k === 'dot' || use3d() ? '' : window.gpsModeIcon?.(k) || (VEH[FLAT[k] || k] ? vehicleSVG(FLAT[k] || k) : '');
+  const flat = k === 'dot' || (!art && !use3d()) ? '<b></b><i></i>' : art ? `<u>${art}</u>` : '';
   meEl.innerHTML = '<s></s><s></s>' + flat;
-  meEl.classList.toggle('veh', k !== 'dot');
+  meEl.classList.toggle('veh', !flat.startsWith('<b>'));
   if (car3d && car3d.st.kind !== kind3d()) car3d.setKind(kind3d());
   sync3d();
 }
