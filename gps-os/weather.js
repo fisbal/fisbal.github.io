@@ -188,10 +188,10 @@ const sky = Array.from({ length: 7 }, () => ({ x: Math.random(), y: rand(0.02, 0
 let running = false, last = 0, bolt = null, nextBolt = 3;
 function wake() { if (!running && !reduced) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
 function frame(ts) {
-  const dt = clamp((ts - last) / 1000, 0, 0.05); last = ts;
+  const real = clamp((ts - last) / 1000, 0, 1), dt = Math.min(0.05, real); last = ts;
   if (document.hidden) { running = false; return; }
   // ease toward the target weather (a few seconds), like the sky changing for real
-  const k = Math.min(1, dt * 0.6);
+  const k = 1 - Math.exp(-real * 0.8); // by real time, so slow devices change weather as fast as quick ones
   for (const key of ['rain', 'snow', 'hail', 'cloud', 'fog', 'dark', 'storm', 'wind', 'sun', 'ice']) FX[key] += (target[key] - FX[key]) * k;
   if (W.preview && Date.now() > W.previewT) { W.preview = null; applyLive(); renderPreview(); }
   const nav = S.nav ? 0.6 : 1; // keep the road readable while driving
