@@ -4,6 +4,8 @@
    - models/concept.glb: Car Concept, Khronos glTF Sample Assets, by Eric Chadwick, CC BY 4.0 (from a CC0 model by Unity Fan).
    - models/gclass.glb: "Mercedes-Benz G-Class Free Download" by slowpoly (Sketchfab), CC BY 4.0.
    - models/jeep.glb: "JEEP COMPASS 2021" by fazt.3ds (Sketchfab), CC BY 4.0.
+   - models/walker.glb: "X Bot" animated person (walk / run / idle) from mixamo.com, as shipped in the three.js examples.
+     Shown when walking or taking transit, repainted glossy white with blue joints, animated by your real speed.
    Exposes window.Car3D once loaded and fires a 'car3d-ready' event. */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -22,7 +24,8 @@ const KINDS = {
   jeep:    { label: 'Jeep',     model: 'jeep', paint: 0xf4f4f2 },
   jeepblk: { label: 'Jeep Black', model: 'jeep', paint: 0x0a0b0d },
   jeepred: { label: 'Jeep Red', model: 'jeep', paint: 0x8e0a12 },
-  holo:    { label: 'Hologram', model: 'ferrari', holo: true }
+  holo:    { label: 'Hologram', model: 'ferrari', holo: true },
+  walker:  { label: 'Walker',   model: 'walker', person: true }
 };
 const BASE = new URL('.', import.meta.url).href;
 const v3 = () => new THREE.Vector3();
@@ -32,7 +35,7 @@ const draco = new DRACOLoader().setDecoderPath('https://unpkg.com/three@0.187.0/
 const loader = new GLTFLoader().setDRACOLoader(draco);
 const cache = {};
 function loadModel(name) {
-  if (!cache[name]) cache[name] = loader.loadAsync(BASE + `models/${name}.glb`).then(g => normalise(g.scene, name));
+  if (!cache[name]) cache[name] = loader.loadAsync(BASE + `models/${name}.glb`).then(g => name === 'walker' ? person(g) : normalise(g.scene, name));
   return cache[name];
 }
 let aoTex;
@@ -62,6 +65,23 @@ function normalise(root, name) {
   return wrap;
 }
 
+/* An animated person: 1.8 m tall, facing +z, glossy white with blue joints (like a premium map's walking figure). */
+function person(g) {
+  const root = g.scene, wrap = new THREE.Group(); wrap.add(root);
+  const size = new THREE.Box3().setFromObject(root).getSize(v3()), f = 1.8 / size.y;
+  root.scale.multiplyScalar(f);
+  const skin = new THREE.MeshPhysicalMaterial({ color: 0xf4f6fa, metalness: 0.1, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 });
+  const joints = new THREE.MeshPhysicalMaterial({ color: 0x0a5cff, metalness: 0.35, roughness: 0.3, clearcoat: 1, emissive: 0x0a2a80, emissiveIntensity: 0.35 });
+  root.traverse(o => { if (o.isMesh) { o.material = /joint/i.test(o.material?.name || '') ? joints : skin; o.frustumCulled = false; } });
+  const sh = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
+  sh.rotation.x = -Math.PI / 2; sh.position.y = 0.01; wrap.add(sh);
+  const mixer = new THREE.AnimationMixer(root), act = {};
+  for (const n of ['idle', 'walk', 'run']) { const c = g.animations.find(a => a.name.toLowerCase() === n); if (c) { act[n] = mixer.clipAction(c); act[n].play(); act[n].weight = n === 'idle' ? 1 : 0; } }
+  // `length` drives the on-screen size: a person reads well a bit smaller than a car
+  wrap.userData = { length: 1.15, width: 0.6, height: 1.8, model: 'walker', person: true, mixer, act };
+  return wrap;
+}
+
 /* ---------- dressing a model as a given vehicle ---------- */
 let glowTex;
 function glowTexture() {
@@ -79,6 +99,7 @@ function glow(color, size, x, y, z) {
 const emissive = (c, i = 4) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i });
 
 function dress(base, kind) {
+  if (base.userData.person) return base; // animated, used as is (skinned meshes are not cloned)
   const k = KINDS[kind], car = base.clone(true), { length: L, width: W, height: H } = base.userData;
   car.userData = { ...base.userData };
   if (base.userData.model === 'ferrari') {
@@ -130,7 +151,7 @@ function dress(base, kind) {
 
 /* ---------- map layer ---------- */
 function create(map) {
-  const st = { kind: 'sport', lng: null, lat: null, hdg: 0, shown: { lng: null, lat: null, hdg: 0 }, visible: false };
+  const st = { kind: 'sport', lng: null, lat: null, hdg: 0, shown: { lng: null, lat: null, hdg: 0 }, visible: false, speed: 0, t: 0 };
   let renderer, scene, camera, car, envRT, want = 0;
   const layer = {
     id: 'gpsos-car3d', type: 'custom', renderingMode: '3d',
@@ -162,6 +183,16 @@ function create(map) {
     car.scale.set(-scale, scale, scale); // undo the mirror in getMatrixForModel so faces are not culled
     car.rotation.y = -s.hdg * Math.PI / 180 + Math.PI;
     const now = performance.now();
+    const P = car.userData;
+    if (P.person) {
+      // idle when standing, walk, then run, blended by the real GPS speed; stride matches the speed
+      const dt = Math.min(0.1, st.t ? (now - st.t) / 1000 : 0), v = st.speed || 0;
+      const w = v < 0.4 ? [1, 0, 0] : v < 2.6 ? [0, 1, 0] : [0, 0, 1];
+      ['idle', 'walk', 'run'].forEach((n, i) => { const a = P.act[n]; if (a) a.weight += (w[i] - a.weight) * Math.min(1, dt * 5); });
+      P.mixer.timeScale = v < 0.4 ? 1 : v < 2.6 ? Math.max(0.7, Math.min(1.5, v / 1.4)) : Math.max(0.8, Math.min(1.6, v / 3.5));
+      P.mixer.update(dt);
+    }
+    st.t = now;
     car.traverse(o => { if (o.userData.flash != null) o.visible = (Math.floor(now / 350) % 2) === o.userData.flash; });
     const full = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(new THREE.Matrix4().fromArray(map.transform.getMatrixForModel([s.lng, s.lat], alt)));
     // Recover the real eye position so reflections and shading see the car from the map's camera.
@@ -186,6 +217,7 @@ function create(map) {
   }
   return {
     layer, st, setKind,
+    setSpeed(v) { st.speed = v || 0; },
     setPose(lng, lat, hdg) { st.lng = lng; st.lat = lat; if (hdg != null) st.hdg = hdg; st.visible = true; map.triggerRepaint(); },
     hide() { st.visible = false; map.triggerRepaint(); }
   };
@@ -199,7 +231,7 @@ async function thumbnails(size = 320) {
   const sc = new THREE.Scene(), pm = new THREE.PMREMGenerator(r);
   sc.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
   const out = {};
-  for (const k of Object.keys(KINDS)) {
+  for (const k of Object.keys(KINDS).filter(k => !KINDS[k].person)) {
     const v = dress(await loadModel(KINDS[k].model), k), L = v.userData.length;
     const cam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 200);
     cam.position.set(L * 1.1, L * 0.62, L * 1.2); cam.lookAt(0, 0.45, 0);

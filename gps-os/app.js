@@ -410,18 +410,24 @@ function vehicleSVG(k) {
 const PICK = [['dot', 'Dot'], ['sport', 'Sport'], ['black', 'Black'], ['pearl', 'Pearl'], ['blue', 'Blue'], ['taxi', 'Taxi'], ['police', 'Police'], ['concept', 'Concept'], ['gclass', 'G-Class'], ['jeep', 'Jeep'], ['jeepblk', 'Jeep Black'], ['jeepred', 'Jeep Red'], ['holo', 'Hologram']];
 const FLAT = { sport: 'car', black: 'car', pearl: 'car', blue: 'car', concept: 'car', gclass: 'car', jeep: 'car', jeepblk: 'car', jeepred: 'car', holo: 'car' };
 let car3d = null;
-const use3d = () => car3d && S.vehicle !== 'dot' && S.mode === 'car';
+// the 3D figure that moves for you: your car, or a walking person on foot and on transit (until you board)
+const riding = () => S.mode === 'transit' && !!window.gpsModes?.riding?.();
+const use3d = () => car3d && (S.mode === 'car' ? S.vehicle !== 'dot' : S.mode === 'foot' || (S.mode === 'transit' && !riding()));
+const kind3d = () => (S.mode === 'car' ? use3dKind() : 'walker');
 const meEl = document.createElement('div'); meEl.className = 'me';
 function drawMe() {
   // walking and transit: the classic blue dot with a heading cone; bike and plane: their own top-down icon
-  const k = S.mode === 'car' ? S.vehicle : S.mode === 'bike' ? 'bike' : S.mode === 'plane' ? 'plane' : 'dot';
+  const k = S.mode === 'car' ? S.vehicle : S.mode === 'bike' ? 'bike' : S.mode === 'plane' ? 'plane' : riding() ? window.gpsModes.riding() : 'walker';
   const flat = k === 'dot' ? '<b></b><i></i>' : use3d() ? '' : `<u>${window.gpsModeIcon?.(k) || vehicleSVG(FLAT[k] || k)}</u>`;
   meEl.innerHTML = '<s></s><s></s>' + flat;
   meEl.classList.toggle('veh', k !== 'dot');
+  if (car3d && car3d.st.kind !== kind3d()) car3d.setKind(kind3d());
   sync3d();
 }
+window.gpsDrawMe = () => { drawMe(); updateHeadingMarker(); };
 function sync3d() {
   if (!car3d) return;
+  car3d.setSpeed?.(S.pos?.spd);
   if (use3d() && S.pos) { if (gliding()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg); else car3d.setPose(S.pos.lng, S.pos.lat, S.heading ?? 0); } else car3d.hide();
 }
 function drawPicker() {
@@ -431,14 +437,14 @@ drawPicker();
 $('vehGrid').addEventListener('click', e => {
   const b = e.target.closest('button[data-v]'); if (!b) return;
   S.vehicle = b.dataset.v; store.set('vehicle', S.vehicle);
-  if (use3d()) car3d.setKind(S.vehicle);
+  if (use3d()) car3d.setKind(kind3d());
   drawMe(); updateHeadingMarker();
   for (const x of $('vehGrid').children) x.setAttribute('aria-pressed', String(x === b));
 });
 function setup3d() {
   if (car3d || !window.Car3D) return;
   try {
-    car3d = Car3D.create(map); window.gpsCar = car3d; car3d.setKind(use3dKind());
+    car3d = Car3D.create(map); window.gpsCar = car3d; car3d.setKind(kind3d());
     ensureCarLayer();
     drawMe();
   } catch (err) { console.warn('3D vehicles unavailable', err); car3d = null; }

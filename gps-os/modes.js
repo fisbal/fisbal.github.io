@@ -425,7 +425,9 @@ if (window.gpsHud) {
 }
 
 /* ---------- markers for the person ---------- */
-window.gpsModeIcon = k => k === 'plane' ? `<svg viewBox="0 0 48 48" width="44" height="44"><path d="M42 31v-3.6L26.8 17.8V8a2.8 2.8 0 0 0-5.6 0v9.8L6 27.4V31l15.2-4.6v9.2l-4 3V42l6.8-2 6.8 2v-3.4l-4-3v-9.2Z" fill="#fff" stroke="#1b4fa8" stroke-width="1.6" stroke-linejoin="round"/></svg>` : null;
+// flat markers (the walker is 3D when the 3D engine is loaded; this is its stand-in)
+const pin = (bg, svg) => `<svg viewBox="0 0 48 48" width="46" height="46"><circle cx="24" cy="24" r="20" fill="${bg}" stroke="#fff" stroke-width="3.5"/><g transform="translate(11 11) scale(1.08)" color="#fff">${svg.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g></svg>`;
+window.gpsModeIcon = k => k === 'walker' ? pin('#0a5cff', ICON.walk) : ICON[k] && k !== 'plane' && k !== 'walk' ? pin(DEF[k] || '#0a5cff', ICON[k]) : k === 'plane' ? `<svg viewBox="0 0 48 48" width="44" height="44"><path d="M42 31v-3.6L26.8 17.8V8a2.8 2.8 0 0 0-5.6 0v9.8L6 27.4V31l15.2-4.6v9.2l-4 3V42l6.8-2 6.8 2v-3.4l-4-3v-9.2Z" fill="#fff" stroke="#1b4fa8" stroke-width="1.6" stroke-linejoin="round"/></svg>` : null;
 
 function clear() {
   M.gen++; M.flight = null; cancelAnimationFrame(M.anim);
@@ -448,6 +450,14 @@ function distTo(p, c) {
   }
   return best;
 }
+// on board a bus/metro/train right now? (the map then shows that vehicle instead of the walking figure)
+function riding() {
+  const r = S.route, t = r?.trip; if (!S.nav || t?.kind !== 'transit') return null;
+  const s = r.steps[S.stepIdx]; if (!s?.alight) return null;
+  const k = kindOf(t.legs[s.ride].mode); return ['bus', 'train', 'metro', 'tram', 'ferry'].includes(k) ? k : 'bus';
+}
+let wasRiding = null;
+setInterval(() => { const k = riding(); if (k !== wasRiding) { wasRiding = k; window.gpsDrawMe?.(); } }, 1000);
 function reached(step, d) {
   const r = S.route, t = r?.trip; if (!t || !S.pos) return null;
   const me = [S.pos.lng, S.pos.lat];
@@ -461,5 +471,5 @@ function reached(step, d) {
   if (nx && d > 25 && !step?.alight && hav(me, nx.maneuver.location) < d && hav(step.maneuver.location, nx.maneuver.location) > hav(me, nx.maneuver.location)) return true;
   return null;
 }
-window.gpsModes = { plan, clear, routeShown, reached, tick: () => { /* called each GPS fix; the HUD wrapper does the work */ }, modeChanged };
+window.gpsModes = { plan, clear, routeShown, reached, riding, tick: () => { /* called each GPS fix; the HUD wrapper does the work */ }, modeChanged };
 })();
