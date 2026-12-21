@@ -294,7 +294,7 @@ function neonize() {
   }
   if (map.getLayer('acc-fill')) { set('acc-fill', 'fill-color', '#2fd3ff'); set('acc-line', 'line-color', '#2fd3ff'); }
 }
-const MODE_COLOR = { car: ['#0436a8', '#2f8bff'], bike: ['#00703f', '#19d27c'], foot: ['#5a1aa8', '#b06cff'] };
+const MODE_COLOR = { car: ['#0436a8', '#2f8bff'], bike: ['#00703f', '#19d27c'], foot: ['#5a1aa8', '#b06cff'], transit: ['#0b5d3b', '#16a36a'], plane: ['#0c2f6e', '#4aa3ff'] };
 function colorRoute() {
   const c = S.style === 'neon' ? (S.mode === 'car' ? ['#7a2c00', '#ff8a1f'] : S.mode === 'bike' ? ['#00525e', '#2fe6ff'] : ['#5e0a5a', '#ff4fd8']) : (MODE_COLOR[S.mode] || MODE_COLOR.car);
   if (!map.getLayer('route-line')) return;
@@ -410,12 +410,14 @@ function vehicleSVG(k) {
 const PICK = [['dot', 'Dot'], ['sport', 'Sport'], ['black', 'Black'], ['pearl', 'Pearl'], ['blue', 'Blue'], ['taxi', 'Taxi'], ['police', 'Police'], ['concept', 'Concept'], ['gclass', 'G-Class'], ['jeep', 'Jeep'], ['jeepblk', 'Jeep Black'], ['jeepred', 'Jeep Red'], ['holo', 'Hologram']];
 const FLAT = { sport: 'car', black: 'car', pearl: 'car', blue: 'car', concept: 'car', gclass: 'car', jeep: 'car', jeepblk: 'car', jeepred: 'car', holo: 'car' };
 let car3d = null;
-const use3d = () => car3d && S.vehicle !== 'dot';
+const use3d = () => car3d && S.vehicle !== 'dot' && S.mode === 'car';
 const meEl = document.createElement('div'); meEl.className = 'me';
 function drawMe() {
-  const flat = S.vehicle === 'dot' ? '<b></b><i></i>' : use3d() ? '' : `<u>${vehicleSVG(FLAT[S.vehicle] || S.vehicle)}</u>`;
+  // walking and transit: the classic blue dot with a heading cone; bike and plane: their own top-down icon
+  const k = S.mode === 'car' ? S.vehicle : S.mode === 'bike' ? 'bike' : S.mode === 'plane' ? 'plane' : 'dot';
+  const flat = k === 'dot' ? '<b></b><i></i>' : use3d() ? '' : `<u>${window.gpsModeIcon?.(k) || vehicleSVG(FLAT[k] || k)}</u>`;
   meEl.innerHTML = '<s></s><s></s>' + flat;
-  meEl.classList.toggle('veh', S.vehicle !== 'dot');
+  meEl.classList.toggle('veh', k !== 'dot');
   sync3d();
 }
 function sync3d() {
@@ -550,6 +552,10 @@ function followCam() {
     // driving camera: low and close behind the car, the car in the lower third, the road ahead filling the screen.
     // The centre is pinned to the ground height under the car, so hills and terrain don't push the car off screen.
     opts.bearing = S.heading; opts.pitch = 60; opts.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)); opts.easing = t => t;
+    // walking: close over the shoulder; bike: a bit higher; bus/train: see the next stops; plane: see the land below
+    const M = { foot: [18.6, 55], bike: [18, 58], transit: [16.4, 50], plane: [8.5, 45] }[S.mode];
+    if (M) { opts.zoom = M[0]; opts.pitch = M[1]; if (S.mode === 'transit') opts.zoom = Math.max(15, 17.2 - (S.pos.spd || 0) / 12); }
+    if (S.mode === 'plane' && (S.pos.spd || 0) < 45) { opts.zoom = Math.max(16, Math.min(18, 18 - (S.pos.spd || 0) / 16)); opts.pitch = 58; } // driving to the airport
     const top = Math.round(innerHeight * (innerWidth >= 760 ? 0.36 : 0.32));
     opts.padding = { top, bottom: 0, left: 0, right: 0 };
     // (easeTo ignores elevation in MapLibre 5, so set it first with a jump, then glide)
@@ -815,19 +821,31 @@ map.on('touchstart', e => { if (e.originalEvent.touches.length !== 1) return; cl
 for (const ev of ['touchend', 'touchmove', 'touchcancel', 'movestart']) map.on(ev, () => clearTimeout(lp));
 
 /* ---------- routing (OSRM) ---------- */
-for (const b of $('modeSeg').children) {
-  b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode));
-  b.addEventListener('click', () => {
-    S.mode = b.dataset.mode; store.set('mode', S.mode);
-    for (const x of $('modeSeg').children) x.setAttribute('aria-pressed', String(x === b));
-    colorRoute();
-  });
+if (!['car', 'foot', 'bike', 'transit', 'plane'].includes(S.mode)) S.mode = 'car';
+const modeBtns = () => document.querySelectorAll('.modeSeg button[data-mode]');
+function setMode(m, replan) {
+  if (S.nav) return;
+  S.mode = m; store.set('mode', m);
+  for (const x of modeBtns()) x.setAttribute('aria-pressed', String(x.dataset.mode === m));
+  document.body.dataset.mode = m;
+  colorRoute(); drawMe(); updateHeadingMarker(); applyTerrain();
+  window.gpsModes?.modeChanged(m);
+  if (replan && S.route?.dest) routeTo(S.route.dest);
 }
+document.body.dataset.mode = S.mode;
+for (const b of modeBtns()) {
+  b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode));
+  b.addEventListener('click', () => setMode(b.dataset.mode, !!b.closest('#routeCard')));
+}
+window.gpsSetMode = setMode;
 $('btnRoute').addEventListener('click', () => routeTo(S.place));
 async function routeTo(dest, quiet) {
   if (!dest) return;
   let from = S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, fromLabel = 'From your location';
   if (!from) { const c = map.getCenter(); from = { lng: c.lng, lat: c.lat }; fromLabel = 'From the map centre (turn on location to route from you)'; }
+  window.gpsModes?.clear();
+  // bus, metro and train (Transitous) and flights (great circle) are planned in modes.js
+  if ((S.mode === 'transit' || S.mode === 'plane') && window.gpsModes) return gpsModes.plan(from, dest, fromLabel, quiet);
   const url = `${ROUTER(S.mode)}${from.lng},${from.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`;
   try {
     let j = null;
@@ -856,11 +874,20 @@ async function routeTo(dest, quiet) {
 }
 function useRoute(r, from, dest) {
   // draw the route from the car itself, even when the GPS puts you a few metres off the road
-  if (from && hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
+  if (from && !r.trip && hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
   S.routeIdx = null;
   S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: r.legs.flatMap(l => l.steps), dest, traffic: r.traffic };
-  setRouteData(r.geometry); colorRoute();
+  setRouteData(r.trip ? { type: 'LineString', coordinates: [] } : r.geometry); colorRoute(); // trips draw their own coloured legs
 }
+// a bus/train trip or a flight, shaped like an OSRM route (steps with their own text and icons), from modes.js
+window.gpsSetTrip = (r, from, dest, label, quiet) => {
+  window.gpsTraffic?.show(null);
+  useRoute(r, from, dest); S.route.trip = r.trip; renderRoute(label);
+  if (!quiet) {
+    const c = r.geometry.coordinates, b = c.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(c[0], c[0])), wide = innerWidth >= 760;
+    map.fitBounds(b, { padding: wide ? { top: 80, bottom: 60, left: 430, right: 80 } : { top: 90, bottom: innerHeight * 0.5, left: 40, right: 40 }, pitch: S.mode === 'plane' ? 0 : 30, bearing: 0, maxZoom: 16, duration: 1400 });
+  }
+};
 // switch to another route (a choice in the route card, or a faster one found while driving)
 window.gpsUseRoute = (r, driving) => {
   const dest = S.route?.dest; if (!dest) return;
@@ -872,6 +899,7 @@ function setRouteData(g) { map.getSource('route')?.setData({ type: 'Feature', ge
 
 const ICON = { left: '↰', right: '↱', 'sharp left': '↰', 'sharp right': '↱', 'slight left': '↖', 'slight right': '↗', straight: '↑', uturn: '↶' };
 function stepIcon(s) {
+  if (s.icon) return s.icon;
   const t = s.maneuver.type;
   if (t === 'arrive') return '⚑';
   if (t === 'depart') return '●';
@@ -879,6 +907,7 @@ function stepIcon(s) {
   return ICON[s.maneuver.modifier] || '↑';
 }
 function stepText(s) {
+  if (s.text) return s.text;
   if (window.gpsI18n) return gpsI18n.stepText(s);
   const m = s.maneuver, road = s.name || s.ref || '', mod = m.modifier || '';
   const onto = road ? ` onto ${road}` : '';
@@ -899,10 +928,11 @@ function dirWord(b) { return ['north', 'northeast', 'east', 'southeast', 'south'
 function renderRoute(fromLabel) {
   const r = S.route;
   $('rTime').textContent = fmtTime(r.duration);
-  $('rDist').textContent = fmtDist(r.distance) + ' · ' + { car: 'by car', bike: 'by bike', foot: 'on foot' }[S.mode];
+  $('rDist').textContent = fmtDist(r.distance) + ' · ' + ({ car: 'by car', bike: 'by bike', foot: 'on foot', transit: 'by transit', plane: 'by plane' }[S.mode] || '');
   $('rFrom').textContent = fromLabel;
   $('steps').innerHTML = r.steps.map((s, i) => `<li data-i="${i}"><i>${stepIcon(s)}</i><div>${esc(stepText(s))}<small>${s.distance ? fmtDist(s.distance) : ''}</small></div></li>`).join('');
   $('placeCard').hidden = true; $('routeCard').hidden = false; $('gpsCard').hidden = true;
+  window.gpsModes?.routeShown(r);
 }
 $('steps').addEventListener('click', e => {
   const li = e.target.closest('li[data-i]'); if (!li || S.nav) return;
@@ -911,7 +941,7 @@ $('steps').addEventListener('click', e => {
 $('btnEnd').addEventListener('click', endRoute);
 window.gpsEndRoute = () => endRoute(); window.gpsSay = t => say(t); window.gpsToast = (m, ms) => toast(m, ms); window.gpsRouteTo = (d, q) => routeTo(d, q);
 function endRoute() {
-  stopNav(); S.route = null; setRouteData({ type: 'LineString', coordinates: [] });
+  stopNav(); S.route = null; setRouteData({ type: 'LineString', coordinates: [] }); window.gpsModes?.clear();
   $('routeCard').hidden = true; closePlace();
 }
 
@@ -974,11 +1004,13 @@ function skipCount(step, prev, d) {
 function navTick() {
   const r = S.route; if (!r) return;
   const me = [S.pos.lng, S.pos.lat];
+  const MD = { car: [60, 400, 35], bike: [30, 160, 35], foot: [15, 70, 30], transit: [40, 300, 150], plane: [3000, 30000, 1e9] }[S.mode] || [60, 400, 35];
   if (hav(me, [r.dest.lng, r.dest.lat]) < 30) { { const t = window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived'; say(t); toast(t); } stopNav(); return; }
   const step = r.steps[S.stepIdx];
   if (step) {
     const d = hav(me, step.maneuver.location);
-    if (d < Math.max(20, S.pos.acc)) { S.stepIdx = Math.min(S.stepIdx + 1, r.steps.length - 1); showStep(); return; }
+    const hit = window.gpsModes?.reached?.(step, d);
+    if (hit ?? d < Math.max(S.mode === 'plane' && step.flight ? 3000 : S.mode === 'foot' ? 10 : 20, S.pos.acc)) { S.stepIdx = Math.min(S.stepIdx + 1, r.steps.length - 1); showStep(); return; }
     // Time to the turn: live speed, or the road's own average speed from the route when slow or unknown.
     const prev = r.steps[S.stepIdx - 1], vRoad = prev && prev.duration > 0 ? prev.distance / prev.duration : 13.9;
     const v = (S.pos.spd || 0) > 3 ? S.pos.spd * 0.7 + vRoad * 0.3 : vRoad, secs = d / Math.max(2, v);
@@ -990,15 +1022,17 @@ function navTick() {
     const I = window.gpsI18n, inTxt = (w, t) => I ? I.t('in')(w, t) : `In ${w}, ${t}`;
     const tell = (key, txt) => { if (!S.spoken[S.stepIdx + key]) { S.spoken[S.stepIdx + key] = 1; say(txt); } };
     const sx = skip ? '. ' + skip : '';
-    if (d < 60) tell('now', stepText(step));
-    else if (d < 400 && secs > 25) tell('soon', inTxt(fmtDist(d), stepText(step)) + sx);
-    else if (d < 400) { S.spoken[S.stepIdx + 'soon'] = 1; tell('last', inTxt(fmtDist(d), stepText(step)) + sx); }
+    if (d < MD[0]) tell('now', stepText(step));
+    else if (d < MD[1] && secs > 25) tell('soon', inTxt(fmtDist(d), stepText(step)) + sx);
+    else if (d < MD[1]) { S.spoken[S.stepIdx + 'soon'] = 1; tell('last', inTxt(fmtDist(d), stepText(step)) + sx); }
+    else if (S.mode === 'plane') { /* flights: the progress card speaks, not turn reminders */ }
     else if (secs <= 65) tell('1min', inTxt(I ? I.t('min')(1) : 'one minute', stepText(step)) + ` (${fmtDist(d)})` + sx);
     else if (secs <= 125 && d > 1500) tell('2min', inTxt(I ? I.t('min')(2) : '2 minutes', stepText(step)));
   }
   const off = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates);
-  S.offCount = off > Math.max(35, S.pos.acc * 1.3) ? S.offCount + 1 : 0; // react fast: 2 fixes off the route (about 2 s) triggers a new route
-  if (S.offCount >= 2 && Date.now() - S.lastReroute > 8000) {
+  S.offCount = off > Math.max(MD[2], S.pos.acc * 1.3) ? S.offCount + 1 : 0; // react fast: 2 fixes off the route (about 2 s) triggers a new route
+  window.gpsModes?.tick(me);
+  if (S.offCount >= 2 && Date.now() - S.lastReroute > (S.mode === 'transit' ? 60000 : 8000)) {
     S.lastReroute = Date.now(); S.offCount = 0; { const t = window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t); }
     routeTo(r.dest, true).then(() => { if (S.route) { S.stepIdx = 1; S.spoken = {}; showStep(); } });
   }

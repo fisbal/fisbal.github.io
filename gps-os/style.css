@@ -347,3 +347,66 @@ body.hudOn #shiftChip{top:auto;bottom:calc(96px + var(--safe-b))}
 body.nearOn #shiftChip{display:none}
 body.neon #npChips button[aria-selected=true]{box-shadow:0 0 16px color-mix(in srgb,var(--cc) 70%,transparent)}
 body.neon .npBadge{box-shadow:0 0 14px color-mix(in srgb,var(--cc) 60%,transparent)}
+/* travel modes: Car / Walk / Bike / Transit / Plane */
+.modeSeg{--seg-bg:light-dark(#eef1f5,#1b2029)}
+.modeSeg button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;padding:4px 2px;font-size:11.5px;color:var(--ink)}
+.modeSeg button svg{width:22px;height:22px;flex:none}
+.modeSeg button[aria-pressed=true]{--seg-bg:var(--blue);box-shadow:0 2px 8px rgba(10,92,255,.35)}
+body.neon .modeSeg button[aria-pressed=true]{--seg-bg:#ff5a3d}
+#modeSeg2{margin:2px 0 6px}
+body.nav #modeSeg2{display:none}
+.tExtra{margin:4px 2px 2px;font-size:13px;color:var(--muted)}
+/* transit */
+.tWhen{display:flex;gap:6px;margin:6px 0}
+.tWhen select,.tWhen input{min-height:36px;border-radius:10px;border:1px solid var(--line);background:light-dark(#fff,#151a22);color:var(--ink);padding:0 8px;font:inherit;font-size:13.5px}
+.tWhen input{flex:1;min-width:0}
+.tOpts{display:flex;flex-direction:column;gap:6px;margin:6px 0 4px}
+.tOpt{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;padding:10px 12px;border-radius:14px;background:light-dark(#f4f6f9,#171c25);border:2px solid transparent;color:var(--ink)}
+.tOpt.on{border-color:var(--blue);background:light-dark(#eef4ff,#16223b)}
+.tChips{display:flex;flex-wrap:wrap;align-items:center;gap:3px;min-width:0}
+.tSep{font-style:normal;color:var(--muted);font-size:13px}
+.tTimes{text-align:right;flex:none;display:flex;flex-direction:column}
+.tTimes b{font-size:16px}
+.tTimes span{font-size:12px;color:var(--muted)}
+.tTimes em{font-style:normal;color:#12a150;font-weight:700}
+.tBadge{display:inline-flex;align-items:center;gap:3px;border-radius:7px;padding:2px 7px 2px 4px;font-size:13px;font-weight:800;line-height:20px;white-space:nowrap;box-shadow:inset 0 -1px 0 rgba(0,0,0,.18)}
+.tBadge svg{width:17px;height:17px;flex:none}
+.tBadge.walk{background:transparent;color:var(--muted);box-shadow:none;padding:2px 0}
+.tBadge.walk small{font-size:11px;font-weight:700}
+#steps li.tl{position:relative}
+#steps li.tl.ride{border-left:5px solid var(--lc);padding-left:8px;border-radius:0}
+#steps li.tl.off{border-left:5px solid var(--lc);padding-left:8px}
+#steps li.tl b{display:block;font-size:14.5px}
+#steps li.tl i .tBadge{font-size:12px;padding:1px 5px 1px 3px}
+#steps li.tl i{width:auto;min-width:28px}
+#hudArrow .hudBadge{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+#hudArrow .hudBadge .tBadge{font-size:18px;padding:4px 9px 4px 6px;border-radius:10px;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+#hudArrow .hudBadge .tBadge svg{width:24px;height:24px}
+#hudArrow .hudBadge.plane svg{width:46px;height:46px;color:#fff}
+#hudToward.tExtraHud{font-weight:700;color:#ffd75e}
+/* plane */
+.fCard{background:linear-gradient(160deg,#0c2f6e,#123f8f 55%,#1a73e8);color:#fff;border-radius:18px;padding:14px;margin:8px 0;box-shadow:0 8px 24px rgba(12,47,110,.35)}
+.fRow{display:flex;align-items:center;gap:10px}
+.fRow>div:first-child,.fRow>div:last-child{display:flex;flex-direction:column;min-width:64px}
+.fRow>div:last-child{text-align:right}
+.fRow b{font-size:28px;letter-spacing:.5px;line-height:1}
+.fRow small{font-size:12px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px}
+.fLine{flex:1;position:relative;display:flex;flex-direction:column;align-items:center}
+.fLine i{position:absolute;left:0;right:0;top:12px;border-top:2px dashed rgba(255,255,255,.6)}
+.fLine svg{width:26px;height:26px;transform:rotate(90deg);background:#123f8f;border-radius:50%;padding:1px;position:relative}
+.fLine span{font-size:12.5px;font-weight:700;margin-top:2px}
+.fBar{display:flex;gap:3px;margin:12px 0 6px;height:24px}
+.fBar span{display:flex;align-items:center;justify-content:center;min-width:26px;border-radius:6px;background:rgba(255,255,255,.18);font-size:11px;font-weight:700;overflow:hidden}
+.fBar span.air{background:rgba(255,215,94,.3)}
+.fBar span.fly{background:rgba(255,255,255,.38)}
+.fBar svg{width:15px;height:15px}
+.fBar .fly svg{transform:rotate(90deg)}
+.fCard .muted{color:rgba(255,255,255,.8)}
+.fAps{display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}
+.fAps>span{font-size:12px;opacity:.8;width:52px}
+.tAp{display:flex;flex-direction:column;align-items:center;padding:4px 10px;border-radius:10px;background:rgba(255,255,255,.12);color:#fff;border:1.5px solid transparent;line-height:1.15}
+.tAp b{font-size:14px}
+.tAp small{font-size:10.5px;opacity:.8}
+.tAp.on{border-color:#ffd75e;background:rgba(255,215,94,.2)}
+.fCard .wide{display:flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#0c2f6e;margin-top:10px}
+.fCard .wide svg{width:20px;height:20px}

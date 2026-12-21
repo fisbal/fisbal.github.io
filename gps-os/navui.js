@@ -226,6 +226,7 @@ function parseMax(v) {
   return zone ? { n: zone, mph: v.startsWith('US') } : null;
 }
 async function lookupLimit(lat, lng) {
+  if (window.gpsS?.mode !== 'car') { SPD.limit = null; return; } // speed limits are for drivers (not walkers, riders or planes)
   if (SPD.busy || !navigator.onLine) return;
   if (SPD.at && Date.now() - SPD.t < 20000 && hav([lng, lat], SPD.at) < 250) return;
   SPD.busy = true; SPD.t = Date.now(); SPD.at = [lng, lat];
