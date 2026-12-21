@@ -32,6 +32,9 @@ const REGIE = 'https://regieessencequebec.ca/stations.geojson.gz';
 const CATS = [
   { k: 'gas', ic: '⛽', en: 'Gas', fr: 'Essence', color: '#0a5cff' },
   { k: 'food', ic: '🍔', en: 'Food', fr: 'Restos', color: '#ff6a00' },
+  { k: 'grocery', ic: '🛒', en: 'Groceries', fr: 'Épicerie', color: '#2e9d3a' },
+  { k: 'shop', ic: '🏬', en: 'Stores', fr: 'Magasins', color: '#c2185b' },
+  { k: 'emerg', ic: '🚑', en: 'Emergency', fr: 'Urgence', color: '#e11d2e' },
   { k: 'park', ic: '🅿️', en: 'Parking', fr: 'Stationnement', color: '#3b5bdb' },
   { k: 'rest', ic: '🛣️', en: 'Rest stops', fr: 'Haltes', color: '#0f9d8a' },
   { k: 'ev', ic: '⚡', en: 'EV charge', fr: 'Recharge', color: '#12a150' },
@@ -40,7 +43,7 @@ const CATS = [
 const CAT = Object.fromEntries(CATS.map(c => [c.k, c]));
 const T = {
   cat: store.get('nearCat', 'gas'), ctx: 'here', items: [], sel: null, busy: false, gen: 0,
-  fuel: store.get('nearFuel', 'reg'), sort: store.get('nearSort', 'deal'), foodKind: 'all', freeOnly: false,
+  sub: 'all', brand: '', fuel: store.get('nearFuel', 'reg'), sort: store.get('nearSort', 'deal'), foodKind: 'all', freeOnly: false,
   fill: store.get('nearFill', 40), cons: store.get('drvCons', 8.5), info: '', origin: null
 };
 
@@ -239,11 +242,32 @@ async function searchGas(pts, origin) {
   return { items, info };
 }
 
+// a store chain by name (Costco, Walmart, Maxi…) within 30 km, or along the route
+const brandQ = (pts, key) => { const b = T.brand.replace(/[^\p{L}\p{N} '&.-]/gu, ''), a = aroundClause(pts ? 2000 : 30000, pts);
+  return `nwr[${key}][~"^(name|brand)$"~"${b}",i]${a};`; };
+const BRANDS = {
+  grocery: ['Maxi', 'IGA', 'Metro', 'Super C', 'Provigo', 'Costco', 'Walmart', 'Adonis'],
+  shop: ['Costco', 'Walmart', 'Canadian Tire', 'Dollarama', 'Home Depot', 'Rona', 'Best Buy', 'Winners', 'Jean Coutu']
+};
+// filters under each tab: [value, English, French, test(tags)]
+const SUBS = {
+  grocery: [['all', 'All', 'Tout'], ['super', 'Supermarkets', 'Supermarchés', t => /supermarket|wholesale/.test(t.shop)], ['conv', 'Convenience', 'Dépanneurs', t => t.shop === 'convenience'], ['fresh', 'Bakery · butcher', 'Boulangerie · boucherie', t => /bakery|butcher|greengrocer|deli|seafood|cheese/.test(t.shop)], ['open', 'Open now', 'Ouvert', t => openNow(t.opening_hours) === true]],
+  shop: [['all', 'All', 'Tout'], ['big', 'Big stores', 'Grandes surfaces', t => /department_store|wholesale|mall|variety_store/.test(t.shop)], ['hw', 'Hardware · auto', 'Quincaillerie · auto', t => /doityourself|hardware|car_parts|garden_centre/.test(t.shop)], ['elec', 'Electronics', 'Électronique', t => t.shop === 'electronics'], ['open', 'Open now', 'Ouvert', t => openNow(t.opening_hours) === true]],
+  emerg: [['all', 'All', 'Tout'], ['er', 'Hospitals', 'Hôpitaux', t => t.amenity === 'hospital'], ['ph', 'Pharmacies', 'Pharmacies', t => t.amenity === 'pharmacy' || /pharmacy/.test(t.healthcare || '') || t.shop === 'chemist'], ['cl', 'Clinics', 'Cliniques', t => /clinic|doctors/.test(t.amenity || '') || /clinic|urgent_care/.test(t.healthcare || '')], ['pf', 'Police · fire', 'Police · pompiers', t => /police|fire_station/.test(t.amenity || '')]]
+};
+const TYPE = { supermarket: ['Supermarket', 'Supermarché'], wholesale: ['Warehouse club', 'Entrepôt'], convenience: ['Convenience store', 'Dépanneur'], bakery: ['Bakery', 'Boulangerie'], butcher: ['Butcher', 'Boucherie'], greengrocer: ['Fruits & vegetables', 'Fruiterie'], deli: ['Deli', 'Épicerie fine'], health_food: ['Health food', 'Produits naturels'], alcohol: ['Liquor store', 'SAQ / alcool'], seafood: ['Fish market', 'Poissonnerie'], cheese: ['Cheese shop', 'Fromagerie'],
+  department_store: ['Department store', 'Grand magasin'], doityourself: ['Hardware & home', 'Quincaillerie'], hardware: ['Hardware', 'Quincaillerie'], mall: ['Shopping centre', 'Centre commercial'], variety_store: ['Dollar store', 'Magasin à rabais'], electronics: ['Electronics', 'Électronique'], car_parts: ['Auto parts', 'Pièces auto'], furniture: ['Furniture', 'Meubles'], sports: ['Sports', 'Sports'], clothes: ['Clothing', 'Vêtements'], pet: ['Pet store', 'Animalerie'], garden_centre: ['Garden centre', 'Jardinerie'], houseware: ['Housewares', 'Articles maison'], chemist: ['Pharmacy', 'Pharmacie'],
+  hospital: ['Hospital', 'Hôpital'], clinic: ['Clinic', 'Clinique'], doctors: ['Doctors', 'Médecins'], pharmacy: ['Pharmacy', 'Pharmacie'], police: ['Police', 'Police'], fire_station: ['Fire station', 'Caserne de pompiers'], urgent_care: ['Urgent care', 'Soins urgents'] };
+const typeOf = t => TYPE[t.shop] || TYPE[t.amenity] || TYPE[t.healthcare];
 const OSMQ = {
   food: (pts, o) => `nwr[amenity~"^(restaurant|fast_food|cafe|food_court|ice_cream)$"]${aroundClause(pts ? 400 : 1500, pts)};`,
   park: (pts, o) => { const a = aroundClause(pts ? 300 : 900, pts);
     return `nwr[amenity=parking][access!~"^(private|no)$"]${a};way["parking:both"~"^(lane|street_side|on_kerb|half_on_kerb)$"]${a};way["parking:left"~"^(lane|street_side|on_kerb|half_on_kerb)$"]${a};way["parking:right"~"^(lane|street_side|on_kerb|half_on_kerb)$"]${a};way["parking:lane:both"~"^(parallel|diagonal|perpendicular)$"]${a};nwr[amenity=motorcycle_parking]${a};`; },
   rest: (pts, o) => `nwr[highway~"^(rest_area|services)$"]${aroundClause(pts ? 1500 : 40000, pts)};nwr[amenity=toilets][access!~"^(private|no|customers)$"]${aroundClause(pts ? 400 : 2500, pts)};`,
+  grocery: (pts, o) => T.brand ? brandQ(pts, 'shop') : `nwr[shop~"^(supermarket|greengrocer|butcher|bakery|convenience|deli|health_food|wholesale|alcohol|seafood|cheese)$"]${aroundClause(pts ? 600 : 2500, pts)};`,
+  shop: (pts, o) => T.brand ? brandQ(pts, 'shop') : `nwr[shop~"^(department_store|wholesale|doityourself|hardware|mall|variety_store|electronics|car_parts|furniture|sports|clothes|pet|garden_centre|houseware)$"][name]${aroundClause(pts ? 800 : 6000, pts)};`,
+  emerg: (pts, o) => { const c = pts ? null : here();
+    return `nwr[amenity=hospital]${pts ? aroundClause(3000, pts) : `(around:25000,${c[1].toFixed(5)},${c[0].toFixed(5)})`};nwr[amenity~"^(clinic|doctors|pharmacy|police|fire_station)$"]${aroundClause(pts ? 800 : 5000, pts)};nwr[healthcare~"^(pharmacy|clinic|urgent_care)$"]${aroundClause(pts ? 800 : 5000, pts)};nwr[shop=chemist]${aroundClause(pts ? 800 : 5000, pts)};`; },
   ev: (pts, o) => `nwr[amenity=charging_station][access!~"^(private|no)$"]${aroundClause(pts ? 1500 : 6000, pts)};`
 };
 async function searchOsm(cat, pts, origin) {
@@ -251,7 +275,7 @@ async function searchOsm(cat, pts, origin) {
   const p = cat === 'park' && T.ctx === 'dest' ? null : pts;
   let q = OSMQ[cat](p, origin);
   if (cat === 'park' && T.ctx === 'dest') q = q.replace(/\(around:(\d+),[^)]+\)/g, (_, r) => `(around:${r},${origin[1].toFixed(5)},${origin[0].toFixed(5)})`);
-  const FB = { food: [['restaurant', 'fast food', 'cafe'], 1500], park: [['parking'], 900], rest: [['rest area', 'toilets'], 8000], ev: [['charging station'], 6000] }[cat];
+  const FB = { food: [['restaurant', 'fast food', 'cafe'], 1500], park: [['parking'], 900], rest: [['rest area', 'toilets'], 8000], ev: [['charging station'], 6000], grocery: [T.brand ? [T.brand] : ['supermarket', 'convenience'], T.brand ? 30000 : 2500], shop: [T.brand ? [T.brand] : ['department store', 'hardware'], T.brand ? 30000 : 6000], emerg: [['hospital', 'pharmacy', 'clinic'], 8000] }[cat];
   const j = await ovp(`[out:json][timeout:25];(${q});out center tags 250;`, FB && { words: FB[0], center: origin, r: FB[1] });
   if (j.fallback) T.info = L('Map server busy: showing results from OpenStreetMap search.', 'Serveur de carte occupé : résultats de la recherche OpenStreetMap.');
   const seen = new Set();
@@ -267,6 +291,7 @@ async function searchOsm(cat, pts, origin) {
     if (cat === 'rest') it.name = t.name || (t.highway === 'rest_area' ? L('Rest area', 'Halte routière') : t.highway === 'services' ? L('Service area', 'Aire de service') : L('Public toilets', 'Toilettes publiques'));
     if (cat === 'food') it.name = t.name || ({ fast_food: L('Fast food', 'Restauration rapide'), cafe: L('Café', 'Café'), ice_cream: L('Ice cream', 'Crème glacée') }[t.amenity] || L('Restaurant', 'Restaurant'));
     if (cat === 'ev') it.name = t.name || t.operator || t.network || L('Charging station', 'Borne de recharge');
+    if (/grocery|shop|emerg/.test(cat)) { const ty = typeOf(t); it.name = t.name || t.brand || (ty ? L(ty[0], ty[1]) : ''); if (!it.name) return null; }
     const key = it.name + Math.round(pp[0] * 2000) + Math.round(pp[1] * 2000); if (seen.has(key)) return null; seen.add(key);
     return it; }).filter(Boolean);
 }
@@ -294,6 +319,8 @@ function visible() {
   let I = T.items;
   if (T.cat === 'food' && T.foodKind !== 'all') I = I.filter(it => T.foodKind === 'open' ? openNow(it.tags?.opening_hours) === true : T.foodKind === 'drive' ? it.tags?.drive_through === 'yes' : T.foodKind === 'fast' ? /fast_food|food_court/.test(it.tags?.amenity) : T.foodKind === 'cafe' ? /cafe|ice_cream/.test(it.tags?.amenity) : it.tags?.amenity === 'restaurant');
   if (T.cat === 'park' && T.freeOnly) I = I.filter(it => it.free);
+  const sub = SUBS[T.cat]?.find(x => x[0] === T.sub);
+  if (sub?.[3]) I = I.filter(it => sub[3](it.tags || {}));
   return I.slice(0, 60);
 }
 
@@ -306,7 +333,7 @@ const fc = () => ({ type: 'FeatureCollection', features: (T.open ? visible() : [
   const col = it.hot ? 'hot' : cheap ? 'green' : dear ? 'red' : T.cat;
   return { type: 'Feature', geometry: { type: 'Point', coordinates: [it.lng, it.lat] }, properties: { id: it.id, t: label, img: 'np-' + col, c: COLORS[col] || '#0a5cff', r: it.id === T.sel ? -1 : i } };
 }) });
-const COLORS = { gas: '#0a5cff', food: '#ff6a00', park: '#3b5bdb', rest: '#0f9d8a', ev: '#12a150', driver: '#f5b301', hot: '#f5b301', green: '#00a05a', red: '#d93025' };
+const COLORS = { gas: '#0a5cff', food: '#ff6a00', grocery: '#2e9d3a', shop: '#c2185b', emerg: '#e11d2e', park: '#3b5bdb', rest: '#0f9d8a', ev: '#12a150', driver: '#f5b301', hot: '#f5b301', green: '#00a05a', red: '#d93025' };
 function pill(color) {
   const s = 2, w = 48, h = 48, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
   const rr = (x, y, ww, hh, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + ww, y, x + ww, y + hh, r); g.arcTo(x + ww, y + hh, x, y + hh, r); g.arcTo(x, y + hh, x, y, r); g.arcTo(x, y, x + ww, y, r); g.closePath(); };
@@ -360,6 +387,7 @@ function close() { if (!S.nav) try { map.setPadding({ top: 0, bottom: 0, left: 0
 window.gpsNearby = { open, close };
 
 function setCat(k) {
+  if (k !== T.cat) { T.sub = 'all'; T.brand = ''; }
   T.cat = k; store.set('nearCat', k);
   $('npTitle').textContent = k === 'driver' ? L('Driver mode', 'Mode chauffeur') : L('Nearby', 'À proximité');
   $('npChips').innerHTML = CATS.map(c => `<button role="tab" data-c="${c.k}" aria-selected="${c.k === k}" style="--cc:${c.color}"><span>${c.ic}</span>${L(c.en, c.fr)}</button>`).join('');
@@ -405,6 +433,13 @@ function renderOpts() {
     $('npWalk')?.addEventListener('click', () => { const c = store.get('parkedCar', null); if (!c) return; document.querySelector('#modeSeg [data-mode=foot]')?.click(); close(); window.gpsRouteTo?.({ name: L('Your car', 'Votre auto'), lng: c.lng, lat: c.lat }); });
     for (const b of o.querySelectorAll('.chip[data-m]')) b.addEventListener('click', () => setMeter(+b.dataset.m));
     $('npFree').addEventListener('change', e => { T.freeOnly = e.target.checked; render(); draw(); });
+  } else if (SUBS[T.cat]) {
+    const em = T.cat === 'emerg';
+    o.innerHTML = (em ? `<a class="sos" href="tel:911">📞 ${L('Call 911', 'Appeler le 911')}</a><a class="sos info" href="tel:811">${L('Info-Santé 811 (nurse, 24/7)', 'Info-Santé 811 (infirmière, 24/7)')}</a>` : '') +
+      (BRANDS[T.cat] ? `<div class="npBrands">${BRANDS[T.cat].map(b => `<button class="chip ${T.brand === b ? 'on' : ''}" data-b="${esc(b)}">${esc(b)}</button>`).join('')}</div>` : '') +
+      `<div class="npSubs">${SUBS[T.cat].map(([v, en, f]) => `<button class="chip ${T.sub === v ? 'on' : ''}" data-v="${v}">${L(en, f)}</button>`).join('')}</div>`;
+    for (const b of o.querySelectorAll('[data-b]')) b.addEventListener('click', () => { T.brand = T.brand === b.dataset.b ? '' : b.dataset.b; T.sub = 'all'; renderOpts(); search(); });
+    for (const b of o.querySelectorAll('.npSubs [data-v]')) b.addEventListener('click', () => { T.sub = b.dataset.v; renderOpts(); render(); draw(); frame(); });
   } else o.innerHTML = '';
 }
 
@@ -434,6 +469,15 @@ function detailLine(it) {
     if (t.capacity) bits.push(`${esc(t.capacity)} ${L('spots', 'places')}`);
     if (t.fee === 'no') bits.push(`<em class="ok">${L('Free', 'Gratuit')}</em>`);
     if (t.network || t.operator) bits.push(esc(t.network || t.operator));
+  } else if (/grocery|shop|emerg/.test(it.kind)) {
+    const ty = typeOf(t);
+    if (t.emergency === 'yes' && t.amenity === 'hospital') bits.push(`<em class="no">${L('Emergency room', 'Urgence')}</em>`);
+    if (ty && ty[0] !== it.name) bits.push(L(ty[0], ty[1]));
+    if (t.brand && t.brand !== it.name) bits.push(esc(t.brand));
+    if (/^24\/7$/.test(t.opening_hours || '')) bits.push(`<em class="ok">${L('Open 24/7', 'Ouvert 24 h')}</em>`);
+    else { const op = openNow(t.opening_hours); if (op === true) bits.push(`<em class="ok">${L('Open now', 'Ouvert')}</em>`); else if (op === false) bits.push(`<em class="no">${L('Closed', 'Fermé')}</em>`); }
+    if (t.dispensing === 'yes') bits.push(L('Prescriptions', 'Ordonnances'));
+    const a = [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' '); if (a) bits.push(esc(a));
   } else if (it.kind === 'gas') {
     if (it.brand && it.brand !== it.name) bits.push(esc(it.brand));
     if (it.addr) bits.push(esc(it.addr));

@@ -410,3 +410,11 @@ body.nav #modeSeg2{display:none}
 .tAp.on{border-color:#ffd75e;background:rgba(255,215,94,.2)}
 .fCard .wide{display:flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#0c2f6e;margin-top:10px}
 .fCard .wide svg{width:20px;height:20px}
+.npBrands,.npSubs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
+.npBrands::-webkit-scrollbar,.npSubs::-webkit-scrollbar{display:none}
+.npBrands .chip,.npSubs .chip{flex:none;white-space:nowrap}
+.npBrands .chip{background:light-dark(#fff,#222a36);box-shadow:inset 0 0 0 1.5px var(--line)}
+.chip.on{background:var(--blue)!important;color:#fff;box-shadow:none!important}
+body.neon .chip.on{background:linear-gradient(135deg,#ff7a1a,#ff3d6e)!important}
+.sos{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:14px;background:linear-gradient(135deg,#ff3b3b,#c40d1e);color:#fff;font-weight:800;font-size:17px;text-decoration:none;margin-bottom:8px;box-shadow:0 6px 18px rgba(225,29,46,.35)}
+.sos.info{min-height:38px;font-size:14px;font-weight:700;background:light-dark(#fff1f1,#3a1418);color:light-dark(#c40d1e,#ff9a9a);box-shadow:none}
