@@ -1046,6 +1046,7 @@ function navTick() {
   }
 }
 function say(text, force) {
+  if (!force) window.gpsWatch?.alert(text); // the same words on your watch, with a buzz
   if (!S.voice && !force) return;
   const lang = window.gpsI18n ? gpsI18n.tts() : (navigator.language || 'en-US'), rate = store.get('voiceRate', 1), pick = store.get('voiceName', '');
   // installed Android app: the phone's own voice (Android's web view has no speechSynthesis)

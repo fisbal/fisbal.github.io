@@ -260,7 +260,8 @@
       "android": {
         "location": true,
         "keepScreenOn": true,
-        "voice": true
+        "voice": true,
+        "watch": true
       },
       "web": "/gps-os/",
       "code": "https://github.com/fisbal/fisbal.github.io/tree/main/gps-os",

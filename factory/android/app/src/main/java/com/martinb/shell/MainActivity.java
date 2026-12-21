@@ -7,12 +7,14 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.ContactsContract;
 import android.provider.MediaStore;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -63,6 +65,7 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 42;
     private static final int REQ_CAMERA = 43;
     private static final int REQ_LOCATION = 44;
+    private static final int REQ_CONTACT = 45;
 
     private WebView web;
     private ImageButton maxButton;
@@ -74,6 +77,7 @@ public class MainActivity extends Activity {
     private boolean diagnostics = false;
     private boolean mail = false;
     private boolean voice = false;
+    private boolean watch = false;
     // Apps that use the device position (mb-config.json location:true, e.g. GPS OS). Off for every other app.
     private boolean location = false;
     private GeolocationPermissions.Callback geoCallback;
@@ -99,6 +103,7 @@ public class MainActivity extends Activity {
         diagnostics = cfg.optBoolean("diagnostics", false);
         mail = cfg.optBoolean("mail", false);
         voice = cfg.optBoolean("voice", false);
+        watch = cfg.optBoolean("watch", false);
         location = cfg.optBoolean("location", false);
         if (cfg.optBoolean("keepScreenOn", false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -278,6 +283,8 @@ public class MainActivity extends Activity {
             voiceBridge = new VoiceBridge(this, web);
             web.addJavascriptInterface(voiceBridge, "MBVoice");
         }
+        // Apps that talk to a smartwatch only (mb-config.json watch:true): a live card the watch copies (WatchBridge.java).
+        if (local && watch) web.addJavascriptInterface(new WatchBridge(this), "MBWatch");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -461,6 +468,19 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** Opens the phone's own contact picker (no contacts permission needed: Android grants only the one picked).
+         *  The answer comes back as window.__mbContact(name, number), or __mbContact(null, null) when cancelled. */
+        @JavascriptInterface
+        public void pickContact() {
+            runOnUiThread(() -> {
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI), REQ_CONTACT);
+                } catch (ActivityNotFoundException e) {
+                    sendContact(null, null);
+                }
+            });
+        }
+
         @JavascriptInterface
         public void fail() {
             runOnUiThread(() -> Toast.makeText(MainActivity.this, "Impossible d'enregistrer ce fichier.", Toast.LENGTH_LONG).show());
@@ -504,7 +524,24 @@ public class MainActivity extends Activity {
             fileCallback = null;
             return;
         }
+        if (requestCode == REQ_CONTACT) {
+            String name = null, number = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                String[] cols = {ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER};
+                try (Cursor c = getContentResolver().query(data.getData(), cols, null, null, null)) {
+                    if (c != null && c.moveToFirst()) { name = c.getString(0); number = c.getString(1); }
+                } catch (Exception ignored) { }
+            }
+            sendContact(name, number);
+            return;
+        }
         super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    private void sendContact(String name, String number) {
+        if (web == null) return;
+        String js = "window.__mbContact&&window.__mbContact(" + (name == null ? "null" : JSONObject.quote(name)) + "," + (number == null ? "null" : JSONObject.quote(number)) + ")";
+        web.post(() -> { if (web != null) web.evaluateJavascript(js, null); });
     }
 
     // ---------- Lifecycle ----------

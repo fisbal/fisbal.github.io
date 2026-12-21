@@ -15,6 +15,8 @@
          location. Every other app gets unused placeholder names, which Android ignores. -->
     <uses-permission android:name="${mbLocPerm1}" />
     <uses-permission android:name="${mbLocPerm2}" />
+    <!-- Apps that talk to a smartwatch only (apps.json android.watch, e.g. GPS OS): post the live card the watch copies. -->
+    <uses-permission android:name="${mbNotifyPerm}" />
 
     <!-- Android 11+: lets apps with a narrator (VoiceBridge.java) reach the phone's text-to-speech engine. -->
     <queries>

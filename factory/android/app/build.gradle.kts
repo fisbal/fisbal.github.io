@@ -20,6 +20,7 @@ android {
         manifestPlaceholders["mbExtraPerm2"] = prop("mbExtraPerm2", "com.martinb.shell.permission.UNUSED2")
         manifestPlaceholders["mbLocPerm1"] = prop("mbLocPerm1", "com.martinb.shell.permission.UNUSED3")
         manifestPlaceholders["mbLocPerm2"] = prop("mbLocPerm2", "com.martinb.shell.permission.UNUSED4")
+        manifestPlaceholders["mbNotifyPerm"] = prop("mbNotifyPerm", "com.martinb.shell.permission.UNUSED5")
     }
 
     // Family key kept with the template so every new APK installs over the previous one and keeps the app's data.
