@@ -27,12 +27,14 @@ const W = {
     fastest: 'Fastest', slower: m => `+${m} min`, delay: m => `${m} min traffic`, clear: 'traffic clear', works: 'road works', closure: 'closed road avoided', closedOn: 'road closed on this route', closedShort: 'closed', via: 'via',
     head: 'Live traffic', show: 'Show traffic, closures and road works', key: 'TomTom key (free)', keyPh: 'optional: paste your free key',
     on: 'Live speeds on every road: ON (TomTom).', bad: 'This TomTom key does not work. Check it and paste it again.',
-    off: 'Now using: closures and road works (Québec 511) and speeds learned from your drives. For live speeds on every road like Google and Waze, get a free TomTom key (no card) at ', learned: n => `${n} road spots learned from your drives.`, fJam: 'Heavy traffic (stop and go)', fSlow: 'Slow traffic', fOk: 'Traffic moving normally', fClosed: 'Road closed', fPct: n => `Cars are moving at about ${n}% of the usual speed here, right now.`, legend: ['Moving', 'Slow', 'Heavy', 'Closed', 'Tap a coloured road to see what it means.'] },
+    off: 'Now using: closures and road works (Québec 511) and speeds learned from your drives. For live speeds on every road like Google and Waze, get a free TomTom key (no card) at ', learned: n => `${n} road spots learned from your drives.`, askTitle: m => `Faster route: save ${m} min`, askClosedT: 'Road closed ahead', rJam: (m, r) => `Heavy traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rSlow: (m, r) => `Slow traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rAcc: r => `Accident or incident ahead${r ? ' on ' + r : ''}.`, rWorks: r => `Road works ahead${r ? ' on ' + r : ''}.`, rClosed: r => `The road ahead is closed${r ? ': ' + r : ''}.`, rBetter: 'Traffic is moving better on another way.',
+    take: 'Take it', keep: 'Keep my route', save: m => `−${m} min`, sayAsk: (why, m) => `${why} Another way saves ${m} minutes. Tap Take it to switch.`, sayClosed: why => `${why} Tap Take it for the detour.`, switched: 'New route set.', kept: 'Keeping your route.', fJam: 'Heavy traffic (stop and go)', fSlow: 'Slow traffic', fOk: 'Traffic moving normally', fClosed: 'Road closed', fPct: n => `Cars are moving at about ${n}% of the usual speed here, right now.`, legend: ['Moving', 'Slow', 'Heavy', 'Closed', 'Tap a coloured road to see what it means.'] },
   fr: { faster: m => `Itinéraire plus rapide trouvé. Vous gagnez ${m} minutes.`, closed: 'Route fermée devant. Recherche d’un détour.', jam: m => `Circulation dense devant, environ ${m} minutes de retard.`,
     fastest: 'Le plus rapide', slower: m => `+${m} min`, delay: m => `${m} min de trafic`, clear: 'circulation fluide', works: 'travaux', closure: 'fermeture évitée', closedOn: 'route fermée sur ce trajet', closedShort: 'fermé', via: 'par',
     head: 'Trafic en direct', show: 'Afficher le trafic, les fermetures et les travaux', key: 'Clé TomTom (gratuite)', keyPh: 'facultatif : collez votre clé gratuite',
     on: 'Vitesses en direct sur toutes les routes : ACTIVÉ (TomTom).', bad: 'Cette clé TomTom ne fonctionne pas. Vérifiez-la et collez-la de nouveau.',
-    off: 'En ce moment : fermetures et travaux (Québec 511) et vitesses apprises de vos trajets. Pour la vitesse en direct sur toutes les routes comme Google et Waze, obtenez une clé TomTom gratuite (sans carte) sur ', learned: n => `${n} endroits appris de vos trajets.`, fJam: 'Circulation très dense (arrêts fréquents)', fSlow: 'Circulation lente', fOk: 'Circulation normale', fClosed: 'Route fermée', fPct: n => `Les autos roulent à environ ${n} % de la vitesse habituelle ici, en ce moment.`, legend: ['Fluide', 'Lent', 'Dense', 'Fermé', 'Touchez une route colorée pour savoir ce que ça veut dire.'] }
+    off: 'En ce moment : fermetures et travaux (Québec 511) et vitesses apprises de vos trajets. Pour la vitesse en direct sur toutes les routes comme Google et Waze, obtenez une clé TomTom gratuite (sans carte) sur ', learned: n => `${n} endroits appris de vos trajets.`, askTitle: m => `Itinéraire plus rapide : ${m} min de moins`, askClosedT: 'Route fermée devant', rJam: (m, r) => `Circulation très dense devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rSlow: (m, r) => `Circulation lente devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rAcc: r => `Accident ou incident devant${r ? ' sur ' + r : ''}.`, rWorks: r => `Travaux devant${r ? ' sur ' + r : ''}.`, rClosed: r => `La route devant est fermée${r ? ' : ' + r : ''}.`, rBetter: 'La circulation est plus fluide par un autre chemin.',
+    take: 'Je le prends', keep: 'Garder mon trajet', save: m => `−${m} min`, sayAsk: (why, m) => `${why} Un autre chemin vous fait gagner ${m} minutes. Touchez Je le prends pour changer.`, sayClosed: why => `${why} Touchez Je le prends pour le détour.`, switched: 'Nouvel itinéraire.', kept: 'Vous gardez votre trajet.', fJam: 'Circulation très dense (arrêts fréquents)', fSlow: 'Circulation lente', fOk: 'Circulation normale', fClosed: 'Route fermée', fPct: n => `Les autos roulent à environ ${n} % de la vitesse habituelle ici, en ce moment.`, legend: ['Fluide', 'Lent', 'Dense', 'Fermé', 'Touchez une route colorée pour savoir ce que ça veut dire.'] }
 };
 const w = k => (W[String(window.gpsI18n?.lang || navigator.language || 'en').slice(0, 2)] || W.en)[k] ?? W.en[k];
 const say = t => { try { window.gpsSay?.(t); } catch {} };
@@ -170,7 +172,7 @@ function ttParse(j) {
   const pts = r.legs.flatMap(l => l.points).map(p => [p.longitude, p.latitude]);
   const secs = (r.sections || []).filter(s => s.sectionType === 'TRAFFIC' && s.endPointIndex > s.startPointIndex).map(s => ({
     a: s.startPointIndex, b: s.endPointIndex, delay: s.delayInSeconds || 0, speed: s.effectiveSpeedInKmh,
-    cat: s.simpleCategory === 'ROAD_CLOSURE' ? 'closed' : s.simpleCategory === 'ROAD_WORK' ? 'works' : s.magnitudeOfDelay >= 3 ? 'jam' : 'slow'
+    cat: s.simpleCategory === 'ROAD_CLOSURE' ? 'closed' : s.simpleCategory === 'ROAD_WORK' ? 'works' : s.magnitudeOfDelay >= 3 ? 'jam' : 'slow', raw: s.simpleCategory, tec: s.tec?.causes?.[0]?.mainCauseCode
   }));
   return { pts, secs, time: r.summary.travelTimeInSeconds, base: r.summary.noTrafficTravelTimeInSeconds ?? r.summary.travelTimeInSeconds - (r.summary.trafficDelayInSeconds || 0), delay: r.summary.trafficDelayInSeconds || 0, dist: r.summary.lengthInMeters };
 }
@@ -278,6 +280,7 @@ async function plan(from, dest) {
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 const fc = f => ({ type: 'FeatureCollection', features: f });
 const FLOW_IDS = ['tt-flow-ok', 'tt-flow-full', 'tt-flow-side'], TAP_IDS = [...FLOW_IDS, 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed'], JAM = 0.35, SLOW = 0.6;
+let askOpen = null, declined = 0;
 const TCOL = { closed: '#7a0010', red: '#e3261f', yellow: '#ff8a1f', green: '#1fb455' }; // same colours as the lane tint in roads3d.js
 const COL = { closed: '#b0001e', jam: '#e5252a', slow: '#ff9500', works: '#f5c400', lane: '#ff9500' };
 let altData = empty(), trafficData = empty();
@@ -337,7 +340,7 @@ function addLayers() {
 function vis() {
   const v = cfg.show ? 'visible' : 'none';
   for (const id of ['tq-line', 'tq-pt', 'tq-pt-x']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v);
-  const a = S.nav ? 'none' : 'visible';
+  const a = S.nav && !askOpen ? 'none' : 'visible';
   for (const id of ['route-alts', 'route-alts-casing', 'route-alts-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', a);
 }
 const qcData = () => fc(qc.feats.map(f => ({ type: 'Feature', properties: { kind: f.kind, id: f.id }, geometry: { type: 'LineString', coordinates: f.coords } })));
@@ -423,7 +426,7 @@ function pick(i) {
   const r = shown?.routes[i]; if (!r || !window.gpsUseRoute) return;
   window.gpsUseRoute(r, S.nav); show(shown);
 }
-for (const id of ['route-alts', 'route-alts-casing']) map.on('click', id, e => { const i = e.features?.[0]?.properties?.i; if (i != null) pick(+i); });
+for (const id of ['route-alts', 'route-alts-casing']) map.on('click', id, e => { const i = e.features?.[0]?.properties?.i; if (i == null) return; if (askOpen) choose(askOpen.opts[+i], askOpen.res); else pick(+i); });
 
 /* ---------- while driving: watch traffic ahead, switch to a faster route ---------- */
 let lastCheck = 0, checking = false, sawClosed = new Set(), sawJam = new Set();
@@ -448,24 +451,74 @@ async function recheck() {
     const res = await plan({ lng: me[0], lat: me[1] }, r.dest);
     const best = res.routes[0], gain = cur - best.duration;
     const different = share(best.geometry.coordinates, rest) < 0.9;
-    if (blocked.length && different) {
-      blocked.forEach(h => sawClosed.add(h.id)); say(w('closed')); toast(w('closed'), 5000);
-      window.gpsUseRoute(best, true); show(res); return;
-    }
-    if (different && gain >= Math.max(120, cur * 0.08)) {
-      const m = Math.round(gain / 60); say(w('faster')(m)); toast(w('faster')(m), 6000);
-      window.gpsUseRoute(best, true); show(res); return;
+    // other ways to the same place that beat the current one; the driver decides (closures: the detour is taken if no answer)
+    const opts = res.routes.filter(o => share(o.geometry.coordinates, rest) < 0.9 && (blocked.length || cur - o.duration >= Math.max(120, cur * 0.08)))
+      .filter(o => blocked.length || cur - o.duration >= declined + 180 || declined === 0).slice(0, 2);
+    if (opts.length) {
+      blocked.forEach(h => sawClosed.add(h.id));
+      ask({ opts, cur, closed: blocked.length ? blocked[0] : null, why: reason(curTT, rest, feats, blocked), res });
+      return;
     }
     // same road, new traffic: keep the ETA honest
     if (curTT && restBase > 0) { const k = cur / restBase; if (Math.abs(k - 1) > 0.05) { for (const s of r.steps.slice(Math.max(0, (S.stepIdx || 1) - 1))) s.duration *= k; r.duration = r.duration - restBase + cur; } }
   } catch {} finally { checking = false; }
 }
+// why the current way is worse: the first problem ahead
+function reason(tt, rest, feats, blocked) {
+  if (blocked.length) return w('rClosed')(blocked[0].title);
+  if (tt) {
+    const s = tt.secs.filter(x => x.cat !== 'works' || x.delay > 60).sort((a, b) => a.a - b.a)[0];
+    if (s) {
+      const m = Math.round(s.delay / 60), road = roadAt(tt.pts[s.a]);
+      if (s.raw === 'OTHER' || s.tec === 1 || s.tec === 2) return w('rAcc')(road); // TPEG cause 1/2: traffic congestion/accident
+      return s.cat === 'jam' ? w('rJam')(m, road) : s.cat === 'works' ? w('rWorks')(road) : s.cat === 'closed' ? w('rClosed')(road) : w('rSlow')(m, road);
+    }
+  }
+  const h = hits(rest, feats).find(x => x.kind !== 'closed');
+  if (h) return w('rWorks')(h.title);
+  return w('rBetter');
+}
+function roadAt(p) { // the step name of the current route nearest to a point
+  const st = S.route?.steps || []; let best = '', bd = 400;
+  for (const s of st) { const d = s.maneuver?.location ? hav(s.maneuver.location, p) : 1e9; if (d < bd && (s.name || s.ref)) { bd = d; best = s.name || s.ref; } }
+  return best;
+}
+function ask(o) {
+  closeAsk();
+  const card = document.createElement('div'); card.id = 'askCard'; card.setAttribute('role', 'alertdialog');
+  const best = o.opts[0], m = Math.max(1, Math.round((o.cur - best.duration) / 60));
+  const h = document.createElement('b'); h.className = 'askT'; h.textContent = o.closed ? w('askClosedT') : w('askTitle')(m);
+  const why = document.createElement('p'); why.className = 'askWhy'; why.textContent = o.why;
+  card.append(h, why);
+  o.opts.forEach((r, i) => {
+    const b = document.createElement('button'); b.className = 'askTake' + (i ? ' alt2' : '');
+    const save = Math.round((o.cur - r.duration) / 60), road = (r.legs?.[0]?.summary || '').split(',')[0];
+    b.innerHTML = `<span>${esc(w('take'))}</span><small>${save > 0 ? esc(w('save')(save)) + ' · ' : ''}${esc(fmtTime(r.duration))}${road ? ' · ' + esc(w('via')) + ' ' + esc(road) : ''}</small>`;
+    b.addEventListener('click', () => choose(r, o.res));
+    card.append(b);
+  });
+  const k = document.createElement('button'); k.className = 'askKeep'; k.textContent = w('keep');
+  k.addEventListener('click', () => { declined = Math.max(declined, o.cur - best.duration); closeAsk(); toast(w('kept'), 2500); });
+  const bar = document.createElement('i'); bar.className = 'askBar';
+  card.append(k, bar);
+  document.body.appendChild(card);
+  askOpen = { card, opts: o.opts, res: o.res, timer: setTimeout(() => { if (o.closed) choose(best, o.res); else { declined = Math.max(declined, o.cur - best.duration); closeAsk(); } }, 20000) };
+  // show the other ways on the map while the driver decides
+  altData = fc(o.opts.map((r, i) => ({ type: 'Feature', properties: { i, label: w('save')(Math.max(0, Math.round((o.cur - r.duration) / 60))) }, geometry: r.geometry })));
+  map.getSource('route-alts')?.setData(altData); vis();
+  say(o.closed ? w('sayClosed')(o.why) : w('sayAsk')(o.why, m));
+}
+function choose(r, res) { closeAsk(); declined = 0; window.gpsUseRoute(r, true); show(res); say(w('switched')); }
+function closeAsk() {
+  if (!askOpen) return; clearTimeout(askOpen.timer); askOpen.card.remove(); askOpen = null;
+  if (S.nav) { altData = empty(); map.getSource('route-alts')?.setData(altData); } vis();
+}
 setInterval(() => {
   vis();
   if (!S.route && shown) show(null);
-  if (!S.nav) { sawClosed.clear(); sawJam.clear(); return; }
+  if (!S.nav) { sawClosed.clear(); sawJam.clear(); declined = 0; if (askOpen) closeAsk(); return; }
   const every = cfg.key && cfg.keyOk !== false ? 3 * 60e3 : 4 * 60e3;
-  if (!checking && Date.now() - lastCheck > every) { lastCheck = Date.now(); if (Date.now() - (S.lastReroute || 0) > 20000) recheck(); }
+  if (!checking && !askOpen && Date.now() - lastCheck > every) { lastCheck = Date.now(); if (Date.now() - (S.lastReroute || 0) > 20000) recheck(); }
 }, 2000);
 // a new trip starts a fresh check cycle
 const _start = () => { lastCheck = Date.now(); };
@@ -512,8 +565,17 @@ css.textContent = `#altBox{display:flex;flex-direction:column;gap:6px;margin:8px
 #altBox .alt b{font-size:18px}#altBox .alt span{font-size:13px;color:var(--muted)}
 #altBox em{font-style:normal;font-weight:600}#altBox em.grn{color:var(--green)}#altBox em.amb{color:#d98200}#altBox em.red{color:var(--red)}
 #trafficStatus.bad{color:var(--red)}.tLegend{margin:2px 0 8px}.tLegend i{display:inline-block;width:18px;height:5px;border-radius:3px;margin:0 5px 2px 0;vertical-align:middle}.tLegend i:not(:first-child){margin-left:10px}.small{font-size:13px}
+#askCard{position:fixed;z-index:8;left:10px;right:10px;bottom:calc(92px + var(--safe-b));max-width:480px;margin:0 auto;background:var(--panel);color:var(--ink);border-radius:20px;padding:14px 14px 10px;box-shadow:0 10px 34px rgba(0,0,0,.35);overflow:hidden;animation:askIn .25s ease-out}
+@keyframes askIn{from{transform:translateY(30px);opacity:0}}
+#askCard .askT{display:block;font-size:21px;line-height:1.2}#askCard .askWhy{margin:4px 0 10px;color:var(--muted);font-size:15px}
+#askCard button{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;min-height:64px;border:0;border-radius:16px;font:inherit;cursor:pointer;margin-top:8px}
+#askCard .askTake{background:#0a7d3b;color:#fff}#askCard .askTake span{font-size:21px;font-weight:800}#askCard .askTake small{font-size:14px;opacity:.92}
+#askCard .askTake.alt2{background:#14592f;min-height:54px}#askCard .askTake.alt2 span{font-size:17px}
+#askCard .askKeep{background:light-dark(#eef1f5,#1b2029);color:var(--ink);font-size:18px;font-weight:700;min-height:56px}
+#askCard .askBar{position:absolute;left:0;bottom:0;height:4px;width:100%;background:var(--blue);transform-origin:left;animation:askT 20s linear forwards}
+@keyframes askT{to{transform:scaleX(0)}}
 .tqPop b{display:block;margin-bottom:4px}.tqPop p{margin:0 0 6px;white-space:pre-line;font-size:13px}.tqPop small{color:#667}`;
 document.head.appendChild(css);
 
-window.gpsTraffic = { plan, show, loadQC, get live() { return !!cfg.key && cfg.keyOk !== false; } };
+window.gpsTraffic = { plan, show, loadQC, _ask: ask, get live() { return !!cfg.key && cfg.keyOk !== false; } };
 })();
