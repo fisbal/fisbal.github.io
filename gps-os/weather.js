@@ -158,6 +158,7 @@ setInterval(() => { autoDayNight(); if (target.night !== !isDay()) applyLive(); 
 const cv = document.createElement('canvas'); cv.id = 'wxFx'; cv.setAttribute('aria-hidden', 'true');
 const veil = document.createElement('div'); veil.id = 'wxVeil'; veil.setAttribute('aria-hidden', 'true');
 const flash = document.createElement('div'); flash.id = 'wxFlash'; flash.setAttribute('aria-hidden', 'true');
+for (const el of [cv, veil, flash]) el.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:1;opacity:' + (el === cv ? 1 : 0);
 const mapEl = $('map'); mapEl.after(cv, veil, flash);
 const g = cv.getContext('2d');
 let Wpx = 0, Hpx = 0, dpr = 1;
