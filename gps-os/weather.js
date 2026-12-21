@@ -550,6 +550,7 @@ function render() {
   <button id="wxRadar" class="wide${W.radar ? '' : ' ghost'}"></button>
   <label class="row"><input type="checkbox" id="wxFxOn" ${W.fxOn ? 'checked' : ''}> ${L('Show the live weather on the map (rain, snow, fog, storms)', 'Montrer la météo en direct sur la carte (pluie, neige, brouillard, orages)')}</label>
   <label class="row"><input type="checkbox" id="wxRoads" ${RC.show ? 'checked' : ''}> ${L('Icy and snowy roads on the map (Québec 511)', 'Routes glacées et enneigées sur la carte (Québec 511)')}</label>
+  <div class="wxLegend">${[['#c026d3', L('Ice', 'Glace')], ['#2563eb', L('Snow', 'Neige')], ['#60a5fa', L('Partly snowy', 'Partiellement enneigée')], ['#06b6d4', L('Wet', 'Mouillée')]].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div>
   <label class="row"><input type="checkbox" id="wxAuto" ${W.auto ? 'checked' : ''}> ${L('Night map after sunset, day map at sunrise', 'Carte de nuit au coucher du soleil, de jour au lever')}</label>
   <label class="row"><input type="checkbox" id="wxSound" ${W.sound ? 'checked' : ''}> ${L('Rain and thunder sounds', 'Sons de pluie et de tonnerre')}</label>
   <h3>${L('Preview the effects', 'Aperçu des effets')}</h3>
@@ -593,13 +594,13 @@ const QC = [-79.9, 44.9, -56.9, 62.7];
 const inQC = ([x, y]) => x > QC[0] && x < QC[2] && y > QC[1] && y < QC[3];
 // MTQ surface codes → how bad it is, safe-speed factor, colour on the map
 const SURF = {
-  G:   { lvl: 3, k: 0.55, c: '#7c3aed', en: 'Icy road', fr: 'Chaussée glacée', ic: '🧊' },
-  PG:  { lvl: 2, k: 0.7,  c: '#a78bfa', en: 'Patches of ice', fr: 'Chaussée partiellement glacée', ic: '🧊' },
-  E:   { lvl: 3, k: 0.6,  c: '#e2e8f0', en: 'Snow covered road', fr: 'Chaussée enneigée', ic: '❄️' },
-  CND: { lvl: 3, k: 0.6,  c: '#cbd5e1', en: 'Packed snow on the road', fr: 'Neige durcie sur la chaussée', ic: '❄️' },
-  PE:  { lvl: 2, k: 0.75, c: '#bae6fd', en: 'Partly snow covered road', fr: 'Chaussée partiellement enneigée', ic: '❄️' },
-  PCND:{ lvl: 2, k: 0.75, c: '#94a3b8', en: 'Patches of packed snow', fr: 'Neige durcie par endroits', ic: '❄️' },
-  Dm:  { lvl: 1, k: 0.9,  c: '#38bdf8', en: 'Wet road', fr: 'Chaussée mouillée', ic: '💧' }
+  G:   { lvl: 3, k: 0.55, c: '#c026d3', en: 'Icy road', fr: 'Chaussée glacée', ic: '🧊' },
+  PG:  { lvl: 2, k: 0.7,  c: '#e879f9', en: 'Patches of ice', fr: 'Chaussée partiellement glacée', ic: '🧊' },
+  E:   { lvl: 3, k: 0.6,  c: '#2563eb', en: 'Snow covered road', fr: 'Chaussée enneigée', ic: '❄️' },
+  CND: { lvl: 3, k: 0.6,  c: '#1e3a8a', en: 'Packed snow on the road', fr: 'Neige durcie sur la chaussée', ic: '❄️' },
+  PE:  { lvl: 2, k: 0.75, c: '#60a5fa', en: 'Partly snow covered road', fr: 'Chaussée partiellement enneigée', ic: '❄️' },
+  PCND:{ lvl: 2, k: 0.75, c: '#3b82f6', en: 'Patches of packed snow', fr: 'Neige durcie par endroits', ic: '❄️' },
+  Dm:  { lvl: 1, k: 0.9,  c: '#06b6d4', en: 'Wet road', fr: 'Chaussée mouillée', ic: '💧' }
 };
 const RC = { fc: null, t: 0, busy: false, cur: null, said: {}, lastSlow: 0, show: store.get('wx.roads', true) };
 async function loadRoads(force) {
@@ -624,10 +625,12 @@ function roadsLayer() {
   try {
     if (!map.getSource('wx-roads')) map.addSource('wx-roads', { type: 'geojson', data: RC.show ? RC.fc : { type: 'FeatureCollection', features: [] }, attribution: 'Road conditions: Québec 511 (MTQ)' });
     const before = map.getStyle().layers.find(l => l.id.startsWith('route'))?.id;
+    if (!map.getLayer('wx-roads-case')) map.addLayer({ id: 'wx-roads-case', type: 'line', source: 'wx-roads', minzoom: 6, layout: { 'line-cap': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3.2, 12, 6, 16, 9], 'line-opacity': 0.85 } }, before);
     if (!map.getLayer('wx-roads-glow')) map.addLayer({ id: 'wx-roads-glow', type: 'line', source: 'wx-roads', minzoom: 6,
       paint: { 'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3, 12, 8, 16, 16], 'line-opacity': 0.28, 'line-blur': 4 } }, before);
     if (!map.getLayer('wx-roads')) map.addLayer({ id: 'wx-roads', type: 'line', source: 'wx-roads', minzoom: 6, layout: { 'line-cap': 'round' },
-      paint: { 'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.2, 12, 3, 16, 5], 'line-opacity': 0.9, 'line-dasharray': ['case', ['==', ['get', 'lvl'], 3], ['literal', [1, 0]], ['literal', [2, 1.5]]] } }, before);
+      paint: { 'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.8, 12, 3.6, 16, 6], 'line-opacity': 0.95, 'line-dasharray': ['case', ['==', ['get', 'lvl'], 3], ['literal', [1, 0]], ['literal', [2, 1.5]]] } }, before);
   } catch {}
 }
 map.on('style.load', () => setTimeout(roadsLayer, 200));
