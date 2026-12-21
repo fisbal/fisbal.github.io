@@ -45,10 +45,50 @@ const T = {
 };
 
 /* ---------------- Overpass (shared with navui.js, with mirrors) ---------------- */
-async function ovp(q) {
-  if (window.gpsOverpass) return (await window.gpsOverpass(q)).json();
-  const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-  if (!r.ok) throw new Error('overpass ' + r.status); return r.json();
+// Overpass is free but often busy (429 "too many requests" / 504): own list of public servers, a time limit per try,
+// two rounds with a pause, and results kept 15 min per area. If all are busy, Nominatim (OpenStreetMap search) answers instead.
+const OVPS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+let ovpBest = 0; const ovpCache = new Map();
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function ovpTry(url, q, ms) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+  try {
+    const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ac.signal });
+    if (!r.ok) return null;
+    const j = await r.json(); // a busy server can answer 200 with an error page: that is a failure too
+    if (!j || !Array.isArray(j.elements) || (j.remark && /runtime error|timed out|out of memory/i.test(j.remark) && !j.elements.length)) return null;
+    return j;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+async function ovp(q, fb) {
+  const hit = ovpCache.get(q); if (hit && Date.now() - hit.t < 15 * 60e3) return hit.j;
+  for (let round = 0; round < 2; round++) {
+    for (let n = 0; n < OVPS.length; n++) {
+      const i = (ovpBest + n) % OVPS.length, j = await ovpTry(OVPS[i], q, round ? 20000 : 8000);
+      if (j) { ovpBest = i; ovpCache.set(q, { t: Date.now(), j }); return j; }
+    }
+    if (fb) break; // a backup exists: use it now rather than making the person wait
+    if (round === 0) await wait(2000);
+  }
+  if (fb) { const j = await nomi(fb); if (j.elements.length) { j.fallback = true; return j; } }
+  throw new Error('overpass unavailable');
+}
+// backup: Nominatim category search ("restaurant", "parking"...) inside a box around the point (1 request per second max)
+async function nomi({ words, center, r }) {
+  const dLat = r / 111320, dLng = r / (111320 * Math.cos(center[1] * Math.PI / 180)), out = [], seen = new Set();
+  const box = [center[0] - dLng, center[1] + dLat, center[0] + dLng, center[1] - dLat].map(v => v.toFixed(5)).join(',');
+  for (const w of words) {
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(w)}&viewbox=${box}&bounded=1&limit=40&extratags=1&addressdetails=1`);
+      if (res.ok) for (const x of await res.json()) {
+        const id = (x.osm_type || 'n')[0] + x.osm_id; if (seen.has(id)) continue; seen.add(id);
+        const ad = x.address || {};
+        out.push({ type: x.osm_type || 'node', id: x.osm_id, lat: +x.lat, lon: +x.lon, tags: { ...(x.extratags || {}), [x.category]: x.type, ...(x.name ? { name: x.name } : {}), ...(ad.road ? { 'addr:street': ad.road } : {}), ...(ad.house_number ? { 'addr:housenumber': ad.house_number } : {}) } });
+      }
+    } catch {}
+    await wait(1100);
+  }
+  return { elements: out };
 }
 const elPos = e => e.center ? [e.center.lon, e.center.lat] : (e.lon != null ? [e.lon, e.lat] : null);
 
@@ -158,8 +198,9 @@ async function search() {
     it.dist = hav(origin, [it.lng, it.lat]);
     if (pts) Object.assign(it, alongInfo(pts, [it.lng, it.lat]));
   }
+  const fbInfo = /OpenStreetMap search|recherche OpenStreetMap/.test(T.info) ? T.info : '';
   T.items = items; T.busy = false; T.info = info || T.info;
-  if (!info) T.info = items.length ? '' : L('Nothing found here. Move the map or try another place.', 'Rien trouvé ici. Déplacez la carte ou essayez ailleurs.');
+  if (!info) T.info = items.length ? fbInfo : L('Nothing found here. Move the map or try another place.', 'Rien trouvé ici. Déplacez la carte ou essayez ailleurs.');
   sortItems(); render(); draw(); frame();
 }
 // show the results on the part of the map the panel does not cover
@@ -190,7 +231,7 @@ async function searchGas(pts, origin) {
     }
   }
   // outside Québec (or the price feed is unreachable): stations from OpenStreetMap, without prices
-  const j = await ovp(`[out:json][timeout:25];nwr[amenity=fuel]${aroundClause(pts ? 1200 : 7000, pts)};out center tags 150;`);
+  const j = await ovp(`[out:json][timeout:25];nwr[amenity=fuel]${aroundClause(pts ? 1200 : 7000, pts)};out center tags 150;`, { words: ['fuel'], center: origin, r: 7000 });
   const items = (j.elements || []).map(e => { const p = elPos(e); if (!p) return null; const t = e.tags || {};
     return { id: 'o' + e.id, kind: 'gas', name: t.name || t.brand || L('Gas station', 'Station-service'), brand: t.brand || '', addr: [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' '), lng: p[0], lat: p[1], prices: {}, tags: t, src: 'osm' }; }).filter(Boolean);
   info = q ? L('No price data here (official prices cover Québec). Stations from OpenStreetMap.', 'Pas de prix ici (les prix officiels couvrent le Québec). Stations d\'OpenStreetMap.')
@@ -210,7 +251,9 @@ async function searchOsm(cat, pts, origin) {
   const p = cat === 'park' && T.ctx === 'dest' ? null : pts;
   let q = OSMQ[cat](p, origin);
   if (cat === 'park' && T.ctx === 'dest') q = q.replace(/\(around:(\d+),[^)]+\)/g, (_, r) => `(around:${r},${origin[1].toFixed(5)},${origin[0].toFixed(5)})`);
-  const j = await ovp(`[out:json][timeout:25];(${q});out center tags 250;`);
+  const FB = { food: [['restaurant', 'fast food', 'cafe'], 1500], park: [['parking'], 900], rest: [['rest area', 'toilets'], 8000], ev: [['charging station'], 6000] }[cat];
+  const j = await ovp(`[out:json][timeout:25];(${q});out center tags 250;`, FB && { words: FB[0], center: origin, r: FB[1] });
+  if (j.fallback) T.info = L('Map server busy: showing results from OpenStreetMap search.', 'Serveur de carte occupé : résultats de la recherche OpenStreetMap.');
   const seen = new Set();
   return (j.elements || []).map(e => { const pp = elPos(e); if (!pp) return null; const t = e.tags || {};
     const it = { id: e.type[0] + e.id, kind: cat, lng: pp[0], lat: pp[1], tags: t, name: t.name || '' };
