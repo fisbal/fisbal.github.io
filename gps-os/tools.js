@@ -670,6 +670,14 @@ setInterval(() => {
   if ((T.cat === 'gas' && Date.now() - regieAt > 10 * 60e3) || (T.ctx === 'route' && Date.now() - lastAuto > 120e3)) { lastAuto = Date.now(); search(); }
 }, 30000);
 
+/* screen turned / app resumed: make sure the map is re-measured to the full screen (Android sometimes misses it) */
+const refit = () => { for (const t of [60, 300, 900]) setTimeout(() => { try { map.resize(); } catch {} }, t); };
+addEventListener('orientationchange', refit); screen.orientation?.addEventListener?.('change', refit);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refit(); });
+window.visualViewport?.addEventListener('resize', refit);
+setInterval(() => { const c = map.getContainer(), cv = map.getCanvas();
+  if (Math.abs(c.clientWidth - cv.clientWidth) > 2 || Math.abs(c.clientHeight - cv.clientHeight) > 2) try { map.resize(); } catch {} }, 2000);
+
 carMark(); armMeter(); chip();
 if (store.get('nearCat', 'gas') === 'driver' && shift) T.cat = 'driver';
 })();

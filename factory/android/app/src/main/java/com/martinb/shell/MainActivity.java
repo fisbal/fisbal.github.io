@@ -6,6 +6,7 @@ import android.content.ContentValues;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -525,9 +526,30 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (web != null) { web.resumeTimers(); web.onResume(); }
+        if (web != null) { web.resumeTimers(); web.onResume(); relayoutWeb(); }
         if (immersive) applyImmersive();
         if (updater != null) updater.checkIfDue(false);
+    }
+
+    // Turning the phone (or coming back to the app turned another way) sometimes leaves the page laid out at the
+    // old size: the map then fills only part of the screen and is cut on one side. Re-measure the page a few times.
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        relayoutWeb();
+    }
+
+    private void relayoutWeb() {
+        if (web == null) return;
+        Runnable fix = () -> {
+            if (web == null) return;
+            web.requestLayout();
+            web.invalidate();
+            web.evaluateJavascript("try{window.dispatchEvent(new Event('resize'))}catch(e){}", null);
+        };
+        web.post(fix);
+        web.postDelayed(fix, 400);
+        web.postDelayed(fix, 1200);
     }
 
     @Override
