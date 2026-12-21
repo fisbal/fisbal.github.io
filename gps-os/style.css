@@ -268,3 +268,82 @@ body.neon #hudAlert{background:linear-gradient(135deg,#0b1a3a,#132b66)}
    keep the sheet's buttons above it. */
 .android #sheet{padding-bottom:calc(14px + max(var(--safe-b), 44px))}
 .android #sheet.min{max-height:160px}
+
+/* ---------- Nearby + Driver tools (tools.js) ---------- */
+#nearPanel{position:fixed;z-index:7;left:8px;right:8px;bottom:calc(8px + var(--safe-b));max-height:64vh;overflow:auto;border-radius:22px;padding:12px 14px 14px;overscroll-behavior:contain}
+.android #nearPanel{bottom:calc(8px + max(var(--safe-b), 44px))}
+@media (min-width:760px){#nearPanel{left:16px;right:auto;bottom:auto;top:calc(80px + var(--safe-t));width:400px;max-height:calc(100vh - 110px)}body.hudOn #nearPanel{top:calc(var(--hudTop,170px) + 24px + var(--safe-t));max-height:calc(100vh - var(--hudTop,170px) - 120px)}}
+body.nearOn #sheet{visibility:hidden}
+.npHead{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.npHead b{font-size:20px;font-weight:800;flex:1}
+.npIcon{width:38px;height:38px;border-radius:50%;font-size:22px;line-height:1;background:light-dark(#eef1f5,#1b2029)}
+#npChips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:none}
+#npChips::-webkit-scrollbar{display:none}
+#npChips button{flex:none;display:flex;align-items:center;gap:6px;min-height:40px;padding:0 14px 0 10px;border-radius:20px;font-weight:700;font-size:14px;background:light-dark(#eef1f5,#1b2029);white-space:nowrap}
+#npChips button span{font-size:18px}
+#npChips button[aria-selected=true]{background:var(--cc);color:#fff;box-shadow:0 4px 14px color-mix(in srgb,var(--cc) 45%,transparent)}
+#npOpts .seg button{font-size:13px;min-height:36px}
+#npInfo{margin:4px 2px 6px;font-size:13px}
+#npInfo .save{display:block;color:var(--green);font-weight:700;margin-top:2px}
+#npList,#npHot,.drvHist{list-style:none;margin:0;padding:0}
+#npList li,#npHot li{padding:10px 8px;border-radius:14px;cursor:pointer;border-bottom:1px solid var(--line)}
+#npList li:last-child,#npHot li:last-child{border-bottom:0}
+#npList li.sel,#npHot li.sel{background:light-dark(#eef4ff,#16223b)}
+.npRow{display:flex;align-items:center;gap:12px}
+.npBadge{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:20px;background:linear-gradient(160deg,color-mix(in srgb,var(--cc) 80%,#fff),var(--cc));box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 3px 10px color-mix(in srgb,var(--cc) 35%,transparent)}
+.npMain{flex:1}
+.npMain b{display:block;font-weight:700;line-height:1.25}
+.npMain small{display:block;font-size:13px;line-height:1.35}
+.npMain em{font-style:normal;font-weight:700}
+.npMain em.ok{color:var(--green)}.npMain em.no{color:var(--red)}
+.tag{font-style:normal;font-size:11px;font-weight:800;padding:2px 7px;border-radius:8px;background:var(--blue);color:#fff;vertical-align:2px;margin-left:4px;text-transform:uppercase;letter-spacing:.3px}
+.tag.green{background:var(--green)}
+.npPrice{flex:none;text-align:right;font-size:24px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.npPrice small{display:block;font-size:11px;font-weight:600;color:var(--muted)}
+.npPrice.green{color:var(--green)}
+.npAct{margin-top:10px}
+.btnrow .btnlike{display:inline-grid;place-items:center;min-height:44px;padding:0 16px;border-radius:12px;font-weight:600;text-decoration:none;color:var(--ink)}
+.npPark{margin-bottom:6px}
+.npCar{padding:10px 12px;border-radius:14px;background:light-dark(#eef4ff,#16223b);margin-bottom:8px}
+.npMeter{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 2px}
+.chip{min-height:34px;padding:0 12px;border-radius:17px;background:light-dark(#eef1f5,#1b2029);font-weight:700;font-size:13px}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:npspin .8s linear infinite;vertical-align:-1px}
+@keyframes npspin{to{transform:rotate(360deg)}}
+.carPin{cursor:pointer;filter:drop-shadow(0 3px 6px rgba(0,0,0,.4))}
+.carPin span{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#3b5bdb,#0a5cff);border:3px solid #fff;font-size:20px}
+/* driver mode */
+.drvCard{padding:14px;border-radius:18px;background:light-dark(#f4f6fa,#151b26);margin-bottom:12px}
+.drvCard.on{background:linear-gradient(160deg,#10172a,#1b2a4d);color:#eef3ff;box-shadow:0 0 0 1px rgba(245,179,1,.45),0 10px 28px rgba(0,0,0,.25)}
+.drvCard.on .muted{color:#a7b4cf}
+.drvTop{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.live{display:inline-block;width:10px;height:10px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 4px rgba(34,197,94,.25);animation:nplive 1.6s ease-in-out infinite}
+.live.trip{background:#f5b301;box-shadow:0 0 0 4px rgba(245,179,1,.3)}
+@keyframes nplive{50%{opacity:.45}}
+.drvGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.drvGrid div{padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.07)}
+.drvGrid small{display:block;font-size:11px;opacity:.75;text-transform:uppercase;letter-spacing:.4px}
+.drvGrid b{font-size:19px;font-variant-numeric:tabular-nums}
+.drvGrid .hl{background:linear-gradient(135deg,#f5b301,#ff7a1a);color:#1a1200}
+.drvTrip{padding:10px 12px;border-radius:14px;background:rgba(245,179,1,.14);margin-bottom:8px}
+.drvEnd{display:flex;gap:8px;margin:8px 0}
+.drvEnd label{flex:1;display:flex;align-items:center;gap:4px;font-weight:700;font-size:14px}
+.drvEnd input,.drvMore input{flex:1;width:100%;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;padding:0 10px}
+.drvCard.on .seg{background:rgba(255,255,255,.08)}
+.drvCard.on .ghost{background:rgba(255,255,255,.1);color:#eef3ff}
+#npDriver h4{margin:4px 2px 6px;font-size:15px}
+#npDriver h4 small{font-weight:500;font-size:12px}
+.heat{flex:none;display:grid;grid-template-columns:repeat(4,6px);gap:3px;align-items:end;justify-items:center;width:62px}
+.heat i{width:6px;border-radius:2px;background:var(--line)}
+.heat i:nth-child(1){height:8px}.heat i:nth-child(2){height:12px}.heat i:nth-child(3){height:16px}.heat i:nth-child(4){height:20px}
+.heat i.on{background:linear-gradient(#ff7a1a,#f5b301)}
+.heat small{grid-column:1/-1;font-size:11px;font-weight:700;color:var(--muted)}
+.drvMore{margin-top:12px}
+.drvMore summary{cursor:pointer;font-weight:700;padding:8px 2px}
+.drvMore .field{display:flex;flex-direction:column;gap:4px;margin:8px 0}
+.drvHist li{font-size:13px;padding:6px 2px;border-bottom:1px solid var(--line)}
+#shiftChip{position:fixed;z-index:5;left:12px;top:calc(76px + var(--safe-t));display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:20px;background:linear-gradient(135deg,#10172a,#1b2a4d);color:#fff;font-weight:700;font-size:14px;box-shadow:0 0 0 1px rgba(245,179,1,.5),var(--shadow)}
+body.hudOn #shiftChip{top:auto;bottom:calc(96px + var(--safe-b))}
+@media (min-width:760px){#shiftChip{left:412px;top:calc(16px + var(--safe-t))}body.hudOn #shiftChip{top:auto;bottom:24px}}
+body.nearOn #shiftChip{display:none}
+body.neon #npChips button[aria-selected=true]{box-shadow:0 0 16px color-mix(in srgb,var(--cc) 70%,transparent)}
+body.neon .npBadge{box-shadow:0 0 14px color-mix(in srgb,var(--cc) 60%,transparent)}
