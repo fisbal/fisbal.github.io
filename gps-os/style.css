@@ -186,6 +186,7 @@ body.hudOn #layerMenu{top:calc(var(--hudTop,170px) + 24px + var(--safe-t))}
 #hudLanes i.on svg{filter:drop-shadow(0 0 4px rgba(120,200,255,.8))}
 #hudJV{display:block;width:calc(100% + 28px);height:190px;margin:10px -14px -12px;border-top:1px solid rgba(255,255,255,.1)}
 #hudLanes:not([hidden])+#hudJV{margin-top:12px}
+@media (max-height:900px){#hudJV{height:140px}} /* phones: the junction picture leaves the road ahead in view */
 #hudThen{position:absolute;top:calc(var(--hudTop,100px) + 16px + var(--safe-t));left:18px;display:flex;align-items:center;gap:6px;background:#0c4fb5;color:#fff;font-weight:700;font-size:14px;padding:5px 12px 5px 12px;border-radius:0 0 14px 14px;box-shadow:var(--shadow)}
 #hudThen svg{width:24px;height:24px}
 #hudThen span{max-width:46vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

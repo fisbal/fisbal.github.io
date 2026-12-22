@@ -107,6 +107,9 @@ function drawJV(ts) {
   const branch = L.map(l => split && l.valid && (l.dirs.some(d => (side < 0 ? /left/ : /right/).test(d)) || (l.dirs.length === 1 && L.filter(x => x.valid).length < n)));
   if (split && !branch.some(Boolean)) branch[side > 0 ? n - 1 : 0] = true;
   if (branch.every(Boolean) && n > 1) branch[side > 0 ? 0 : n - 1] = false; // keep the road you leave in view
+  // at a split only the lanes that go your way glow blue, so the picture says which side to take
+  const use = L.map((l, i) => l.valid && (!split || branch[i]));
+  if (!use.some(Boolean)) L.forEach((l, i) => { use[i] = l.valid; });
   const zs = t === 'fork' ? 30 : 22, k = /sharp|^left$|^right$/.test(mod) && t !== 'fork' ? 0.03 : t === 'fork' ? 0.008 : 0.014;
   const off = (z, b) => (b ? side * k * Math.max(0, z - zs) ** 2 : 0);
   const lx = (u, z, b) => (u - n / 2) * LW + off(z, b) - side * 0.6; // the camera sits a little toward the road you stay on
@@ -154,7 +157,7 @@ function drawJV(ts) {
   // arrows: long translucent blue arrows lying on the lanes to use, small white arrows painted on the others
   for (let i = 0; i < n; i++) {
     const b = branch[i], cx = z => lx(i + 0.5, z, b);
-    if (L[i].valid) {
+    if (use[i]) {
       const z0 = 6.5, z1 = b ? zs + 12 : 58;
       const lg = g.createLinearGradient(0, Y(z0), 0, Y(z1)); lg.addColorStop(0, 'rgba(40,150,255,0)'); lg.addColorStop(0.35, N ? 'rgba(60,200,255,.85)' : 'rgba(40,150,255,.9)'); lg.addColorStop(1, N ? '#9ef0ff' : '#58b8ff');
       g.save(); g.shadowColor = N ? '#2fd3ff' : 'rgba(30,140,255,.8)'; g.shadowBlur = N ? 16 : 8; g.fillStyle = lg;
@@ -177,7 +180,8 @@ function drawJV(ts) {
   if (s.exits || dest.length || s.ref) {
     const signs = [];
     if (s.exits) signs.push({ big: 'EXIT', num: String(s.exits).split(';')[0], arrow: side });
-    if (dest.length || s.ref) signs.push({ lines: dest.length ? dest : [s.ref], arrow: side, shield: s.ref && dest.length ? s.ref : '' });
+    const refs = String(s.ref || '').split(';').map(x => x.trim()).filter(Boolean);
+    if (dest.length || refs.length) signs.push({ lines: dest.length ? dest : [refs.join(' / ')], arrow: side, shield: refs.length && dest.length ? refs[0] : '' });
     g.font = '700 13px Figtree, system-ui, sans-serif';
     const ws = signs.map(sg => sg.big ? 74 : Math.min(W * 0.62, 34 + Math.max(...sg.lines.map(x => g.measureText(x).width)) + (sg.shield ? 30 : 0)));
     const total = ws.reduce((a, b) => a + b, 0) + 8 * (signs.length - 1), sy = 12, sh = 54;
@@ -337,6 +341,7 @@ function flushPaint() {
   map.addLayer({ id: 'roadpaint', type: 'fill', source: 'roadpaint', minzoom: 14,
     paint: { 'fill-color': ['match', ['get', 'c'], 'y', '#f2c230', '#f7f7f3'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.95], 'fill-antialias': true } }, before);
 }
+window.addEventListener('gps-lane', () => { if (window.gpsS?.nav) drawArrows(); });
 /* ---------- realistic street: lane arrows before turns + real trees along the route ---------- */
 function ptAt(c, cum, dist) { // point + bearing at a distance along the route
   dist = Math.max(0, Math.min(cum[cum.length - 1], dist)); let i = 0;
@@ -345,25 +350,34 @@ function ptAt(c, cum, dist) { // point + bearing at a distance along the route
   const k = Math.cos(a[1] * Math.PI / 180) * 111320, ky = 110540;
   return { pt: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], ux: (b[0] - a[0]) * k, uy: (b[1] - a[1]) * ky, k, ky };
 }
-// painted arrow shapes in metres: [forward, right]; drawn in the car's lane (1.8 m right of the road centre)
+// painted turn arrows in metres [forward, right], ~7.3 m long and at most 1.35 m to the side, so they stay inside one
+// 3.5 m lane (MUTCD / MTQ lane-use arrows); drawn on the lane-centred route line the car follows
 const ARW = {
-  straight: [[0, -.25], [5.5, -.25], [5.5, -.9], [8, 0], [5.5, .9], [5.5, .25], [0, .25]],
-  right: [[0, -.25], [4.9, -.25], [4.9, 1.2], [5.7, 1.2], [4.6, 2.3], [3.5, 1.2], [4.3, 1.2], [4.3, .25], [0, .25]],
+  straight: [[0, -.2], [5.3, -.2], [5.3, -.65], [7.3, 0], [5.3, .65], [5.3, .2], [0, .2]],
+  right: [[0, -.2], [6.6, -.2], [6.6, .5], [7.4, .5], [6.35, 1.4], [5.3, .5], [6.1, .5], [6.1, .2], [0, .2]],
 };
-for (const k in ARW) ARW[k] = ARW[k].map(([f, r]) => [f * 1.8, r * 2.4]); // real arrows are ~7.5 m long
 ARW.left = ARW.right.map(([f, r]) => [f, -r]).reverse();
-function laneArrows(c, cum) {
-  const S = window.gpsS, out = []; if (S.mode !== 'car') return out;
-  for (const st of S.route.steps.slice(1)) {
+function laneArrows() {
+  const S = window.gpsS, out = []; if (S.mode !== 'car' || !S.route) return out;
+  const c = S.route.lane && S.route.lane.length === S.route.geometry.coordinates.length ? S.route.lane : S.route.geometry.coordinates;
+  const side = c === S.route.lane ? 0 : 1.8, cum = [0];
+  for (let i = 1; i < c.length; i++) cum.push(cum[i - 1] + hav(c[i - 1], c[i]));
+  // only the next two street turns ahead (not ramps, forks or merges, which have no painted arrows), so an arrow on
+  // the road always agrees with the card at the top
+  let left = 2;
+  for (const st of S.route.steps.slice(Math.max(1, S.stepIdx || 1))) {
     const mt = st.maneuver.type, mod = st.maneuver.modifier || '';
-    if (mt === 'arrive' || mt === 'depart' || mod === 'straight' || mod === 'uturn' || !mod) continue;
+    if (!['turn', 'end of road', 'continue', 'new name'].includes(mt) || !/^(left|right|sharp left|sharp right)$/.test(mod)) continue;
+    if (left-- <= 0) break;
     const m = along(c, st.maneuver.location); if (m.d > 20) continue;
     const at = cum[m.i] + m.t * (cum[m.i + 1] - cum[m.i]), shape = ARW[mod.includes('right') ? 'right' : 'left'];
     for (const back of [22, 55]) {
       if (at - back < 10) continue;
-      const q = ptAt(c, cum, at - back), L = Math.hypot(q.ux, q.uy); if (!L) continue;
-      const ux = q.ux / L, uy = q.uy / L, nx = uy, ny = -ux;
-      const ring = shape.map(([f, r]) => [q.pt[0] + (ux * f + nx * (r + 1.8)) / q.k, q.pt[1] + (uy * f + ny * (r + 1.8)) / q.ky]); ring.push(ring[0]);
+      // the arrow lies along a straight stretch: its direction is taken over its own length, not from one tiny piece
+      const q = ptAt(c, cum, at - back), q2 = ptAt(c, cum, at - back + 7.3);
+      const ux0 = (q2.pt[0] - q.pt[0]) * q.k, uy0 = (q2.pt[1] - q.pt[1]) * q.ky, L = Math.hypot(ux0, uy0); if (L < 3) continue;
+      const ux = ux0 / L, uy = uy0 / L, nx = uy, ny = -ux;
+      const ring = shape.map(([f, r]) => [q.pt[0] + (ux * f + nx * (r + side)) / q.k, q.pt[1] + (uy * f + ny * (r + side)) / q.ky]); ring.push(ring[0]);
       out.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } });
     }
   }
@@ -377,8 +391,8 @@ function setLayerData(id, feats, layers) {
   map.addSource(id, { type: 'geojson', data });
   layers().forEach(([l, before]) => { try { map.addLayer(l, before); } catch (e) { console.warn(e); } });
 }
-function drawArrows(c, cum) {
-  setLayerData('lanearrows', laneArrows(c, cum), () => [[{ id: 'lanearrows', type: 'fill', source: 'lanearrows', minzoom: 14,
+function drawArrows() {
+  setLayerData('lanearrows', laneArrows(), () => [[{ id: 'lanearrows', type: 'fill', source: 'lanearrows', minzoom: 14,
     paint: { 'fill-color': '#ffffff', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.95] } }]]);
 }
 // Real trees from OpenStreetMap (natural=tree, tree rows) along the route, drawn as 3D trunk + crown.
@@ -425,7 +439,7 @@ async function loadAlerts() {
   const step = Math.max(120, cum[cum.length - 1] / 450), pts = []; let next = 0;
   c.forEach((q, i) => { if (cum[i] >= next || i === c.length - 1) { pts.push(q[1].toFixed(5), q[0].toFixed(5)); next = cum[i] + step; } });
   const L = pts.join(',');
-  drawArrows(c, cum); loadTrees(L, req);
+  drawArrows(); loadTrees(L, req);
   const q = `[out:json][timeout:25];(node(around:30,${L})[highway=speed_camera];node(around:30,${L})[enforcement];node(around:22,${L})[railway=level_crossing];node(around:18,${L})[traffic_calming];node(around:30,${L})[hazard];way(around:60,${L})[amenity=school];node(around:20,${L})[highway~"^(traffic_signals|stop|crossing)$"];);out center tags 3000;`;
   try {
     const j = await (await ovp(q)).json();
@@ -476,7 +490,9 @@ const callout = new maplibregl.Marker({ element: calloutEl, anchor: 'bottom-left
 
 /* ---------- update ---------- */
 let routeRef = null;
+let arrowStep = -1;
 function update(dist) {
+  if (window.gpsS && window.gpsS.stepIdx !== arrowStep) { arrowStep = window.gpsS.stepIdx; drawArrows(); }
   const S = window.gpsS, r = S?.route; if (!r || !S.nav) return;
   const i = Math.min(S.stepIdx, r.steps.length - 1), s = r.steps[i], prev = r.steps[i - 1] || s;
   const d = dist != null ? dist : prev.distance || 0;
@@ -492,7 +508,7 @@ function update(dist) {
   const toward = s.destinations && s.name ? tr('toward', 'toward') + ' ' + s.destinations.replace(/,\s*/g, ' / ') : s.destinations && !s.name && s.destinations.split(',').length > 1 ? s.destinations.split(',').slice(1).join(' / ').trim() : '';
   $('hudToward').textContent = toward; $('hudToward').hidden = !toward;
   const ex = s.exits ? String(s.exits).split(';')[0] : '';
-  $('hudExit').textContent = ex ? 'Exit ' + ex : (s.ref || ''); $('hudExit').hidden = !(ex || (s.ref && s.name));
+  $('hudExit').textContent = ex ? 'Exit ' + ex : String(s.ref || '').split(';').map(x => x.trim()).filter(Boolean).join(' / '); $('hudExit').hidden = !(ex || (s.ref && s.name));
   // lanes
   const L = lanesFor(s), showL = L && d < 1500;
   $('hudLanes').hidden = !showL; if (showL) $('hudLanes').innerHTML = lanesHTML(L, s);
@@ -569,7 +585,18 @@ window.gpsHud = { start, stop, update, alerts: () => AL.list, paint: () => PAINT
     flush();
     setTimeout(load, 500); // the lights where the map opens, without waiting for a move
   };
-  const flush = () => map.getSource('tlights')?.setData({ type: 'FeatureCollection', features: [...pts.values()].map(p => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })) });
+  // OpenStreetMap often has one signal point per approach (2 to 4 at one junction): one icon per junction,
+  // at the middle of the signals that are within 35 m of each other
+  const junctions = () => {
+    const out = [];
+    for (const p of pts.values()) {
+      const k = Math.cos(p[1] * Math.PI / 180) * 111320;
+      const g = out.find(o => Math.hypot((o.x / o.n - p[0]) * k, (o.y / o.n - p[1]) * 110540) < 35);
+      if (g) { g.x += p[0]; g.y += p[1]; g.n++; } else out.push({ x: p[0], y: p[1], n: 1 });
+    }
+    return out.map(o => [o.x / o.n, o.y / o.n]);
+  };
+  const flush = () => map.getSource('tlights')?.setData({ type: 'FeatureCollection', features: junctions().map(p => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })) });
   const tile = (lng, lat, z) => { const n = 2 ** z, r = lat * Math.PI / 180; return [Math.floor((lng + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n)]; };
   const bounds = (x, y, z) => { const n = 2 ** z, lon = v => v / n * 360 - 180, lat = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI; return [lat(y + 1), lon(x), lat(y), lon(x + 1)]; };
   async function load() {

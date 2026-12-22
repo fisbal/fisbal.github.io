@@ -136,7 +136,7 @@ function decorate() {
   ensureCarLayer();
   colorRoute();
   drawAccuracy();
-  if (S.route) setRouteData(S.route.geometry);
+  if (S.route) { if (!S.route.lane) laneGeom(); setRouteData(S.route.trip ? { type: 'LineString', coordinates: [] } : { type: 'LineString', coordinates: S.route.lane }); }
 }
 
 /* Close-to-reality roads for the driving view: asphalt at its real width (metres, not pixels), white edge lines,
@@ -509,15 +509,113 @@ function nearestOn(coords, p, from = 0, to = coords.length - 1) {
 /* Drive on the right like a real car: the car and the route sit in the right-hand lane, half a lane
    (1.8 m) right of the road's centre line, not across both directions. */
 const LANE_OFF = 1.8;
-function keepRight(pt, brg) {
+/* Which lane: the route and the car sit in the centre of the right-hand lane of the real road under them, from the
+   map's own road class and one-way flag (same road widths as the 3D roads): the right half of a two-way street,
+   the middle of a one-lane one-way street, the right lane of a wide one-way carriageway. */
+const LANE_W = { motorway: [14, 11.5], trunk: [14, 11.5], primary: [13, 7.5], secondary: [11, 7], tertiary: [9.5, 6.5], minor: [8, 5], service: [5, 3.5] };
+function laneFor(cls, oneway) {
+  const w = LANE_W[cls]; if (!w) return LANE_OFF;
+  if (oneway) return w[1] >= 7 ? w[1] / 2 - 1.75 : 0;
+  return w[0] >= 12 ? w[0] / 2 - 1.9 : w[0] / 4;
+}
+function keepRight(pt, brg, off) {
   if (S.mode !== 'car' || brg == null) return pt;
+  if (off == null) off = LANE_OFF;
   const r = (brg + 90) * Math.PI / 180, k = Math.cos(pt[1] * Math.PI / 180) * 111320;
-  return [pt[0] + Math.sin(r) * LANE_OFF / k, pt[1] + Math.cos(r) * LANE_OFF / 110540];
+  return [pt[0] + Math.sin(r) * off / k, pt[1] + Math.cos(r) * off / 110540];
 }
-function applyLane() {
-  const off = S.mode === 'car' ? metres(LANE_OFF) : 0;
-  for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flow']) if (map.getLayer(id)) map.setPaintProperty(id, 'line-offset', off);
+const laneOff = i => (S.mode === 'car' && S.route?.off) ? S.route.off[Math.max(0, Math.min(S.route.off.length - 1, i ?? 0))] : (S.mode === 'car' ? LANE_OFF : 0);
+window.gpsLaneOff = laneOff;
+function applyLane() { // the route geometry itself is moved into the lane now, so no screen offset
+  for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flow']) if (map.getLayer(id)) map.setPaintProperty(id, 'line-offset', 0);
 }
+/* Smooth corners: the route comes as straight pieces between road points, so each bend is rounded into a curve
+   (up to 7 m before and after a turn, less on short pieces), like a real car's path. */
+function smoothRoute(c) {
+  if (c.length < 3) return c;
+  const k = Math.cos(c[0][1] * Math.PI / 180) * 111320, ky = 110540, out = [c[0]];
+  for (let i = 1; i < c.length - 1; i++) {
+    const a = c[i - 1], p = c[i], b = c[i + 1];
+    const ux = (p[0] - a[0]) * k, uy = (p[1] - a[1]) * ky, vx = (b[0] - p[0]) * k, vy = (b[1] - p[1]) * ky;
+    const la = Math.hypot(ux, uy), lb = Math.hypot(vx, vy);
+    if (la < 0.05 || lb < 0.05) { out.push(p); continue; }
+    const turn = Math.acos(Math.max(-1, Math.min(1, (ux * vx + uy * vy) / (la * lb)))) * 180 / Math.PI;
+    if (turn < 6 || turn > 150) { out.push(p); continue; } // nearly straight, or a U-turn: keep the point
+    const r = Math.min(la / 2, lb / 2, turn > 45 ? 7 : 4), n = Math.max(2, Math.round(turn / 12));
+    const A = [p[0] - ux / la * r / k, p[1] - uy / la * r / ky], B = [p[0] + vx / lb * r / k, p[1] + vy / lb * r / ky];
+    for (let j = 0; j <= n; j++) { const t = j / n, q = 1 - t; out.push([q * q * A[0] + 2 * q * t * p[0] + t * t * B[0], q * q * A[1] + 2 * q * t * p[1] + t * t * B[1]]); }
+  }
+  out.push(c[c.length - 1]);
+  // then two gentle passes (each corner cut by at most 3 m) take out the small kinks left between short pieces
+  const chaikin = l => { const o = [l[0]];
+    for (let i = 0; i + 1 < l.length; i++) { const a = l[i], b = l[i + 1], d = Math.hypot((b[0] - a[0]) * k, (b[1] - a[1]) * ky), f = d > 0 ? Math.min(0.25, 3 / d) : 0.25;
+      o.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], [b[0] - (b[0] - a[0]) * f, b[1] - (b[1] - a[1]) * f]); }
+    o.push(l[l.length - 1]); return o; };
+  return chaikin(chaikin(out));
+}
+/* Fill S.route.off (lane offset per route point) from the map tiles around the next ~1.5 km, then rebuild the
+   lane-centred copy of the route that is drawn on screen. Runs after a route is set and every few seconds. */
+function laneUpdate(force) {
+  const R = S.route; if (!R || R.trip || S.mode !== 'car' || map.getZoom() < 13) return;
+  const c = R.geometry.coordinates, n = c.length;
+  if (!R.raw || R.raw.length !== n) { R.raw = new Array(n).fill(null); R.off = new Float32Array(n).fill(LANE_OFF); }
+  const i0 = Math.max(0, (S.routeIdx ?? 0) - 10);
+  let i1 = i0, d = 0; while (i1 < n - 1 && d < 1500) { d += gDist(c[i1], c[i1 + 1]); i1++; }
+  if (!force && R.doneTo >= i1 && R.raw.slice(i0, i1).every(v => v != null)) return;
+  const src = Object.keys(map.getStyle().sources).find(s => map.getStyle().sources[s].type === 'vector' && /openmaptiles|^ofm|omt/.test(s)) || Object.keys(map.getStyle().sources).find(s => map.getStyle().sources[s].type === 'vector');
+  if (!src) return;
+  let fs; try { fs = map.querySourceFeatures(src, { sourceLayer: 'transportation' }); } catch { return; }
+  let mnx = 180, mny = 90, mxx = -180, mxy = -90;
+  for (let i = i0; i <= i1; i++) { mnx = Math.min(mnx, c[i][0]); mxx = Math.max(mxx, c[i][0]); mny = Math.min(mny, c[i][1]); mxy = Math.max(mxy, c[i][1]); }
+  const pad = 0.0004, k = Math.cos(c[i0][1] * Math.PI / 180) * 111320, ky = 110540, segs = [];
+  for (const f of fs) {
+    const pr = f.properties; if (!LANE_W[pr.class]) continue;
+    const g = f.geometry, Ls = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+    const off = laneFor(pr.class, pr.oneway === 1 || pr.oneway === -1);
+    for (const l of Ls) for (let j = 0; j + 1 < l.length; j++) {
+      const a = l[j], b = l[j + 1];
+      if (Math.max(a[0], b[0]) < mnx - pad || Math.min(a[0], b[0]) > mxx + pad || Math.max(a[1], b[1]) < mny - pad || Math.min(a[1], b[1]) > mxy + pad) continue;
+      segs.push([a, b, off]);
+    }
+  }
+  if (!segs.length) return;
+  let changed = false;
+  for (let i = i0; i <= i1; i++) {
+    if (R.raw[i] != null && !force) continue;
+    const p = c[i], q = c[Math.min(n - 1, i + 1)], o = c[Math.max(0, i - 1)];
+    const dx = (q[0] - o[0]) * k, dy = (q[1] - o[1]) * ky, dl = Math.hypot(dx, dy) || 1;
+    let best = 6, off = null;
+    for (const [a, b, so] of segs) {
+      const ax = (a[0] - p[0]) * k, ay = (a[1] - p[1]) * ky, bx = (b[0] - p[0]) * k, by = (b[1] - p[1]) * ky, sx = bx - ax, sy = by - ay, sl = Math.hypot(sx, sy);
+      if (sl < 0.01 || Math.abs((sx * dx + sy * dy) / (sl * dl)) < 0.8) continue; // not along our way
+      let t = -(ax * sx + ay * sy) / (sl * sl); t = Math.max(0, Math.min(1, t));
+      const dd = Math.hypot(ax + t * sx, ay + t * sy); if (dd < best) { best = dd; off = so; }
+    }
+    if (off != null) { R.raw[i] = off; changed = true; }
+  }
+  R.doneTo = Math.max(R.doneTo || 0, i1);
+  if (!changed && !force) return;
+  // ease from one lane offset to the next over about 12 m each way, so lane changes at junctions are gentle curves
+  const cum = R.cum || (R.cum = c.reduce((a, p, i) => (a.push(i ? a[i - 1] + gDist(c[i - 1], p) : 0), a), []));
+  for (let i = Math.max(0, i0 - 30); i <= Math.min(n - 1, i1 + 30); i++) {
+    let s = 0, w = 0;
+    for (let j = i; j >= 0 && cum[i] - cum[j] <= 12; j--) if (R.raw[j] != null) { s += R.raw[j]; w++; }
+    for (let j = i + 1; j < n && cum[j] - cum[i] <= 12; j++) if (R.raw[j] != null) { s += R.raw[j]; w++; }
+    if (w) R.off[i] = s / w;
+  }
+  laneGeom();
+  if (!gliding()) setRouteData({ type: 'LineString', coordinates: S.nav && S.routeIdx != null ? routeFrom([S.pos.lng, S.pos.lat], S.routeIdx) : R.lane });
+  window.dispatchEvent(new Event('gps-lane'));
+}
+function laneGeom() { // the route moved sideways into its lane, point by point along the local right-hand normal
+  const R = S.route, c = R.geometry.coordinates, n = c.length;
+  if (S.mode !== 'car' || R.trip) { R.lane = c; return; }
+  if (!R.off || R.off.length !== n) R.off = new Float32Array(n).fill(LANE_OFF);
+  R.lane = c.map((p, i) => { const a = c[Math.max(0, i - 1)], b = c[Math.min(n - 1, i + 1)]; return keepRight(p, gBrg(a, b), R.off[i]); });
+}
+// the route drawn from point pt (already in the lane) onward from route index i
+function routeFrom(pt, i) { const R = S.route; if (!R.lane || R.lane.length !== R.geometry.coordinates.length) laneGeom(); return [pt, ...R.lane.slice(i + 1)]; }
+setInterval(() => { if (S.route && S.mode === 'car') laneUpdate(); }, 2500);
 function snapPos() {
   S.snapped = false;
   const me = [S.pos.lng, S.pos.lat], tol = Math.max(35, Math.min(80, (S.pos.acc || 10) * 1.6));
@@ -529,8 +627,8 @@ function snapPos() {
     if (m.d <= tol) {
       S.routeIdx = m.i; S.snapped = true; S.snapPt = m.pt;
       if ((S.pos.spd || 0) > 0.5 || S.heading == null || m.d < 15) S.heading = m.brg;
-      const lp = keepRight(m.pt, m.brg); S.pos.lng = lp[0]; S.pos.lat = lp[1];
-      setRouteData({ type: 'LineString', coordinates: [m.pt, ...c.slice(m.i + 1)] });
+      const lp = keepRight(m.pt, m.brg, laneOff(m.i)); S.pos.lng = lp[0]; S.pos.lat = lp[1];
+      setRouteData({ type: 'LineString', coordinates: routeFrom(lp, m.i) });
     }
     return;
   }
@@ -539,13 +637,13 @@ function snapPos() {
   const fs = map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]]).filter(f => f.sourceLayer === 'transportation' && /LineString/.test(f.geometry.type) && !/path|track|rail|ferry|pier|bridleway|cycleway|footway/.test(f.properties.class || ''));
   let best = { d: Infinity };
   for (const f of fs) for (const line of f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates) {
-    const m = nearestOn(line, me);
+    const m = nearestOn(line, me); m.off = laneFor(f.properties.class, f.properties.oneway === 1 || f.properties.oneway === -1);
     const turn = S.heading == null ? 0 : Math.abs(((m.brg - S.heading) % 180 + 270) % 180 - 90); // 0 = same line of travel
     if (turn < 40 && m.d < best.d) best = m;
   }
   if (best.d <= Math.min(25, tol)) {
     const b = Math.abs(((best.brg - S.heading + 540) % 360) - 180) > 90 ? best.brg + 180 : best.brg; // the way we are driving
-    const lp = keepRight(best.pt, b); S.pos.lng = lp[0]; S.pos.lat = lp[1]; S.snapped = true;
+    const lp = keepRight(best.pt, b, best.off); S.pos.lng = lp[0]; S.pos.lat = lp[1]; S.snapped = true;
   }
 }
 function followCam() {
@@ -587,7 +685,7 @@ function predicted(now) {
     if (d >= left) { const f = left / d; p = [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]; break; }
     left -= d; p = q; i++;
   }
-  return { pt: keepRight(p, brg), brg, on: p, i };
+  return { pt: keepRight(p, brg, laneOff(i)), brg, on: p, i };
 }
 // the way the route goes from here: along it when on it, toward it when still off it (a parking lot, a driveway)
 function routeBrg(now) {
@@ -619,7 +717,7 @@ function glide(now) {
   // 4 times a second the route is trimmed to start under the gliding car, and the accuracy ring follows it
   if (now - (GL.trim || 0) > 250) {
     GL.trim = now;
-    if (pr.on && S.route) setRouteData({ type: 'LineString', coordinates: [pr.on, ...S.route.geometry.coordinates.slice(pr.i + 1)] });
+    if (pr.on && S.route) setRouteData({ type: 'LineString', coordinates: routeFrom(pr.pt, pr.i) });
     // while driving the accuracy ring only shows when the fix is poor (it hid the road around the car)
     const src = map.getSource('acc'); if (src) src.setData({ type: 'FeatureCollection', features: (S.pos.acc || 0) > 30 ? [circle(GL.disp[0], GL.disp[1], S.pos.acc)] : [] });
   }
@@ -884,8 +982,11 @@ function useRoute(r, from, dest) {
   // draw the route from the car itself, even when the GPS puts you a few metres off the road
   if (from && !r.trip && hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
   S.routeIdx = null;
+  if (!r.trip && !r.geometry.smooth) { r.geometry = { type: 'LineString', coordinates: smoothRoute(r.geometry.coordinates), smooth: true }; }
   S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: r.legs.flatMap(l => l.steps), dest, traffic: r.traffic };
-  setRouteData(r.trip ? { type: 'LineString', coordinates: [] } : r.geometry); colorRoute(); // trips draw their own coloured legs
+  laneGeom();
+  setRouteData(r.trip ? { type: 'LineString', coordinates: [] } : { type: 'LineString', coordinates: S.route.lane }); colorRoute();
+  setTimeout(() => laneUpdate(), 600); // trips draw their own coloured legs
 }
 // a bus/train trip or a flight, shaped like an OSRM route (steps with their own text and icons), from modes.js
 window.gpsSetTrip = (r, from, dest, label, quiet) => {
