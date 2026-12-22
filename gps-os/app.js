@@ -125,6 +125,7 @@ function decorate() {
   applyBuildings();
   if (S.style === 'neon') neonize();
   ensureBridgeFar();
+  railsVisible();
   // up close, the map's own flat road lines give way to the real-width roads above
   if (map.getLayer('drv-asphalt-0-1')) for (const l of map.getStyle().layers) {
     if (l.type !== 'line' || l['source-layer'] !== 'transportation' || l.id.startsWith('drv-') || /rail|path|transit|ferry|aerial|pier|tunnel|track|cable/.test(l.id)) continue;
@@ -264,6 +265,18 @@ function addRouteLayers() {
       paint: { 'line-color': '#ffffff', 'line-opacity': 0.85, 'line-dasharray': [0, 4, 3], 'line-width': rw(0.7, 1.5) } });
   }
 }
+/* Train tracks read clearly up close: a wider rail line with sleepers across it, in steel grey (silver at night). */
+function railsVisible() {
+  if (S.style === 'satellite') return;
+  const N = S.style === 'neon', set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch {} };
+  for (const l of map.getStyle().layers) {
+    if (l.type !== 'line' || !/_rail/.test(l.id) || /^tunnel/.test(l.id)) continue;
+    const ties = /hatching/.test(l.id);
+    set(l.id, 'line-color', N ? '#a3aed0' : '#6d717a'); set(l.id, 'line-opacity', ties ? 0.85 : 1);
+    set(l.id, 'line-width', ties ? ['interpolate', ['exponential', 1.4], ['zoom'], 14.5, 0, 15, 5, 17, 9, 20, 16]
+      : ['interpolate', ['exponential', 1.4], ['zoom'], 10, 0.8, 14, 1.8, 17, 4, 20, 7]);
+  }
+}
 /* Big bridges stand out from far away: a bold steel outline under the bridge deck (day: dark steel, night: bright
    silver), on motorway/trunk/primary/secondary bridges, until the real 3D bridge takes over up close (zoom 15). */
 function ensureBridgeFar() {
@@ -299,7 +312,7 @@ function neonize() {
     } else if (l.type === 'line') {
       if (/casing|outline/.test(id)) { lay(id, 'visibility', 'none'); continue; }
       if (/water|river|stream|canal/.test(id)) { set(id, 'line-color', '#2f86e0'); set(id, 'line-opacity', 1); }
-      else if (/rail|transit/.test(id)) { set(id, 'line-color', '#3b4a7a'); set(id, 'line-opacity', 0.6); }
+      else if (/rail|transit/.test(id)) { set(id, 'line-color', '#a3aed0'); set(id, 'line-opacity', 0.95); }
       else if (/boundary|admin/.test(id)) set(id, 'line-color', '#3a4f86');
       else if (/motorway|trunk|primary/.test(id)) { set(id, 'line-color', '#ff9a2e'); set(id, 'line-blur', 0.6); }
       else if (/secondary|tertiary/.test(id)) set(id, 'line-color', '#e8b04a');
