@@ -59,9 +59,24 @@ function maneuverSVG(s) {
 /* ---------- lanes ---------- */
 // the lanes for the next maneuver: OSRM puts them on the intersection where the maneuver happens
 function lanesFor(s) {
-  const L = s?.intersections?.[0]?.lanes;
+  let L = s?.intersections?.[0]?.lanes;
+  if (!L || L.length < 2 || !L.some(l => l.valid)) L = exitLanes(s);
   if (!L || L.length < 2 || !L.some(l => l.valid) ) return null;
   return L.map(l => ({ dirs: (l.indications || ['straight']).map(d => d === 'none' ? 'straight' : d), valid: !!l.valid, active: l.valid_indication || null }));
+}
+/* Highway exits rarely have lane arrows in the map. The road's own lane count is known from the last lane data
+   before the exit (through lanes), so the exit is shown as one more lane on its side, the one to use. */
+function exitLanes(s) {
+  const t = s?.maneuver?.type; if (!(t === 'off ramp' || t === 'fork' || s?.exits)) return null;
+  const st = window.gpsS?.route?.steps || [], prev = st[st.indexOf(s) - 1]; if (!prev?.intersections) return null;
+  const at = s.maneuver.location, k = Math.cos(at[1] * Math.PI / 180) * 111320;
+  const far = p => Math.hypot((p[0] - at[0]) * k, (p[1] - at[1]) * 110540);
+  const x = [...prev.intersections].reverse().find(x => x.lanes?.length && far(x.location) < 3000); if (!x) return null;
+  const through = x.lanes.filter(l => !(l.indications || []).some(d => /slight|right|left|uturn/.test(d) && !/straight|none/.test((l.indications || []).join()))).length;
+  if (!through) return null;
+  const left = /left/.test(s.maneuver.modifier || ''), ex = { indications: [left ? 'slight left' : 'slight right'], valid: true, valid_indication: left ? 'slight left' : 'slight right' };
+  const thr = Array.from({ length: Math.min(through, 6) }, () => ({ indications: ['straight'], valid: false }));
+  return left ? [ex, ...thr] : [...thr, ex];
 }
 function lanesHTML(L, s) {
   const want = s.maneuver.modifier || 'straight';
@@ -78,7 +93,7 @@ function jvWanted(s, dist) {
   const t = s.maneuver.type, big = ['off ramp', 'fork', 'on ramp', 'merge'].includes(t) || s.exits;
   const L = lanesFor(s), choice = L && L.some(l => !l.valid) && L.some(l => l.valid);
   // like the junction views drivers know: highways only (exits, forks, ramps, merges); city turns get the lane row
-  if (big) return dist < 1200 && dist > 15;
+  if (big && !s.cityFork && !s.cityRamp) return dist < 1200 && dist > 15; // highway picture only on highways
   if (choice && /motorway|trunk|expressway|highway|parkway|autoroute/i.test((s.name || '') + ' ' + (s.ref || '') + ' ' + (s.destinations || ''))) return dist < 600 && dist > 10;
   return false;
 }
@@ -502,6 +517,8 @@ function update(dist) {
   const secs = S.toStep && S.toStep.d === dist ? S.toStep.secs : null, final = secs != null && secs <= 60 && d > 15;
   const sk = S.toStep && S.toStep.d === dist && d < 800 ? S.toStep.skip : ''; $('hudSkip').hidden = !sk; $('hudSkip').textContent = sk ? '⚠ ' + sk : '';
   $('hudTop').classList.toggle('final', final); $('hudCount').hidden = !final;
+  // the last 10 seconds before the turn: the arrow and the card flash, so you can't miss the moment to turn
+  $('hudTop').classList.toggle('flash', secs != null && secs <= 10 && d > 5 && s.maneuver.type !== 'arrive' && !/straight/.test(s.maneuver.modifier || 'straight'));
   if (final) { $('hudCount').querySelector('b').textContent = Math.max(1, Math.round(secs)) + ' s'; $('hudCount').querySelector('i').style.width = (Math.max(0, Math.min(1, secs / 60)) * 100).toFixed(1) + '%'; }
   const road = s.name || s.ref || (s.destinations ? s.destinations.split(',')[0] : '') || ({ arrive: tr('dest', 'Your destination'), 'off ramp': tr('takeExit', 'Take the exit'), fork: (window.gpsI18n ? gpsI18n.t('keep')(gpsI18n.t('side')[(s.maneuver.modifier || '').includes('left') ? 'left' : 'right']) : 'Keep ' + ((s.maneuver.modifier || '').includes('left') ? 'left' : 'right')), 'on ramp': tr('takeRamp', 'Take the ramp') }[s.maneuver.type] || (window.gpsI18n ? gpsI18n.stepText(s) : 'Continue'));
   $('hudRoad').textContent = road;
@@ -510,11 +527,12 @@ function update(dist) {
   const ex = s.exits ? String(s.exits).split(';')[0] : '';
   $('hudExit').textContent = ex ? 'Exit ' + ex : String(s.ref || '').split(';').map(x => x.trim()).filter(Boolean).join(' / '); $('hudExit').hidden = !(ex || (s.ref && s.name));
   // lanes
-  const L = lanesFor(s), showL = L && d < 1500;
+  const L = lanesFor(s), showL = L && d < (['off ramp', 'fork'].includes(s.maneuver.type) || s.exits ? 2500 : 1500);
   $('hudLanes').hidden = !showL; if (showL) $('hudLanes').innerHTML = lanesHTML(L, s);
   // then
   const nx = r.steps[i + 1];
-  const thenOn = nx && s.distance < 220 && s.maneuver.type !== 'arrive';
+  // after an exit or a ramp, always show where it leads next
+  const thenOn = nx && !(nx.maneuver.type === 'merge' && nx.name === s.name) && (s.distance < 220 || ['off ramp', 'fork', 'on ramp'].includes(s.maneuver.type) || s.cityRamp || !!s.exits) && s.maneuver.type !== 'arrive';
   $('hudThen').hidden = !thenOn; if (thenOn) $('hudThen').innerHTML = `${esc(tr('then', 'Then'))} ${arrowSVG(nx.maneuver.type === 'arrive' ? 'straight' : nx.maneuver.modifier || 'straight', { w: 8, h: 11 })} <span>${esc(nx.name || (nx.destinations || '').split(',')[0] || (nx.maneuver.type === 'arrive' ? tr('dest', 'Your destination') : ''))}</span>`;
   // junction view
   showJV(jvWanted(s, d) ? s : null, i);

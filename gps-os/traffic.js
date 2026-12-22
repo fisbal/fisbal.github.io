@@ -204,7 +204,9 @@ function mergeLegs(r) { // one leg, one depart and one arrive, so via points nev
   return r;
 }
 async function osrm(pts, extra = '') {
-  const j = await (await fetch(`${OSRM}${pts.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(';')}?${OSRM_Q}${extra}`)).json();
+  // moving car: start the way it drives (no route that begins with a U-turn behind you)
+  const b = window.gpsStartBrg, brg = b != null ? '&bearings=' + [Math.round(b) + ',60'].concat(Array(pts.length - 1).fill('')).join(';') : '';
+  const j = await (await fetch(`${OSRM}${pts.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(';')}?${OSRM_Q}${extra}${brg}`)).json();
   if (j.code !== 'Ok') throw new Error(j.message || j.code);
   return j;
 }
