@@ -254,29 +254,58 @@ function describe(g, path, mode) {
     cur = { maneuver: { type, modifier: mod, location: coords[i], bearing_after: Math.round(bearing(coords[i], coords[Math.min(i + 1, coords.length - 1)])) }, name: edges[i]?.name || '', distance: 0, duration: 0, geometry: { type: 'LineString', coordinates: [coords[i]] }, mode: { car: 'driving', bike: 'cycling', foot: 'walking' }[mode] };
     steps.push(cur);
   };
+  // the first few metres (from where the car is to the road) carry the road's own name, so no "new name" at the start
+  for (let i = 1, d = edges[0].d; i < edges.length && d < 20; d += edges[i].d, i++) if (edges[i].name) for (let j = 0; j < i; j++) edges[j].name = edges[i].name;
   start(0, 'depart');
-  // the turn as a driver feels it: the way in over the last ~30 m against the way out over the next ~30 m,
-  // so a bend split over several short pieces (divided roads, rounded corners) still counts as one turn
+  // The turn as a driver feels it: the road's heading over ~45 m BEFORE the junction against its heading over
+  // ~45 m AFTER it, skipping the 10 m around the junction itself. Divided roads join through short connector
+  // pieces (hooks, little loops), so a turn measured on one tiny piece can read "straight" when it is a real left.
   const cum = [0]; for (let i = 0; i < edges.length; i++) cum.push(cum[i] + edges[i].d);
-  const back = (i, m = 40) => { let j = i - 1; while (j > 0 && cum[i] - cum[j] < m) j--; return coords[j]; };
-  const ahead = (i, m = 40) => { let j = i + 1; while (j < coords.length - 1 && cum[j] - cum[i] < m) j++; return coords[j]; };
+  const total = cum[cum.length - 1];
+  const ptAt = x => {
+    x = Math.max(0, Math.min(total, x)); let lo = 1, hi = cum.length - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < x) lo = m + 1; else hi = m; }
+    const A = coords[lo - 1], B = coords[lo], L = cum[lo] - cum[lo - 1] || 1, t = (x - cum[lo - 1]) / L;
+    return [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
+  };
+  const turnAt = i => {
+    const x = cum[i], a = ptAt(x - 55), b = ptAt(x - 10), c = ptAt(x + 10), d = ptAt(x + 55);
+    if (hav(a, b) < 6 || hav(c, d) < 6) return ((bearing(coords[i], coords[Math.min(i + 1, coords.length - 1)]) - bearing(coords[Math.max(i - 1, 0)], coords[i]) + 540) % 360) - 180;
+    return ((bearing(c, d) - bearing(a, b) + 540) % 360) - 180;
+  };
+  // pass 1: where the maneuvers are
+  const man = new Map(); let lastM = 0;
+  for (let i = 1; i < edges.length; i++) {
+    const turn = turnAt(i);
+    const named = edges[i].name !== edges[i - 1].name && edges[i].name && edges[i - 1].name;
+    const sameRoad = edges[i].name && edges[i].name === edges[i - 1].name;
+    const ramp = edges[i].cls.endsWith('_ramp') && !edges[i - 1].cls.endsWith('_ramp');
+    const offRamp = !edges[i].cls.endsWith('_ramp') && edges[i - 1].cls.endsWith('_ramp');
+    const junction = edges[i].deg > 2;
+    if (ramp) { man.set(i, { type: 'on ramp', turn }); lastM = i; continue; }
+    if (offRamp) { man.set(i, { type: 'merge', turn }); lastM = i; continue; }
+    if (named) {
+      // the street changes here, but the turn may sit a little before (the connector pieces carry the new name late):
+      // put the maneuver on the node with the strongest turn within 75 m back
+      let at = i, best = Math.abs(turn);
+      for (let j = i - 1; j > lastM && cum[i] - cum[j] <= 75; j--) { const t = Math.abs(turnAt(j)); if (t >= 30 && t > best + 8) { best = t; at = j; } }
+      for (const k of [...man.keys()]) if (k >= at && k < i) man.delete(k);
+      if (man.has(lastM) && lastM !== 0 && cum[at] - cum[lastM] < 25 && man.get(lastM).type === 'turn') { man.get(lastM).name = edges[i].name; continue; }
+      man.set(at, { type: 'named', turn: turnAt(at), name: edges[i].name }); lastM = at; continue;
+    }
+    if (junction && Math.abs(turn) >= (sameRoad ? 60 : 35) && cum[i] - cum[lastM] > 25) {
+      // a bend in the same road right before a named change is that change's turn: let the named step take it
+      man.set(i, { type: "turn", turn }); lastM = i;
+    }
+  }
+  // pass 2: the steps
   for (let i = 0; i < edges.length; i++) {
-    if (i > 0) {
-      const inB = bearing(back(i), coords[i]), outB = bearing(coords[i], ahead(i));
-      const local = ((bearing(coords[i], coords[i + 1]) - bearing(coords[i - 1], coords[i]) + 540) % 360) - 180;
-      let turn = ((outB - inB + 540) % 360) - 180;
-      if (Math.abs(local) > Math.abs(turn) && Math.abs(local) < 165) turn = local;
-      // a new road name after a long bend (divided roads joining): the bend over ~80 m each way says keep left/right
-      const wide = ((bearing(coords[i], ahead(i, 80)) - bearing(back(i, 80), coords[i]) + 540) % 360) - 180;
-      const named = edges[i].name !== edges[i - 1].name && edges[i].name && edges[i - 1].name;
-      const sameRoad = edges[i].name && edges[i].name === edges[i - 1].name;
-      const ramp = edges[i].cls.endsWith('_ramp') && !edges[i - 1].cls.endsWith('_ramp');
-      const offRamp = !edges[i].cls.endsWith('_ramp') && edges[i - 1].cls.endsWith('_ramp');
-      const junction = edges[i].deg > 2;
-      if (ramp) start(i, 'on ramp', modifier(turn));
-      else if (offRamp) start(i, 'merge', modifier(turn));
-      else if (named || (junction && Math.abs(turn) >= (sameRoad ? 60 : 35) && cur.distance > 8)) { const bend = named && Math.abs(turn) < 22 && Math.abs(wide) >= 15 ? Math.sign(wide) * 30 : turn;
-          start(i, named && Math.abs(bend) < 12 ? 'new name' : named && Math.abs(bend) < 55 ? 'continue' : 'turn', Math.abs(bend) < 12 ? 'straight' : modifier(Math.abs(bend) < 22 ? Math.sign(bend) * 22 : bend)); }
+    const m = i > 0 && man.get(i);
+    if (m) {
+      const t = m.turn, A = Math.abs(t), mod = A < 12 ? 'straight' : modifier(A < 22 ? Math.sign(t) * 22 : t);
+      if (m.type === 'named') start(i, A < 12 ? 'new name' : A < 40 ? 'continue' : 'turn', mod);
+      else start(i, m.type, m.type === 'turn' ? mod : modifier(t));
+      if (m.name) cur.name = m.name;
     }
     cur.distance += edges[i].d; cur.duration += edges[i].w; cur.geometry.coordinates.push(coords[i + 1]);
   }
@@ -284,10 +313,19 @@ function describe(g, path, mode) {
   for (let i = steps.length - 1; i > 1; i--) if (steps[i].distance < 12 && steps[i].maneuver.type !== 'on ramp') { const p = steps[i - 1]; p.distance += steps[i].distance; p.duration += steps[i].duration; p.geometry.coordinates.push(...steps[i].geometry.coordinates.slice(1)); steps.splice(i, 1); }
   for (let i = steps.length - 1; i > 0; i--) { const st = steps[i], p = steps[i - 1];
     if (st.name === p.name && (st.maneuver.type === 'new name' || (st.maneuver.type === 'merge' && st.maneuver.modifier === 'straight'))) { p.distance += st.distance; p.duration += st.duration; p.geometry.coordinates.push(...st.geometry.coordinates.slice(1)); steps.splice(i, 1); } }
+  // little hooks and loops where a divided road ends (connector pieces) are drawn as one clean line
+  const dehook = c => { const o = [c[0]];
+    for (let i = 0; i < c.length - 1;) {
+      let len = 0, cut = -1;
+      for (let j = i + 1; j < c.length && len < 30; j++) { len += hav(c[j - 1], c[j]); if (j > i + 1 && hav(c[i], c[j]) < 0.8 * len) cut = j; }
+      const n = cut > 0 ? cut : i + 1; o.push(c[n]); i = n;
+    }
+    return o; };
+  for (const st of steps) if (st.geometry.coordinates.length > 2) st.geometry.coordinates = dehook(st.geometry.coordinates);
   const last = coords[coords.length - 1];
   steps.push({ maneuver: { type: 'arrive', location: last, bearing_after: 0 }, name: '', distance: 0, duration: 0, geometry: { type: 'LineString', coordinates: [last, last] } });
   const distance = edges.reduce((s, e) => s + e.d, 0), duration = edges.reduce((s, e) => s + e.w, 0);
-  return { code: 'Ok', offline: true, routes: [{ distance, duration, geometry: { type: 'LineString', coordinates: coords }, legs: [{ steps, distance, duration }] }] };
+  return { code: 'Ok', offline: true, routes: [{ distance, duration, geometry: { type: 'LineString', coordinates: dehook(coords) }, legs: [{ steps, distance, duration }] }] };
 }
 
 /* ---------- entry ---------- */
