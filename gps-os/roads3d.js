@@ -59,10 +59,11 @@ function ENGINE() {
 
   // ---------- build the road network ----------
   function collect(feats, radius) {
-    const segs = new Map(), brs = new Map(); // dedupe
+    const segs = new Map(), brs = new Map(), rbs = new Map(); // dedupe
     const lim = radius * radius;
     for (const f of feats) {
-      const p = f.p; if (!W[p.class] || p.brunnel === 'tunnel') continue;
+      const p = f.p; const isRail = (p.class === 'rail' || p.class === 'transit') && p.brunnel === 'bridge';
+      if ((!W[p.class] && !isRail) || p.brunnel === 'tunnel') continue;
       const lines = f.L;
       // which z14 tile this copy came from: the tile holding the middle of its bounding box
       let mnx = 1e9, mny = 1e9, mxx = -1e9, mxy = -1e9;
@@ -79,12 +80,12 @@ function ENGINE() {
           const ka = key(A), kb = key(B); if (ka === kb) continue;
           const k = (ka < kb ? ka + '_' + kb : kb + '_' + ka) + '|' + p.class;
           // bridges are kept apart: they become raised decks, and never cut or merge with the roads beneath them
-          const into = p.brunnel === 'bridge' ? brs : segs;
+          const into = isRail ? rbs : p.brunnel === 'bridge' ? brs : segs;
           if (!into.has(k)) into.set(k, { a: A, b: B, ka, kb, cls: p.class, one: p.oneway === 1, sig, layer: Math.max(1, +p.layer || 1) });
         }
       });
     }
-    const out = [...segs.values()]; out.br = [...brs.values()]; return out;
+    const out = [...segs.values()]; out.br = [...brs.values()]; out.rb = [...rbs.values()]; return out;
   }
   const key = p => Math.round(p[0] * 4) + ',' + Math.round(p[1] * 4); // 25 cm grid
 
@@ -442,6 +443,70 @@ function ENGINE() {
     return { out, meta };
   }
 
+  // ---------- railway bridges: a raised track bed on concrete girders, reached by earth embankments ----------
+  // Train lines climb slowly, so each bridge gets a long embankment (about 70 m) carried straight on from its ends.
+  // On top: ballast, sleepers and the two steel rails (standard gauge, 1.435 m), low concrete parapets each side.
+  function railDecks(rb, segs) {
+    const out = []; if (!rb || !rb.length) return out;
+    const add = (k, ring, b, h) => { const r = ring.map(toLL); r.push(r[0]); out.push({ type: 'Feature', properties: { k, b: +b.toFixed(2), h: +h.toFixed(2) }, geometry: { type: 'Polygon', coordinates: [r] } }); };
+    const adj = new Map(); rb.forEach(s => { for (const k of [s.ka, s.kb]) (adj.get(k) || adj.set(k, []).get(k)).push(s); });
+    const used = new Set(), lines = [];
+    const walk = (s0, k0) => { const pts = [k0 === s0.ka ? s0.a : s0.b]; let s = s0, k = k0;
+      for (;;) { used.add(s); const fwd = s.ka === k; pts.push(fwd ? s.b : s.a); k = fwd ? s.kb : s.ka;
+        const nx = (adj.get(k) || []).filter(e => !used.has(e)); if (adj.get(k).length !== 2 || !nx.length) break; s = nx[0]; }
+      return { pts, s: s0 }; };
+    for (const s of rb) if (!used.has(s) && adj.get(s.ka).length !== 2) lines.push(walk(s, s.ka));
+    for (const s of rb) if (!used.has(s)) lines.push(walk(s, s.ka));
+    const onRoad = q => { for (const g of segs) { if (Math.abs(g.a[0] - q[0]) > 60 && Math.abs(g.b[0] - q[0]) > 60) continue; if (Math.abs(g.a[1] - q[1]) > 60 && Math.abs(g.b[1] - q[1]) > 60) continue;
+      if (proj(q, g.a, g.b).d < halfW(g.cls, g.one) + 0.9) return true; } return false; };
+    const sm = t => t * t * (3 - 2 * t);
+    for (const { pts: bp, s } of lines) {
+      let Lb = 0; for (let i = 1; i < bp.length; i++) Lb += Math.hypot(bp[i][0] - bp[i - 1][0], bp[i][1] - bp[i - 1][1]);
+      if (Lb < 4) continue;
+      const top = 6.8 * s.layer, hw = 2.6, E = Math.min(90, top / 0.09);
+      const dir = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
+      const dA = dir(bp[1], bp[0]), dB = dir(bp[bp.length - 2], bp[bp.length - 1]);
+      const ext = (p0, d) => { const o = []; for (let x = 5; ; x += 5) { const t = Math.min(x, E); o.push([p0[0] + d[0] * t, p0[1] + d[1] * t]); if (t >= E) break; } return o; };
+      const P = [...ext(bp[0], dA).reverse(), ...bp, ...ext(bp[bp.length - 1], dB)], cum = [0];
+      for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+      const d0 = E, d1 = E + Lb, L = cum[cum.length - 1];
+      const hAt = d => d < d0 ? top * sm(Math.max(0, d / E)) : d > d1 ? top * sm(Math.max(0, (L - d) / E)) : top;
+      let seg = 0;
+      const at = d => { while (seg < cum.length - 2 && cum[seg + 1] < d) seg++; while (seg > 0 && cum[seg] > d) seg--;
+        const a = P[seg], b = P[seg + 1], sl = cum[seg + 1] - cum[seg] || 1, u = [(b[0] - a[0]) / sl, (b[1] - a[1]) / sl], t = (d - cum[seg]) / sl;
+        return { c: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], u, n: [u[1], -u[0]] }; };
+      const quad = (d, f, r0, r1) => { const { c, u, n } = at(d); const Q = (ff, r) => [c[0] + u[0] * ff + n[0] * r, c[1] + u[1] * ff + n[1] * r]; return [Q(-f, r0), Q(f, r0), Q(f, r1), Q(-f, r1)]; };
+      const sub = (x0, x1) => { const o = []; for (let i = 0; i < P.length - 1; i++) { const a0 = cum[i], a1 = cum[i + 1]; if (a1 < x0 || a0 > x1) continue;
+        const pt = x => [P[i][0] + (P[i + 1][0] - P[i][0]) * (x - a0) / ((a1 - a0) || 1), P[i][1] + (P[i + 1][1] - P[i][1]) * (x - a0) / ((a1 - a0) || 1)];
+        const push = q => { const l = o[o.length - 1]; if (!l || Math.hypot(q[0] - l[0], q[1] - l[1]) > 0.05) o.push(q); };
+        if (!o.length) push(pt(Math.max(x0, a0))); push(pt(Math.min(x1, a1))); } return o; };
+      const band = (line, r0, r1) => offset(line, r1).concat(offset(line, r0).reverse());
+      const track = (k, r0, r1, b, h, x0, x1) => { const ln = sub(x0, x1); if (ln.length > 1) add(k, band(ln, r0, r1), b, h); };
+      // the span: girders, ballast deck, parapets, a thin violet line like the road bridges
+      track('bf', -hw + 0.1, hw - 0.1, top - 1.6, top - 0.35, d0, d1);
+      track('bv', -hw, hw, top - 1.6, top - 1.46, d0, d1);
+      track('bd', -hw, hw, top - 0.35, top, d0, d1);
+      for (const sg of [1, -1]) track('bb', sg * (hw - 0.3), sg * hw, top, top + 0.7, d0, d1);
+      for (const x of [d0, d1 - 0.9]) track('bc', -hw, hw, 0, top - 0.35, x, x + 0.9); // abutments
+      // piers between the roads below, every ~22 m
+      const np = Math.max(0, Math.ceil(Lb / 22) - 1);
+      for (let i = 0; i < np; i++) { const dd = d0 + Lb * (i + 1) / (np + 1);
+        for (const sh of [0, 2, -2, 4, -4, 6, -6]) { const d = dd + sh; if (d < d0 + 3 || d > d1 - 3) continue; const { c } = at(d); if (onRoad(c)) continue;
+          add('bc', quad(d, 0.6, -hw + 0.4, hw - 0.4), 0, top - 1.6); break; } }
+      // embankments: earth under a ballast bed, sleepers and rails, in short pieces that each rise a little
+      for (const [x0, x1] of [[0, d0], [d1, L]]) { const n = Math.max(1, Math.ceil((x1 - x0) / 1.5)), st = (x1 - x0) / n;
+        for (let j = 0; j < n; j++) { const dm = x0 + (j + 0.5) * st, h = hAt(dm); if (h < 0.15) continue; const f = st / 2 + 0.03;
+          if (h > 0.5) add('be', quad(dm, f, -hw - 1.2, hw + 1.2), 0, h - 0.35);
+          add('bd', quad(dm, f, -hw, hw), Math.max(0, h - 0.35), h);
+          add('bc', quad(dm, 0.12, -1.3, 1.3), h, h + 0.1);
+          for (const r of [0.72, -0.72]) add('br', quad(dm, f, r - 0.04, r + 0.04), h + 0.1, h + 0.25); } }
+      // on the span: sleepers every 65 cm under two continuous steel rails
+      for (let d = d0 + 0.3; d < d1 - 0.2; d += 0.65) add('bc', quad(d, 0.12, -1.3, 1.3), top, top + 0.1);
+      for (const r of [0.72, -0.72]) track('br', r - 0.04, r + 0.04, top + 0.1, top + 0.25, d0, d1);
+    }
+    return out;
+  }
+
   // ---------- the road surface ----------
   function compute(msg) {
     C = self.ClipperLib;
@@ -449,6 +514,7 @@ function ENGINE() {
     const R = msg.radius;
     const col = collect(msg.feats, R);
     const D = decks(col.br, col, (msg.bs || []).map(b => ({ t: b.t, c: b.c.map(q => toM(q[0], q[1])) }))); // before the network splits and joins the ground segments
+    try { D.out.push(...railDecks(col.rb, col)); } catch (e) { /* a rail bridge never stops the roads */ }
     const { chains, nodes } = network(col);
     const S = strokes(chains, nodes).filter(s => s.pts.length > 1);
     S.forEach(s => { s.hw = halfW(s.cls, s.one); s.w = s.hw * 2; s.rank = W[s.cls][2]; s.sm = smooth(s.pts); s.s = dense(s.sm, 1); s.bb = bbox(s.s);
@@ -703,7 +769,7 @@ function ENGINE() {
     const c = map.getCenter(), radius = map.getPitch() > 55 ? 650 : 450;
     const feats = [];
     for (const f of map.querySourceFeatures(src, { sourceLayer: 'transportation' })) {
-      const p = f.properties || {}; if (!CLASSES.includes(p.class) || p.brunnel === 'tunnel') continue;
+      const p = f.properties || {}; if (!(CLASSES.includes(p.class) || ((p.class === 'rail' || p.class === 'transit') && p.brunnel === 'bridge')) || p.brunnel === 'tunnel') continue;
       const g = f.geometry; const L = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : null;
       if (L) feats.push({ p: { class: p.class, oneway: p.oneway, brunnel: p.brunnel, layer: p.layer }, L });
     }

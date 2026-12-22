@@ -128,7 +128,7 @@ function decorate() {
   railsVisible();
   // up close, the map's own flat road lines give way to the real-width roads above
   if (map.getLayer('drv-asphalt-0-1')) for (const l of map.getStyle().layers) {
-    if (l.type !== 'line' || l['source-layer'] !== 'transportation' || l.id.startsWith('drv-') || /rail|path|transit|ferry|aerial|pier|tunnel|track|cable/.test(l.id)) continue;
+    if (l.type !== 'line' || l['source-layer'] !== 'transportation' || l.id.startsWith('drv-') || (/rail|transit/.test(l.id) && !/^bridge_/.test(l.id)) || /path|ferry|aerial|pier|tunnel|track|cable/.test(l.id)) continue;
     try { map.setPaintProperty(l.id, 'line-opacity', ['interpolate', ['linear'], ['zoom'], 14.5, 1, 15.5, 0]); } catch {}
   }
   // up close the ground turns from paper-white to a soft earthy tone, like real ground beside a road
