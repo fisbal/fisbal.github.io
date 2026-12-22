@@ -176,7 +176,10 @@ function create(map) {
     s.lng += (st.lng - s.lng) * 0.18; s.lat += (st.lat - s.lat) * 0.18;
     const dh = ((st.hdg - s.hdg + 540) % 360) - 180; s.hdg = (s.hdg + dh * 0.18 + 360) % 360;
     let alt = 0; try { alt = map.queryTerrainElevation([s.lng, s.lat]) || 0; } catch {}
-    alt += window.gpsRoadLift || 0; // sit on the raised 3D road slab
+    // sit on the raised 3D road slab, or on a bridge deck when driving over one (eased, so ramps look smooth)
+    const deck = window.gpsDeckAt ? window.gpsDeckAt(s.lng, s.lat, s.hdg) : 0;
+    s.lift = s.lift == null ? deck : s.lift + (deck - s.lift) * 0.12;
+    alt += (window.gpsRoadLift || 0) + s.lift;
     const mpp = 78271.517 * Math.cos(s.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
     // a readable size when zoomed out; in the low driving view the car sits close to the eye, so it needs less
     const px = map.getPitch() > 66 ? 72 : 84, scale = Math.max(1, (px * mpp) / car.userData.length);
