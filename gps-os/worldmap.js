@@ -1,0 +1,348 @@
+/* GPS OS world map: the whole planet is built in, Canada and the United States save themselves, other countries
+   are one tap, street detail grows around you, and everything refreshes when OpenFreeMap publishes a new map.
+   Part 1 (before the map starts): every map file goes through load(), which knows the saved packs. This works on
+   the web, and in the Android and Windows apps too, where no service worker runs.
+   Part 2 (after the page is ready): what to download, in which order, and the panel in Layers → Offline maps. */
+(() => {
+const PK = self.GPSPK; if (!window.maplibregl || !PK) return;
+const OFM = 'https://tiles.openfreemap.org', TILEJSON = OFM + '/planet';
+const HOSTS = /^https:\/\/(tiles\.openfreemap\.org|tiles\.maps\.eox\.at|s3\.amazonaws\.com)\//;
+const TILE = /^https:\/\/tiles\.openfreemap\.org\/planet\/[^/]+\/(\d+)\/(\d+)\/(\d+)\.pbf$/;
+const canon = u => u.replace(/^(https:\/\/tiles\.openfreemap\.org\/planet)\/[^/]+\/(\d+\/\d+\/\d+\.pbf)$/, '$1/_/$2');
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('gpsos.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('gpsos.' + k, JSON.stringify(v)); } catch {} }
+};
+const APP = location.hostname === 'appassets.androidplatform.net' || location.protocol === 'app:'; // files live on the device
+const CAN = 'caches' in window && 'DecompressionStream' in window && 'CompressionStream' in window && location.protocol !== 'file:';
+const reg = store.get('packs', {});          // pack id → { v: map version, b: bytes, t: saved at }
+let latest = store.get('mapVersion', '');    // newest version published by OpenFreeMap
+const saveReg = () => store.set('packs', reg);
+
+/* ---------- is there really a connection? ----------
+   The Android app's web view can say "online" with no signal at all, so believe the downloads instead. */
+let down = false, probing = 0;
+const real = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+if (APP && real) try { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => real.get.call(navigator) && !down }); } catch {}
+async function probe() {
+  if (!APP || probing) return; probing = 1;
+  let ok = false;
+  try { ok = (await fetch(TILEJSON + '?gpsos-dl=1', { cache: 'no-store', signal: AbortSignal.timeout(6000) })).ok; } catch {}
+  probing = 0;
+  if (down === ok) { down = !ok; dispatchEvent(new Event(ok ? 'online' : 'offline')); }
+  if (down) setTimeout(probe, 12000);
+}
+
+/* ---------- part 1: every map file ---------- */
+let ready = null; // the built-in map being unpacked
+function builtIn() {
+  if (!CAN) return Promise.resolve(false);
+  if (reg['world/0/0']) return Promise.resolve(true);
+  return ready ||= (async () => {
+    const r = await fetch('world/world.pack'); if (!r.ok) throw new Error('world map missing');
+    const blob = await r.blob(), p = await PK.parse(blob); // parse checks the file is whole
+    await PK.save('world/0/0', blob);
+    reg['world/0/0'] = { v: p.v, b: blob.size, t: Date.now() }; saveReg(); return true;
+  })().catch(e => { ready = null; console.warn('world map', e); return false; });
+}
+async function saved(url) { // what this device holds, or null
+  if (!CAN) return null;
+  const m = url.match(TILE);
+  if (m) {
+    const id = PK.packFor(+m[1], +m[2], +m[3]);
+    if (reg[id]) { const b = await PK.tile(+m[1], +m[2], +m[3]); if (b) return b; }
+    else if (id === 'world/0/0' && APP && await builtIn()) { const b = await PK.tile(+m[1], +m[2], +m[3]); if (b) return b; }
+  }
+  const hit = await caches.match(canon(url)); if (hit) return new Uint8Array(await hit.arrayBuffer());
+  if (!m && url.startsWith(OFM)) {
+    if (!reg['world/0/0'] && !(APP && await builtIn())) return null;
+    const b = await (await PK.pack('world/0/0'))?.get(url); if (b) return b;
+    if (/\/fonts\//.test(url)) return new Uint8Array(0); // letters we don't hold: draw the rest of the label
+  }
+  return null;
+}
+let kept = 0;
+async function keep(url, buf, type) { // no service worker in the apps: remember what was looked at
+  try {
+    const c = await caches.open('gpsos-tiles-v1'); await c.put(canon(url), new Response(buf, { headers: { 'Content-Type': type || '' } }));
+    if (++kept % 300 === 0) { const k = await c.keys(); for (const x of k.slice(0, Math.max(0, k.length - 8000))) await c.delete(x); }
+  } catch {}
+}
+async function net(url, signal, ms) {
+  const ctl = new AbortController(), stop = () => ctl.abort(); signal?.addEventListener('abort', stop);
+  const t = ms && setTimeout(stop, ms);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) { const e = new Error('map server ' + r.status); e.status = r.status; throw e; }
+    const buf = new Uint8Array(await r.arrayBuffer());
+    if (CAN && !navigator.serviceWorker?.controller) keep(url, buf.slice(), r.headers.get('Content-Type'));
+    return buf;
+  } finally { clearTimeout(t); signal?.removeEventListener('abort', stop); }
+}
+async function load(url, signal) {
+  const m = url.match(TILE), id = m && PK.packFor(+m[1], +m[2], +m[3]), have = id && reg[id];
+  if (have && have.v === latest) { const b = await PK.tile(+m[1], +m[2], +m[3]); if (b) return b; } // up to date: no download needed
+  let err = null;
+  if (navigator.onLine) {
+    // a saved copy is waiting: don't hang on a weak signal
+    try { return await net(url, signal, have ? 3500 : m ? 20000 : 6000); }
+    catch (e) { if (signal?.aborted) throw e; err = e; if (!e.status) probe(); }
+  }
+  const b = await saved(url); if (b) return b;
+  throw err || new Error('Not saved on this device');
+}
+maplibregl.addProtocol('gpsos', async (p, ctl) => {
+  const b = await load(new URL(p.url.replace('gpsos://', 'https://')).href, ctl?.signal);
+  return { data: p.type === 'json' ? JSON.parse(new TextDecoder().decode(b)) : b.byteOffset || b.length !== b.buffer.byteLength ? b.slice().buffer : b.buffer };
+});
+const transform = url => HOSTS.test(url) ? { url: url.replace('https://', 'gpsos://') } : undefined;
+window.gpsWorld = { transform, load, reg, start }; // offline.js calls start()
+if (APP) builtIn();
+
+/* ---------- part 2: keep the device's maps complete and fresh ---------- */
+function start() {
+const map = window.gpsMap, S = window.gpsS || {}; if (!map) return;
+const $ = id => document.getElementById(id);
+const fr = () => /^fr/.test(window.gpsI18n?.lang || document.documentElement.lang || '');
+const L = (en, f) => (fr() ? f : en);
+const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + L(' GB', ' Go') : Math.max(0, Math.round(n / 1e6)) + L(' MB', ' Mo');
+const cfg = Object.assign({ lands: ['CA', 'US'], streets: 1000, cell: false }, store.get('world', {}));
+const saveCfg = () => store.set('world', cfg);
+const box = $('worldBox');
+if (!CAN) { box.innerHTML = `<p class="muted small">${L('The offline world map needs the app opened from its web link or installed.', 'La carte du monde hors ligne demande d\u2019ouvrir l\u2019appli par son lien web ou de l\u2019installer.')}</p>`; return; }
+let lands = {}, job = null, note = '', nudge = false, pause = {}, worker = null, seq = 0;
+const nameOf = cc => { try { return new Intl.DisplayNames([fr() ? 'fr' : 'en'], { type: 'region' }).of(cc); } catch { return cc; } };
+
+/* ---- where things are ---- */
+const mid = (kind, x, y) => { const n = 2 ** PK.LEVELS[kind][0]; return [(x + .5) / n * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + .5) / n))) * 180 / Math.PI]; };
+const km = (a, b) => { const r = Math.PI / 180, h = Math.sin((b[1] - a[1]) * r / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin((b[0] - a[0]) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(Math.min(1, h))); };
+function anchors() { // you, home, work: the places whose streets matter most
+  const out = [], add = p => { if (Array.isArray(p) && isFinite(p[0]) && isFinite(p[1])) out.push(p); };
+  if (S.pos) add([S.pos.lng, S.pos.lat]); else add(store.get('lastPos', null));
+  add(store.get('home', null));
+  for (const p of store.get('places', [])) if (['home', 'work', 'school'].includes(p.kind)) add([p.lng, p.lat]);
+  return out;
+}
+const near = (at, list) => list.reduce((m, a) => Math.min(m, km(a, at)), Infinity);
+function roadIds() { const s = new Set(); for (const c of cfg.lands) for (const n of lands[c] || []) s.add(PK.keyOf('roads', n >> 6, n & 63)); return s; }
+function streetIds() { // nearest first
+  const as = anchors(), ids = new Map(); if (!as.length || !cfg.streets) return [];
+  for (const [lng, lat] of as) {
+    const n = 1024, cx = (lng + 180) / 360 * n, r = lat * Math.PI / 180, cy = (1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * n, k = Math.min(24, Math.ceil(300 / (39 * Math.cos(r))));
+    for (let x = Math.floor(cx) - k; x <= cx + k; x++) for (let y = Math.floor(cy) - k; y <= cy + k; y++) {
+      if (y < 0 || y >= n) continue; const X = (x + n) % n, id = PK.keyOf('streets', X, y); if (!ids.has(id)) ids.set(id, near(mid('streets', X, y), as));
+    }
+  }
+  return [...ids].filter(e => e[1] < 300).sort((a, b) => a[1] - b[1]);
+}
+const parts = id => { const [kind, x, y] = id.split('/'); return { kind, x: +x, y: +y }; };
+const sum = kind => Object.entries(reg).reduce((s, [k, r]) => s + (k.startsWith(kind) ? r.b : 0), 0);
+const old = id => reg[id] && latest && reg[id].v !== latest;
+const held = id => (pause[id] || 0) > Date.now();
+
+/* what to fetch next: streets right around you, roads outward from you, more world detail, more streets, then what changed */
+function next() {
+  const as = anchors(), centre = as.length ? as : [[-79, 45]];
+  const streets = streetIds(), cap = cfg.streets * 1e6, used = sum('streets');
+  const s1 = streets.find(e => e[1] < 45 && !reg[e[0]] && !held(e[0])); if (s1 && used < cap) return s1[0];
+  const roads = [...roadIds()], byNear = ids => ids.map(id => { const p = parts(id); return [id, near(mid(p.kind, p.x, p.y), centre)]; }).sort((a, b) => a[1] - b[1]);
+  const r = byNear(roads.filter(id => !reg[id] && !held(id)))[0]; if (r) return r[0];
+  if (/^built-in/.test(reg['world/0/0']?.v) && !held('world/0/0')) return 'world/0/0'; // adds zoom 6 everywhere
+  const s2 = streets.find(e => !reg[e[0]] && !held(e[0]));
+  if (s2) {
+    if (used < cap) return s2[0];
+    // storage for streets is full and you moved: let go of the farthest ones
+    const far = byNear(Object.keys(reg).filter(k => k.startsWith('streets'))).pop();
+    if (far && far[1] > s2[1] * 1.4 + 40) { drop(far[0]); return s2[0]; }
+  }
+  if (old('world/0/0') && !held('world/0/0')) return 'world/0/0';
+  const o = byNear(Object.keys(reg).filter(k => k !== 'world/0/0' && old(k) && !held(k)))[0]; return o ? o[0] : null;
+}
+function drop(id) { delete reg[id]; saveReg(); return PK.remove(id); }
+
+/* ---- may we download now? ---- */
+const conn = navigator.connection;
+function blocked() {
+  if (!navigator.onLine) return 'offline';
+  if (S.nav) return 'nav';
+  if (nudge || cfg.cell) return '';
+  if (conn?.saveData || /cellular|bluetooth|wimax/.test(conn?.type || '')) return 'cell';
+  // some phones don't say whether this is Wi-Fi: ask once instead of spending mobile data
+  if (/Android|iPhone|iPad/i.test(navigator.userAgent) && !/wifi|ethernet/.test(conn?.type || '')) return 'ask';
+  return '';
+}
+async function room(need) {
+  try { const e = await navigator.storage.estimate(); return e.quota - e.usage > need + 400e6; } catch { return true; }
+}
+
+/* ---- downloading, one pack at a time, in a worker ---- */
+async function getWorker() {
+  if (worker) return worker;
+  // built from text: the Android app's web view does not serve files to workers
+  const src = await Promise.all(['packs.js', 'pack-worker.js'].map(async f => (await fetch(f)).text()));
+  worker = new Worker(URL.createObjectURL(new Blob([src.join('\n')], { type: 'text/javascript' })));
+  return worker;
+}
+let tpl = '', checked = 0;
+async function check(force) { // did OpenFreeMap publish a new map?
+  if (tpl && !force && Date.now() - checked < 3 * 3600e3) return;
+  const j = await (await fetch(TILEJSON + '?gpsos-dl=1', { cache: 'no-store' })).json(); tpl = j.tiles[0]; checked = Date.now();
+  const v = tpl.match(/planet\/([^/]+)\//)?.[1] || ''; if (v && v !== latest) { latest = v; store.set('mapVersion', v); }
+}
+async function run(id) {
+  const w = await getWorker(), n = ++seq, p = parts(id);
+  return new Promise(res => {
+    // a worker the system silently killed must not block the queue
+    let t; const alive = () => { clearTimeout(t); t = setTimeout(() => { w.terminate(); worker = null; res({ ok: false, error: 'stalled' }); }, 120e3); }; alive();
+    job = { id, n, p: 0 };
+    w.onmessage = ({ data }) => { if (data.id !== n) return; alive(); if (data.p != null) { job.p = data.p; paint(); return; } clearTimeout(t); res(data); };
+    w.onerror = e => { clearTimeout(t); w.terminate(); worker = null; res({ ok: false, error: e.message || 'worker failed' }); };
+    w.postMessage({ id: n, ...p, tpl, v: latest, conns: 10 });
+  });
+}
+const halt = () => { if (job && worker) worker.postMessage({ stop: job.n }); };
+let busy = false;
+async function work() {
+  if (busy) return; busy = true;
+  try {
+    if (!await builtIn()) { note = navigator.onLine ? '' : note; }
+    while (true) {
+      const why = blocked(); note = why; if (why) break;
+      try { await check(); } catch { note = 'offline'; break; }
+      const id = next(); if (!id) { nudge = false; break; }
+      if (!await room(id.startsWith('world') ? 60e6 : 40e6)) { note = 'full'; break; }
+      paint();
+      const r = await run(id); job = null;
+      if (r.ok) {
+        reg[id] = { v: latest, b: r.size, t: Date.now() }; saveReg(); names = null; PK.forget(id);
+        // chosen countries may have changed while this was downloading
+        if (id.startsWith('roads') && !roadIds().has(id)) await drop(id);
+        window.gpsOffline?.resetRouter?.();
+      } else if (r.full) { note = 'full'; break; }
+      else if (r.error !== 'stopped') pause[id] = Date.now() + 10 * 60e3;
+      await new Promise(s => setTimeout(s, 150));
+    }
+  } catch (e) { console.warn('world map', e); } finally { job = null; busy = false; paint(); askCard(); }
+}
+
+/* ---- search by name with no connection ---- */
+let names = null;
+const fold = s => /^[\x00-\x7f]*$/.test(s) ? s.toLowerCase() : s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const loadNames = () => names ||= (async () => {
+  const seen = new Set(), out = [];
+  for (const id of Object.keys(reg).sort().reverse()) { // streets, then roads, then world
+    const r = await (await caches.open(PK.CACHE)).match('https://gpsos.local/pack/' + id); if (!r) continue;
+    try {
+      const b = await (await PK.parse(await r.blob())).get('names'); if (!b) continue;
+      for (const f of JSON.parse(new TextDecoder().decode(b))) {
+        const k = f.n + '|' + Math.round(f.x * 10) + '|' + Math.round(f.y * 10) + '|' + (f.l === 'place' ? '' : f.c); if (seen.has(k)) continue; seen.add(k);
+        f.k = fold([f.n, ...(f.a || [])].join(' | ')); out.push(f);
+      }
+    } catch {}
+  }
+  return out;
+})();
+const BIG = { continent: 0, country: 0, state: 5, province: 5, city: 10, town: 45, village: 80 };
+async function search(q, c) {
+  const words = fold(q).split(/\s+/).filter(Boolean), hits = []; if (!words.length) return [];
+  for (const f of await loadNames()) {
+    if (!words.every(w => f.k.includes(w))) continue;
+    const d = km([c.lng, c.lat], [f.x, f.y]), whole = f.k.split(' | ').some(n => n === words.join(' ')), first = f.k.split(' | ').some(n => n.startsWith(words[0]));
+    // near things by distance; far away only the important places, best known first
+    const far = d < 150 ? d / 3 : 50 + Math.log10(d / 150) * 30;
+    hits.push([f, far + (whole ? 0 : 25) + (first ? 0 : 50) + (f.l === 'place' ? (BIG[f.c] ?? 90) + Math.min(20, f.r || 20) : d < 60 ? 20 : 120)]);
+  }
+  return hits.sort((a, b) => a[1] - b[1]).slice(0, 7).map(([f]) => ({ name: f.n, addr: `${f.l === 'transportation_name' ? L('Street', 'Rue') : f.c.replace(/_/g, ' ')} · ${L('saved map', 'carte enregistrée')}`, lng: f.x, lat: f.y, offline: true }));
+}
+async function nearest(ll) {
+  let best = null, bd = .15; for (const f of await loadNames()) { if (Math.abs(f.y - ll.lat) > .01) continue; const d = km([ll.lng, ll.lat], [f.x, f.y]); if (d < bd) { bd = d; best = f; } } return best;
+}
+
+/* ---- the panel ---- */
+box.innerHTML = `
+  <p id="wmHead"></p>
+  <progress id="wmBar" max="1" value="0" hidden></progress>
+  <p id="wmNow" class="muted small" role="status"></p>
+  <button type="button" id="wmGo" class="wide" hidden></button>
+  <ul id="wmList" class="offItems"></ul>
+  <label class="field"><span id="wmAddL"></span><select id="wmAdd"></select></label>
+  <label class="field"><span id="wmStL"></span><select id="wmSt"></select></label>
+  <label class="row"><input type="checkbox" id="wmCell"> <span id="wmCellL"></span></label>`;
+const count = cc => { const l = lands[cc] || []; return [l.filter(n => reg[PK.keyOf('roads', n >> 6, n & 63)]).length, l.length]; };
+const day = v => { const m = String(v).match(/(\d{4})(\d\d)(\d\d)/); return m ? new Date(+m[1], m[2] - 1, +m[3]).toLocaleDateString(fr() ? 'fr-CA' : 'en-CA', { day: 'numeric', month: 'long', year: 'numeric' }) : ''; };
+function paint() {
+  const w = reg['world/0/0'], ids = [...roadIds()], got = ids.filter(i => reg[i]).length, st = Object.keys(reg).filter(k => k.startsWith('streets')).length;
+  const stale = Object.keys(reg).filter(old).length, missing = ids.length - got;
+  $('wmHead').innerHTML = `<b>${w ? L('The whole world is on this device', 'Le monde entier est sur cet appareil') : L('Preparing the world map…', 'Préparation de la carte du monde…')}</b>`;
+  $('wmBar').hidden = !job; if (job) $('wmBar').value = ids.length && job.id.startsWith('roads') && missing ? (got + job.p) / ids.length : job.p;
+  const p = job && parts(job.id), txt = {
+    offline: L('No connection: using your saved maps.', 'Pas de connexion : vos cartes enregistrées servent.'),
+    nav: L('Downloads wait until your trip ends.', 'Les téléchargements attendent la fin du trajet.'),
+    cell: L('Waiting for Wi-Fi.', 'En attente du Wi-Fi.'),
+    ask: L('Connected to Wi-Fi? Tap to save your maps.', 'Connecté au Wi-Fi ? Touchez pour enregistrer vos cartes.'),
+    full: L('Not enough free space on this device to save more.', 'Pas assez d\u2019espace libre sur cet appareil.')
+  };
+  const upd = job && reg[job.id];
+  $('wmNow').textContent = job ? (upd ? L('Updating to the newest map…', 'Mise à jour vers la carte la plus récente…') : p.kind === 'streets' ? L('Saving the streets around you…', 'Enregistrement des rues autour de vous…') : p.kind === 'world' ? L('Adding detail to the world map…', 'Ajout de détails à la carte du monde…') : L(`Saving main roads: ${got} of ${ids.length} areas`, `Grandes routes : ${got} zones sur ${ids.length}`))
+    : (missing || stale || note === 'full' || note === 'offline') && txt[note] ? txt[note]
+    : w && latest && !missing && !stale ? L(`Up to date. Map of ${day(latest)}. New maps are fetched by themselves.`, `À jour. Carte du ${day(latest)}. Les nouvelles cartes arrivent toutes seules.`) : '';
+  $('wmGo').hidden = !!job || !(missing || stale) || !['cell', 'ask'].includes(note);
+  $('wmGo').textContent = missing ? L('Download now', 'Télécharger maintenant') : L('Update now', 'Mettre à jour maintenant');
+  $('wmList').innerHTML = cfg.lands.map(cc => { const [a, b] = count(cc); return `<li data-cc="${cc}"><div><b></b><small>${b && a === b ? L('Main roads, cities and towns saved', 'Grandes routes, villes et villages enregistrés') : L(`${b ? Math.floor(a / b * 100) : 0}% saved`, `${b ? Math.floor(a / b * 100) : 0} % enregistré`)}</small></div><button type="button" class="ghost">${L('Remove', 'Retirer')}</button></li>`; }).join('')
+    + `<li><div><b>${L('Streets around you', 'Rues autour de vous')}</b><small>${st ? L(`${mb(sum('streets'))} saved, with offline directions`, `${mb(sum('streets'))} enregistrés, avec itinéraires hors ligne`) : L('Not saved yet', 'Pas encore enregistrées')}</small></div></li>`;
+  for (const li of $('wmList').querySelectorAll('[data-cc]')) li.querySelector('b').textContent = nameOf(li.dataset.cc);
+}
+function labels() {
+  $('wmAddL').textContent = L('Add', 'Ajouter'); $('wmStL').textContent = L('Streets', 'Rues'); $('wmCellL').textContent = L('Download on mobile data too', 'Télécharger aussi en données mobiles');
+  $('wmAdd').setAttribute('aria-label', L('Add a country', 'Ajouter un pays'));
+  $('wmSt').innerHTML = [[0, L('Off', 'Non')], [500, L('Up to 500 MB', 'Jusqu\u2019à 500 Mo')], [1000, L('Up to 1 GB', 'Jusqu\u2019à 1 Go')], [3000, L('Up to 3 GB', 'Jusqu\u2019à 3 Go')], [8000, L('Up to 8 GB', 'Jusqu\u2019à 8 Go')]].map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  $('wmSt').value = String(cfg.streets); $('wmCell').checked = cfg.cell;
+  const opts = Object.keys(lands).filter(c => !cfg.lands.includes(c)).map(c => [c, nameOf(c)]).sort((a, b) => a[1].localeCompare(b[1], fr() ? 'fr' : 'en'));
+  $('wmAdd').replaceChildren(new Option(L('Choose a country…', 'Choisir un pays…'), ''), ...opts.map(([c, n]) => new Option(n, c)));
+  paint();
+}
+$('wmAdd').addEventListener('change', e => { const c = e.target.value; if (!c) return; cfg.lands.push(c); saveCfg(); labels(); if (['ask', 'cell'].includes(blocked())) note = blocked(); work(); paint(); });
+$('wmList').addEventListener('click', async e => {
+  const b = e.target.closest('button'), cc = b?.closest('li').dataset.cc; if (!cc) return;
+  if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Sure?', 'Sûr ?'); return; }
+  cfg.lands = cfg.lands.filter(c => c !== cc); saveCfg(); const keepIds = roadIds();
+  for (const k of Object.keys(reg)) if (k.startsWith('roads') && !keepIds.has(k)) await drop(k);
+  names = null; labels();
+});
+$('wmSt').addEventListener('change', async e => {
+  cfg.streets = +e.target.value; saveCfg(); const as = anchors(), ids = Object.keys(reg).filter(k => k.startsWith('streets')).sort((a, b) => { const p = parts(a), q = parts(b); return near(mid('streets', q.x, q.y), as) - near(mid('streets', p.x, p.y), as); });
+  while (ids.length && sum('streets') > cfg.streets * 1e6) await drop(ids.shift());
+  names = null; paint(); work();
+});
+$('wmCell').addEventListener('change', e => { cfg.cell = e.target.checked; saveCfg(); if (!cfg.cell && blocked() === 'cell') halt(); work(); });
+$('wmGo').addEventListener('click', () => { nudge = true; work(); });
+$('btnLayers')?.addEventListener('click', labels);
+
+/* ---- phones that hide whether this is Wi-Fi: one question on the map, not again for 3 days after "Later" ---- */
+function askCard() {
+  let c = $('wmAsk'); const need = [...roadIds()].filter(i => !reg[i]).length, stale = Object.keys(reg).filter(old).length;
+  const show = note === 'ask' && !S.nav && !S.route && (need || stale) && Date.now() > store.get('worldLater', 0);
+  if (!show) { c?.remove(); return; } if (c) return;
+  c = document.createElement('div'); c.id = 'wmAsk'; c.className = 'card'; c.setAttribute('role', 'dialog');
+  c.innerHTML = `<b></b><p class="small"></p><div class="btnrow"><button type="button" class="primary"></button><button type="button" class="ghost"></button></div>`;
+  c.querySelector('b').textContent = L('Are you on Wi-Fi?', 'Êtes-vous en Wi-Fi ?');
+  c.querySelector('p').textContent = need ? L('Save your maps so they work with no signal. Canada and the US take about 350 MB, plus the streets around you.', 'Enregistrez vos cartes pour qu\u2019elles marchent sans signal. Le Canada et les États-Unis prennent environ 350 Mo, plus les rues autour de vous.') : L('A newer map is out. Update your saved maps now?', 'Une carte plus récente est sortie. Mettre vos cartes à jour ?');
+  const [yes, no] = c.querySelectorAll('button'); yes.textContent = need ? L('Save maps', 'Enregistrer') : L('Update', 'Mettre à jour'); no.textContent = L('Later', 'Plus tard');
+  yes.addEventListener('click', () => { c.remove(); note = ''; nudge = true; work(); });
+  no.addEventListener('click', () => { store.set('worldLater', Date.now() + 3 * 864e5); c.remove(); });
+  document.body.append(c);
+}
+
+/* ---- when ---- */
+const again = () => { // squares that failed while offline are asked for again
+  for (const id of ['openmaptiles', 'ne2_shaded']) try { if (map.getSource(id)) map.refreshTiles(id); } catch {}
+};
+addEventListener('online', () => { again(); setTimeout(work, 4000); });
+addEventListener('offline', () => { halt(); paint(); });
+conn?.addEventListener?.('change', () => { nudge = false; if (blocked() === 'cell') halt(); else setTimeout(work, 3000); });
+setInterval(() => { if (S.nav) { halt(); $('wmAsk')?.remove(); } else work(); }, 60e3);
+fetch('world/countries.json').then(r => r.json()).then(j => { lands = j; labels(); }).catch(() => {}).finally(() => setTimeout(async () => { try { await navigator.storage?.persist?.(); } catch {} work(); }, store.get('packs', null) ? 8000 : 4000));
+labels();
+Object.assign(window.gpsWorld, { search, nearest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
+}
+})();

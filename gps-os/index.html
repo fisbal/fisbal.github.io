@@ -100,6 +100,8 @@
     <button type="button" id="btnTestVoice" class="ghost wide">&#9654; Test the voice</button>
   </div>
   <h3>Offline maps</h3>
+  <div id="worldBox"></div>
+  <h3>Save one area with every detail</h3>
   <p id="offStore" class="muted small"></p>
   <label class="row"><input type="checkbox" id="optOffDem" checked> Include terrain</label>
   <label class="row"><input type="checkbox" id="optOffSat"> Include satellite photos (bigger)</label>
@@ -178,6 +180,8 @@
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<script src="packs.js"></script>
+<script src="worldmap.js"></script>
 <script src="drivelog.js"></script>
 <script src="i18n.js"></script>
 <script src="app.js"></script>

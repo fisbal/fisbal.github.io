@@ -278,8 +278,8 @@ async function loadTiles(from, to, pad) {
   for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) {
     const k = x + '/' + y;
     if (!tileCache.has(k)) {
-      const r = await caches.match(TILE(x, y));
-      tileCache.set(k, r ? decodeTile(await r.arrayBuffer(), x, y) : null);
+      const b = await self.GPSPK?.tile(Z, x, y) || await caches.match(TILE(x, y)).then(r => r && r.arrayBuffer());
+      tileCache.set(k, b ? decodeTile(b, x, y) : null);
     }
     const t = tileCache.get(k);
     if (t) out.push({ x, y, roads: t.roads, names: t.names }); else missing++;

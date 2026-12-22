@@ -63,6 +63,8 @@ const map = new maplibregl.Map({
   // so stop where the drawing still matches the real road (Google stops at a similar real-world scale)
   maxZoom: 19.2,
   attributionControl: false,
+  // saved maps first when they are fresh or there is no signal (worldmap.js)
+  transformRequest: window.gpsWorld?.transform,
   hash: false
 });
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
@@ -1035,7 +1037,7 @@ async function routeTo(dest, quiet) {
     }
     if (!j || j.code !== 'Ok') {
       // no connection (or the route server is down): plan the trip on this device from the saved maps
-      if (!window.gpsOffline || !gpsOffline.areas().length) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : 'Directions without internet need a saved area. Open Layers → Offline maps and download this area first.');
+      if (!window.gpsOffline || !(gpsOffline.areas().length || window.gpsWorld?.hasStreets?.())) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : 'Directions without internet need saved streets. Open Layers → Offline maps on Wi-Fi first.');
       try { j = await gpsOffline.route([from.lng, from.lat], [dest.lng, dest.lat], S.mode); fromLabel += ' · planned offline'; }
       catch (e) { throw new Error(e.message); }
     }
