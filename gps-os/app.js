@@ -1287,3 +1287,20 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 if (store.get('locOk', false)) startLocation();
 else navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') startLocation(); }).catch(() => {});
 }
+
+/* The round buttons on the right never run into the bottom card: when the card is up, their column gets only the
+   room above it and the extra buttons move into a second column to the left (they used to cover the address and
+   the accuracy badge on phones). */
+(function fitTools() {
+  const tools = document.getElementById('tools'), sheet = document.getElementById('sheet');
+  if (!tools || !sheet) return;
+  let last = '';
+  const fit = () => {
+    if (document.body.classList.contains('hudOn')) { if (last) { tools.style.maxHeight = ''; last = ''; } return; }
+    const r = sheet.getBoundingClientRect(), vis = !sheet.hidden && r.height > 0 && r.top < innerHeight - 4;
+    const top = tools.getBoundingClientRect().top, room = vis ? Math.max(120, r.top - top - 10) : 0;
+    const v = room ? room + 'px' : '';
+    if (v !== last) { tools.style.maxHeight = v; last = v; }
+  };
+  addEventListener('resize', fit); setInterval(fit, 600); fit();
+})();
