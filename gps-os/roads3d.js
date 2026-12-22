@@ -271,50 +271,85 @@ function ENGINE() {
   const bbox = pts => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const p of pts) { if (p[0] < a) a = p[0]; if (p[1] < b) b = p[1]; if (p[0] > c) c = p[0]; if (p[1] > d) d = p[1]; } return [a, b, c, d]; };
   const near = (A, B, m) => A[0] - m < B[2] && B[0] - m < A[2] && A[1] - m < B[3] && B[1] - m < A[3];
 
-  // ---------- bridges: raised decks in their own colour, with parapets and pillars ----------
-  // Each bridge (OSM bridge=yes ways) is followed from end to end and built as short pieces whose height rises from
-  // the road at both ends to about 5.5 m per OSM layer (short ramps at its ends), so a road passing under
-  // it is visibly below, and the car on it is visibly on top.
-  function decks(br) {
+  // ---------- bridges: real raised road decks ----------
+  // Each bridge (OSM bridge=yes ways, layer N) is followed from end to end and lifted to about 5.5 m per layer. The
+  // road climbs to it on smooth approach ramps taken from the ordinary road on each side (about 45 m, like an
+  // embankment), so the deck never stands up like a box. The deck is asphalt with its own edge and centre lines,
+  // a violet side band (so a bridge is told apart at a glance), light concrete barriers and concrete pillars.
+  function decks(br, segs) {
+    const H = 0.22; // the road slab height (the worker has its own copy of this number)
     const out = [], meta = [];
     if (!br.length) return { out, meta };
     const adj = new Map(); br.forEach(s => { for (const k of [s.ka, s.kb]) (adj.get(k) || adj.set(k, []).get(k)).push(s); });
+    const gadj = new Map(); segs.forEach(s => { for (const k of [s.ka, s.kb]) (gadj.get(k) || gadj.set(k, []).get(k)).push(s); });
     const used = new Set(), lines = [];
-    const walk = (s0, k0) => { const pts = [k0 === s0.ka ? s0.a : s0.b]; let s = s0, k = k0;
-      for (;;) { used.add(s); const fwd = s.ka === k; pts.push(fwd ? s.b : s.a); k = fwd ? s.kb : s.ka;
+    const walk = (s0, k0) => { const pts = [k0 === s0.ka ? s0.a : s0.b], keys = [k0]; let s = s0, k = k0;
+      for (;;) { used.add(s); const fwd = s.ka === k; pts.push(fwd ? s.b : s.a); k = fwd ? s.kb : s.ka; keys.push(k);
         const nx = (adj.get(k) || []).filter(e => !used.has(e) && e.cls === s0.cls); if (adj.get(k).length !== 2 || !nx.length) break; s = nx[0]; }
-      return { pts, s: s0 }; };
+      return { pts, keys, s: s0 }; };
     for (const [k, l] of adj) if (l.length !== 2) for (const s of l) if (!used.has(s)) lines.push(walk(s, k));
     for (const s of br) if (!used.has(s)) lines.push(walk(s, s.ka));
-    const quad = (c, u, n, f0, f1, r0, r1) => { const P = (f, r) => toLL([c[0] + u[0] * f + n[0] * r, c[1] + u[1] * f + n[1] * r]); const q = [P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1)]; q.push(q[0]); return [q]; };
+    // the approach: the ground road that carries straight on from a bridge end, for up to `need` metres
+    const approach = (k, from, to, need) => { const pts = []; let len = 0, here = to, dir = [to[0] - from[0], to[1] - from[1]], taken = new Set();
+      { const l = Math.hypot(dir[0], dir[1]) || 1; dir = [dir[0] / l, dir[1] / l]; }
+      while (len < need) { let best = null, bd = 0.75, bp = null, bk = null;
+        for (const e of gadj.get(k) || []) { if (taken.has(e)) continue; const fwd = e.ka === k, q = fwd ? e.b : e.a, dx = q[0] - here[0], dy = q[1] - here[1], l = Math.hypot(dx, dy) || 1;
+          const d = (dx * dir[0] + dy * dir[1]) / l; if (d > bd) { bd = d; best = e; bp = q; bk = fwd ? e.kb : e.ka; } }
+        if (!best) break; taken.add(best); const l = Math.hypot(bp[0] - here[0], bp[1] - here[1]);
+        dir = [(bp[0] - here[0]) / (l || 1), (bp[1] - here[1]) / (l || 1)]; len += l; pts.push(bp); here = bp; k = bk; }
+      return { pts, len }; };
     const add = (k, poly, b, h) => out.push({ type: 'Feature', properties: { k, b: +b.toFixed(2), h: +h.toFixed(2) }, geometry: { type: 'Polygon', coordinates: poly } });
-    for (const { pts, s } of lines) {
-      const hw = halfW(s.cls, s.one) + 0.7, top = 5.5 * s.layer, cum = [0];
-      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-      const L = cum[cum.length - 1]; if (L < 4) continue;
-      // one clean level deck over the whole OSM bridge (a stepped ramp looked like stairs), solid abutments at both ends
-      const hAt = () => top, rl = 0;
-      const sub = (d0, d1) => { const o = []; for (let i = 0; i < pts.length - 1; i++) { const a0 = cum[i], a1 = cum[i + 1]; if (a1 < d0 || a0 > d1) continue;
-        const at = d => [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * (d - a0) / ((a1 - a0) || 1), pts[i][1] + (pts[i + 1][1] - pts[i][1]) * (d - a0) / ((a1 - a0) || 1)];
-        if (!o.length) o.push(at(Math.max(d0, a0))); o.push(at(Math.min(d1, a1))); } return o; };
-      const band = (line, r0, r1) => { const A = offset(line, r1), B = offset(line, r0).reverse(), ring = A.concat(B).map(toLL); ring.push(ring[0]); return [ring]; };
-      const all = sub(0, L);
-      if (all.length > 1) {
-        add('b', band(all, -hw, hw), top - 0.8, top);
-        add('bp', band(all, hw - 0.35, hw), top, top + 0.9); add('bp', band(all, -hw, -hw + 0.35), top, top + 0.9);
-        const ab = Math.min(2, L / 4); for (const [d0, d1] of [[0, ab], [L - ab, L]]) { const e = sub(d0, d1); if (e.length > 1) add('bc', band(e, -hw + 0.2, hw - 0.2), 0, top - 0.8); }
+    const quad = (c, u, n, f0, f1, r0, r1) => { const P = (f, r) => toLL([c[0] + u[0] * f + n[0] * r, c[1] + u[1] * f + n[1] * r]); const q = [P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1)]; q.push(q[0]); return [q]; };
+    const smooth01 = t => t * t * (3 - 2 * t);
+    for (const { pts: bp, keys, s } of lines) {
+      const rw = halfW(s.cls, s.one), hw = rw + 0.6, top = 5.5 * s.layer, two = !s.one, rank = W[s.cls][2];
+      let Lb = 0; for (let i = 1; i < bp.length; i++) Lb += Math.hypot(bp[i][0] - bp[i - 1][0], bp[i][1] - bp[i - 1][1]);
+      if (Lb < 4) continue;
+      const need = Math.min(48, (top - H) / 0.12);
+      const A = approach(keys[0], bp[1], bp[0], need), B = approach(keys[keys.length - 1], bp[bp.length - 2], bp[bp.length - 1], need);
+      const P = [...A.pts.slice().reverse(), ...bp, ...B.pts], cum = [0];
+      for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+      const dA = Math.min(A.len, need), d0 = A.len, d1 = A.len + Lb, dB = Math.min(B.len, need), L = cum[cum.length - 1];
+      const base = H + 0.03; // the ramps start just above the road slab
+      const hAt = d => d < d0 ? (d < d0 - dA ? 0 : base + (top - base) * smooth01((d - (d0 - dA)) / dA))
+        : d > d1 ? (d > d1 + dB ? 0 : base + (top - base) * smooth01(1 - (d - d1) / dB)) : top;
+      let seg = 0;
+      const at = d => { while (seg < cum.length - 2 && cum[seg + 1] < d) seg++; while (seg > 0 && cum[seg] > d) seg--;
+        const a = P[seg], b = P[seg + 1], sl = cum[seg + 1] - cum[seg] || 1, u = [(b[0] - a[0]) / sl, (b[1] - a[1]) / sl], t = (d - cum[seg]) / sl;
+        return { c: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], u, n: [u[1], -u[0]] }; };
+      const sub = (x0, x1) => { const o = []; for (let i = 0; i < P.length - 1; i++) { const a0 = cum[i], a1 = cum[i + 1]; if (a1 < x0 || a0 > x1) continue;
+        const pt = x => [P[i][0] + (P[i + 1][0] - P[i][0]) * (x - a0) / ((a1 - a0) || 1), P[i][1] + (P[i + 1][1] - P[i][1]) * (x - a0) / ((a1 - a0) || 1)];
+        const push = q => { const l = o[o.length - 1]; if (!l || Math.hypot(q[0] - l[0], q[1] - l[1]) > 0.05) o.push(q); };
+        if (!o.length) push(pt(Math.max(x0, a0))); push(pt(Math.min(x1, a1))); } return o; }; // no zero-length steps: they bend the offset strips
+      const band = (line, r0, r1) => { const X = offset(line, r1), Y = offset(line, r0).reverse(), ring = X.concat(Y).map(toLL); ring.push(ring[0]); return [ring]; };
+      const paintAt = (mk, b) => { // edge lines, and the centre line of a two-way road (double yellow on big roads)
+        mk('bw', rw - 0.35, rw - 0.2, b); mk('bw', -rw + 0.2, -rw + 0.35, b);
+        if (two) { if (rank <= 3) { mk('by', 0.06, 0.18, b); mk('by', -0.18, -0.06, b); } else mk('by', -0.07, 0.07, b); } };
+      // the level span: smooth strips
+      const mid = sub(d0, d1);
+      if (mid.length > 1) {
+        add('bd', band(mid, -hw, hw), top - 0.35, top);
+        add('bf', band(mid, -hw - 0.02, hw + 0.02), top - 1.25, top - 0.35);
+        add('bb', band(mid, hw - 0.35, hw), top, top + 0.8); add('bb', band(mid, -hw, -hw + 0.35), top, top + 0.8);
+        paintAt((k, r0, r1, b) => add(k, band(mid, r0, r1), b, b + 0.03), top);
+        if (!dA) { const e = sub(d0, Math.min(d1, d0 + 1.5)); if (e.length > 1) add('bc', band(e, -hw + 0.3, hw - 0.3), 0, top - 0.35); }
+        if (!dB) { const e = sub(Math.max(d0, d1 - 1.5), d1); if (e.length > 1) add('bc', band(e, -hw + 0.3, hw - 0.3), 0, top - 0.35); }
       }
-      const n = Math.max(1, Math.ceil(L / 1.5)), step = L / n;
-      let seg = 0, nextPillar = 9;
-      for (let j = 0; j < n; j++) {
-        const d0 = j * step, d1 = d0 + step, dm = (d0 + d1) / 2;
-        while (seg < cum.length - 2 && cum[seg + 1] < dm) seg++;
-        const a = pts[seg], b = pts[seg + 1], sl = cum[seg + 1] - cum[seg] || 1, u = [(b[0] - a[0]) / sl, (b[1] - a[1]) / sl], nn = [u[1], -u[0]];
-        const t = (dm - cum[seg]) / sl, c = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-        const h = hAt(dm), half = step / 2 + 0.05;
-        if (dm >= nextPillar && h > 3 && dm < L - 6) { nextPillar = dm + 18;
-          for (const r of hw > 5 ? [-hw / 2, hw / 2] : [0]) add('bc', quad(c, u, nn, -0.6, 0.6, r - 0.6, r + 0.6), 0, h - 0.8); }
-        meta.push([...toLL(c), +u[0].toFixed(3), +u[1].toFixed(3), +half.toFixed(2), +hw.toFixed(2), +h.toFixed(2)]);
+      // pillars under the span
+      for (let d = d0 + 9; d < d1 - 6; d += 18) { const { c, u, n } = at(d);
+        for (const r of hw > 6 ? [-hw / 2, hw / 2] : [0]) add('bc', quad(c, u, n, -0.7, 0.7, r - 0.7, r + 0.7), 0, top - 1.25); }
+      // the ramps: short pieces (each rises only a few centimetres, so the slope reads as smooth)
+      const ramp = (x0, x1) => { const n = Math.max(1, Math.ceil((x1 - x0) / 0.6)), st = (x1 - x0) / n;
+        for (let j = 0; j < n; j++) { const dm = x0 + (j + 0.5) * st, h = hAt(dm); if (h <= 0) continue; const { c, u, n: nn } = at(dm), hf = st / 2 + 0.03;
+          add('bd', quad(c, u, nn, -hf, hf, -hw, hw), 0, h);
+          if (h > 0.9) { add('bb', quad(c, u, nn, -hf, hf, hw - 0.35, hw), h, h + 0.8); add('bb', quad(c, u, nn, -hf, hf, -hw, -hw + 0.35), h, h + 0.8); }
+          paintAt((k, r0, r1, b) => add(k, quad(c, u, nn, -hf, hf, r0, r1), b, b + 0.03), h); } };
+      if (dA) ramp(d0 - dA, d0);
+      if (dB) ramp(d1, d1 + dB);
+      // pieces for the car: height above the road slab wherever the deck or a ramp is
+      for (let d = d0 - dA, n = Math.max(1, Math.ceil((dA + Lb + dB) / 1.5)), st = (dA + Lb + dB) / n, j = 0; j < n; j++) {
+        const dm = d + (j + 0.5) * st, h = hAt(dm), { c, u } = at(dm);
+        meta.push([...toLL(c), +u[0].toFixed(3), +u[1].toFixed(3), +(st / 2).toFixed(2), +hw.toFixed(2), +Math.max(0, h - H).toFixed(2)]);
       }
     }
     return { out, meta };
@@ -326,6 +361,7 @@ function ENGINE() {
     o0 = msg.o; kx = 111320 * Math.cos(o0[1] * Math.PI / 180);
     const R = msg.radius;
     const col = collect(msg.feats, R);
+    const D = decks(col.br, col); // before the network splits and joins the ground segments
     const { chains, nodes } = network(col);
     const S = strokes(chains, nodes).filter(s => s.pts.length > 1);
     S.forEach(s => { s.hw = halfW(s.cls, s.one); s.w = s.hw * 2; s.rank = W[s.cls][2]; s.sm = smooth(s.pts); s.s = dense(s.sm, 1); s.bb = bbox(s.s);
@@ -446,7 +482,6 @@ function ENGINE() {
         flush();
       });
     }
-    const D = decks(col.br);
     return { type: 'FeatureCollection', decks: D.meta, features: [...D.out, ...fc(A, 'a'), ...fc(M, 'm'), ...fc(K, 'k'), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
   }
   if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope)
@@ -457,6 +492,7 @@ function ENGINE() {
   // ---------- layers ----------
   // bridges go on top of the layer stack: above the route line and the 3D car, so both are seen passing under them
   const symBefore = () => undefined;
+  const BRIDGE_IDS = ['r3d-bridge-pillar', 'r3d-bridge-band', 'r3d-bridge', 'r3d-bridge-side', 'r3d-bridge-white', 'r3d-bridge-yellow', 'route-top'];
   function ensureLayers() {
     if (map.getLayer('r3d-asph')) return true;
     if (!map.getStyle()) return false;
@@ -476,25 +512,27 @@ function ENGINE() {
       ex('r3d-tjam', 'tj', '#e3261f', H + 0.003, H + 0.012, false, 0.82);
       ex('r3d-tclosed', 'tc', '#7a0010', H + 0.003, H + 0.012, false, 0.82);
       ex('r3d-white', 'w', N ? '#a0dcff' : '#f4f3ee', H + 0.005, H + PAINT, false);
-      // bridges in their own colour (violet: never mistaken for the orange route or the orange/red traffic). They are
-      // drawn above the route line and the car, slightly see-through, so a route or car passing under a bridge is seen
-      // under it; the parts of the route that run ON a bridge are drawn again on top (route-top)
-      const bex = (id, kind, color, op, grad) => map.addLayer({ id, type: 'fill-extrusion', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], kind],
-        paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': grad, 'fill-extrusion-opacity': op } }, symBefore());
-      bex('r3d-bridge-pillar', 'bc', N ? '#2c2850' : '#a9a6b8', 1, true);
-      bex('r3d-bridge', 'b', N ? '#5a46c8' : '#8f86d9', 0.8, false);
-      bex('r3d-bridge-side', 'bp', N ? '#a493ff' : '#ece9fb', 0.85, false);
+      // bridges: asphalt deck with its own lane lines, a violet side band, light concrete barriers, concrete pillars.
+      // They sit above the route line and the car in the stack, so a route or car passing under a bridge goes under
+      // it; the route that runs ON a bridge is drawn again on the deck itself (route-deck), at the deck's height
+      const bex = (id, kind, color, grad) => map.addLayer({ id, type: 'fill-extrusion', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], kind],
+        paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': grad } }, symBefore());
+      bex('r3d-bridge-pillar', 'bc', N ? '#353a57' : '#b9b6ad', true);
+      bex('r3d-bridge-band', 'bf', N ? '#6b57e6' : '#8f86d9', false);
+      bex('r3d-bridge', 'bd', N ? '#1b2236' : '#4b4f56', true);
+      bex('r3d-bridge-side', 'bb', N ? '#b9bfd6' : '#e4e1da', true);
+      bex('r3d-bridge-white', 'bw', N ? '#a0dcff' : '#f4f3ee', false);
+      bex('r3d-bridge-yellow', 'by', N ? '#ff9a2e' : '#f2c230', false);
       if (!map.getSource('route-top')) map.addSource('route-top', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      const lay = { 'line-cap': 'round', 'line-join': 'round' }, rp = (id, k, d) => { try { return map.getPaintProperty(id, k) ?? d; } catch { return d; } };
-      map.addLayer({ id: 'route-top-casing', type: 'line', source: 'route-top', minzoom: 15, layout: lay, paint: { 'line-color': rp('route-casing', 'line-color', '#7a2c00'), 'line-width': rp('route-casing', 'line-width', 6) } }, symBefore());
-      map.addLayer({ id: 'route-top', type: 'line', source: 'route-top', minzoom: 15, layout: lay, paint: { 'line-color': rp('route-line', 'line-color', '#ff8a1f'), 'line-width': rp('route-line', 'line-width', 4) } }, symBefore());
+      const rc = (() => { try { const c = map.getPaintProperty('route-line', 'line-color'); return typeof c === 'string' ? c : '#ff8a1f'; } catch { return '#ff8a1f'; } })();
+      map.addLayer({ id: 'route-top', type: 'fill-extrusion', source: 'route-top', minzoom: 15, paint: { 'fill-extrusion-color': rc, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': false } }, symBefore());
       ex('r3d-yellow', 'y', N ? '#ff9a2e' : '#f2c230', H + 0.005, H + PAINT, false);
     } catch (e) { console.warn(e); return false; }
     return true;
   }
   function setVisible(v) {
     on = v; window.gpsRoadLift = v ? H : 0;
-    for (const id of ['r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', 'r3d-bridge', 'r3d-bridge-side', 'r3d-bridge-pillar', 'route-top', 'route-top-casing']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none');
+    for (const id of ['r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...BRIDGE_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none');
     // the flat ground roads stay underneath as a fallback far away, but their kerb and curb lines would show as
     // extra lines beside the raised slab, so those step aside while the 3D roads are up
     // the flat band drawn under the route is hidden too: it lay on top of the slab and hid its lane lines and kerbs
@@ -583,22 +621,28 @@ function ENGINE() {
     const src = map.getSource('route-top'), R = window.gpsS && window.gpsS.route; if (!src) return;
     // keep the bridges (and the route on them) above the 3D car, which can be re-added after a style change
     try { const ids = map.getStyle().layers.map(l => l.id), car = ids.findIndex(id => /car/i.test(id) && map.getLayer(id).type === 'custom');
-      if (car > ids.indexOf('r3d-bridge')) for (const id of ['r3d-bridge-pillar', 'r3d-bridge', 'r3d-bridge-side', 'route-top-casing', 'route-top']) map.moveLayer(id); } catch {}
-    const lines = [];
+      if (car > ids.indexOf('r3d-bridge')) for (const id of BRIDGE_IDS) if (map.getLayer(id)) map.moveLayer(id); } catch {}
+    const feats = [];
     if (on && R && R.lane && DECKS.length) {
       const c = R.lane, me = map.getCenter(), i0 = Math.max(0, (window.gpsS.routeIdx || 0) - 2);
-      let cur = null;
       for (let i = i0; i < c.length - 1; i++) {
         const a = c[i], b = c[i + 1], kx = Math.cos(a[1] * Math.PI / 180) * 111320;
-        if (Math.abs(a[0] - me.lng) * kx > 900 || Math.abs(a[1] - me.lat) * 110540 > 900) { if (cur) { lines.push(cur); cur = null; } if (i - i0 > 400) break; continue; }
-        const brg = Math.atan2((b[0] - a[0]) * kx, (b[1] - a[1]) * 110540) * 180 / Math.PI;
-        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-        if (window.gpsDeckAt(m[0], m[1], brg) > 0.5) { if (!cur) cur = [a]; cur.push(b); } else if (cur) { lines.push(cur); cur = null; }
+        if (Math.abs(a[0] - me.lng) * kx > 900 || Math.abs(a[1] - me.lat) * 110540 > 900) { if (i - i0 > 400) break; continue; }
+        const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * 110540, len = Math.hypot(dx, dy); if (len < 0.05) continue;
+        const brg = Math.atan2(dx, dy) * 180 / Math.PI, ux = dx / len, uy = dy / len, n = Math.ceil(len / 1.2);
+        for (let j = 0; j < n; j++) { // a route ribbon lying on the deck, piece by piece at the deck's own height
+          const f0 = j / n, f1 = (j + 1) / n, m = [a[0] + (b[0] - a[0]) * (f0 + f1) / 2, a[1] + (b[1] - a[1]) * (f0 + f1) / 2];
+          const h = window.gpsDeckAt(m[0], m[1], brg); if (h <= 0.05) continue;
+          const P = (f, r) => [a[0] + (b[0] - a[0]) * f + uy * r / kx, a[1] + (b[1] - a[1]) * f - ux * r / 110540];
+          const e = 0.03 / len, q = [P(f0 - e, -1.1), P(f1 + e, -1.1), P(f1 + e, 1.1), P(f0 - e, 1.1)]; q.push(q[0]);
+          feats.push({ type: 'Feature', properties: { b: +(H + h + 0.035).toFixed(2), h: +(H + h + 0.07).toFixed(2) }, geometry: { type: 'Polygon', coordinates: [q] } });
+        }
       }
-      if (cur) lines.push(cur);
     }
-    src.setData({ type: 'FeatureCollection', features: lines.map(l => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l } })) });
+    src.setData({ type: 'FeatureCollection', features: feats });
   }, 1000);
-  window.gpsRoads3d = { rebuild: () => { origin = null; lastRun = 0; schedule(0); }, engine: ENGINE, get on() { return on; } };
+  // while your car passes under a bridge the bridge turns partly see-through, so the car stays in view
+  const seeThrough = v => { for (const id of ['r3d-bridge', 'r3d-bridge-band', 'r3d-bridge-side', 'r3d-bridge-white', 'r3d-bridge-yellow', 'route-top']) if (map.getLayer(id)) try { map.setPaintProperty(id, 'fill-extrusion-opacity', v ? 0.8 : 1); } catch {} };
+  window.gpsRoads3d = { seeThrough, rebuild: () => { origin = null; lastRun = 0; schedule(0); }, engine: ENGINE, get on() { return on; } };
   schedule(500);
 })();
