@@ -1038,7 +1038,7 @@ async function routeTo(dest, quiet) {
     if (!j || j.code !== 'Ok') {
       // no connection (or the route server is down): plan the trip on this device from the saved maps
       if (!window.gpsOffline || !(gpsOffline.areas().length || window.gpsWorld?.hasStreets?.())) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : 'Directions without internet need saved streets. Open Layers → Offline maps on Wi-Fi first.');
-      try { j = await gpsOffline.route([from.lng, from.lat], [dest.lng, dest.lat], S.mode); fromLabel += ' · planned offline'; }
+      try { j = await gpsOffline.route([from.lng, from.lat], [dest.lng, dest.lat], S.mode, S.mode === 'car' && S.pos && (S.pos.spd || 0) > 2 && S.pos.hdg != null && !isNaN(S.pos.hdg) ? S.pos.hdg : null); fromLabel += ' · planned offline'; }
       catch (e) { throw new Error(e.message); }
     }
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route');
@@ -1134,7 +1134,7 @@ function endRoute() {
 $('btnGo').addEventListener('click', () => (S.nav ? stopNav() : startNav()));
 async function startNav() {
   if (!S.pos) { startLocation(); toast('Waiting for your position to start…'); }
-  S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; S.routeIdx = null;
+  S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; S.routeIdx = null; S.parkAt = null; S.parkT = Date.now();
   document.body.classList.add('nav'); $('banner').hidden = !!window.gpsHud; $('btnGo').textContent = 'Stop';
   $('sheet').classList.add('min');
   try { S.wake = await navigator.wakeLock?.request('screen'); } catch {}
@@ -1153,6 +1153,7 @@ function showStep(dist) {
   const s = S.route.steps[Math.min(S.stepIdx, S.route.steps.length - 1)];
   $('bannerIcon').textContent = stepIcon(s);
   $('bannerText').textContent = stepText(s);
+  if (dist == null && S.pos && s.maneuver?.location) dist = hav([S.pos.lng, S.pos.lat], s.maneuver.location); // live distance to this turn, never the last step's length
   $('bannerDist').textContent = dist != null ? fmtDist(dist) : fmtDist(S.route.steps[S.stepIdx - 1]?.distance || 0);
   for (const li of $('steps').children) li.classList.toggle('now', +li.dataset.i === S.stepIdx);
   window.gpsHud?.update(dist);
@@ -1186,16 +1187,34 @@ function skipCount(step, prev, d) {
   }
   return n >= 1 && n <= 3 ? n + 1 : 0;
 }
+/* End the trip by itself once you are really there: at the door (30 m), or parked near it. Parked = stopped for a
+   while AND either off the road (a parking lot or driveway) or long enough that it can't be a red light or a jam.
+   A stop at a light or in traffic close to the destination keeps the trip going. */
+// parked phones send few GPS fixes: check the arrival every 5 s as well
+setInterval(() => { if (S.nav && S.route && S.pos && !S.route.trip) arrivedCheck([S.pos.lng, S.pos.lat], S.route); }, 5000);
+function arrivedCheck(me, r) {
+  const dD = hav(me, [r.dest.lng, r.dest.lat]), now = Date.now(), spd = S.pos.spd;
+  const stopped = S.parkAt && hav(me, S.parkAt) < 12 && !(spd > 1.5);
+  if (!stopped) { S.parkAt = me; S.parkT = now; }
+  const still = (now - (S.parkT || now)) / 1000;
+  const offRoad = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates) > Math.max(15, Math.min(S.pos.acc || 0, 40));
+  const timed = S.mode !== 'transit' && S.mode !== 'plane';
+  const done = dD < 30 || timed && ((dD < 150 && still >= 30 && offRoad) || (dD < 120 && still >= 90) || (dD < 300 && still >= 180));
+  if (!done) return false;
+  const t = window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived'; say(t); toast(t, 5000);
+  S.parkAt = null; endRoute(); return true;
+}
 function navTick() {
   const r = S.route; if (!r) return;
   const me = [S.pos.lng, S.pos.lat];
   const MD = { car: [60, 400, 35], bike: [30, 160, 35], foot: [15, 70, 30], transit: [40, 300, 150], plane: [3000, 30000, 1e9] }[S.mode] || [60, 400, 35];
-  if (hav(me, [r.dest.lng, r.dest.lat]) < 30) { { const t = window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived'; say(t); toast(t); } stopNav(); return; }
+  if (arrivedCheck(me, r)) return;
   const step = r.steps[S.stepIdx];
   if (step) {
     const d = hav(me, step.maneuver.location);
     const hit = window.gpsModes?.reached?.(step, d);
-    if (hit ?? d < Math.max(S.mode === 'plane' && step.flight ? 3000 : S.mode === 'foot' ? 10 : 20, S.pos.acc)) { S.stepIdx = Math.min(S.stepIdx + 1, r.steps.length - 1); showStep(); return; }
+    if (hit ?? d < Math.max(S.mode === 'plane' && step.flight ? 3000 : S.mode === 'foot' ? 10 : 20, Math.min(S.pos.acc || 0, 35))) { // a poor fix (parking lot, garage) must not skip the next turn
+      S.stepIdx = Math.min(S.stepIdx + 1, r.steps.length - 1); showStep(); return; }
     // Time to the turn: live speed, or the road's own average speed from the route when slow or unknown.
     const prev = r.steps[S.stepIdx - 1], vRoad = prev && prev.duration > 0 ? prev.distance / prev.duration : 13.9;
     const v = (S.pos.spd || 0) > 3 ? S.pos.spd * 0.7 + vRoad * 0.3 : vRoad, secs = d / Math.max(2, v);
@@ -1217,7 +1236,8 @@ function navTick() {
   const off = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates);
   S.offCount = off > Math.max(MD[2], S.pos.acc * 1.3) ? S.offCount + 1 : 0; // react fast: 2 fixes off the route (about 2 s) triggers a new route
   window.gpsModes?.tick(me);
-  if (S.offCount >= 2 && Date.now() - S.lastReroute > (S.mode === 'transit' ? 60000 : 8000)) {
+  const nearEnd = hav(me, [r.dest.lng, r.dest.lat]) < 200 && !((S.pos.spd || 0) > 3); // looking for a spot by the destination: no new route
+  if (S.offCount >= 2 && !nearEnd && Date.now() - S.lastReroute > (S.mode === 'transit' ? 60000 : 8000)) {
     S.lastReroute = Date.now(); S.offCount = 0; { const t = window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t); }
     routeTo(r.dest, true).then(() => { if (S.route) { S.stepIdx = 1; S.spoken = {}; showStep(); } });
   }
