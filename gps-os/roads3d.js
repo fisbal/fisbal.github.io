@@ -28,7 +28,8 @@
   let origin = null, busy = false, timer = 0, on = false, worker = null, local = null, seq = 0;
 
   const styleName = () => (window.gpsS && window.gpsS.style) || 'streets';
-  const wanted = () => map.getZoom() >= 15 && !/satellite|hybrid/.test(styleName());
+  // every map style with road data gets the 3D roads (the plain satellite photo has no roads to build from)
+  const wanted = () => map.getZoom() >= 15 && styleName() !== 'satellite';
 
 /* The geometry engine runs in a background worker (so the car keeps gliding while roads are built); it is plain
    functions with no map access, and also runs in the page if workers are unavailable. */
@@ -276,7 +277,55 @@ function ENGINE() {
   // road climbs to it on smooth approach ramps taken from the ordinary road on each side (about 45 m, like an
   // embankment), so the deck never stands up like a box. The deck is asphalt with its own edge and centre lines,
   // a violet side band (so a bridge is told apart at a glance), light concrete barriers and concrete pillars.
-  function decks(br, segs) {
+  // ---------- the parts above the deck of truss, arch, suspension and cable-stayed bridges ----------
+  // Map extrusions can only stand straight up, so slanted members (diagonals, cables, arches) are built from short
+  // slices that each sit a little higher than the last: from driving distance they read as one smooth member.
+  function superstructure(kind, at, d0, d1, Lb, top, hw, add, quad) {
+    const member = (k, dA, zA, dB, zB, r, w, th) => { // a straight member in the vertical plane at offset r
+      const n = Math.max(1, Math.ceil(Math.max(Math.abs(dB - dA) / 0.6, Math.abs(zB - zA) / 0.45)));
+      for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n, dm = dA + (dB - dA) * (t0 + t1) / 2, z0 = zA + (zB - zA) * t0, z1 = zA + (zB - zA) * t1;
+        const { c, u, n: nn } = at(dm), hl = Math.max(0.08, Math.abs(dB - dA) / n / 2 + 0.03);
+        add(k, quad(c, u, nn, -hl, hl, r - w / 2, r + w / 2), Math.min(z0, z1) - th / 2, Math.max(z0, z1) + th / 2); } };
+    const post = (k, d, r, w, z0, z1) => { const { c, u, n } = at(d); add(k, quad(c, u, n, -w / 2, w / 2, r - w / 2, r + w / 2), z0, z1); };
+    const beam = (k, d, r0, r1, z0, z1, w) => { const { c, u, n } = at(d); add(k, quad(c, u, n, -w / 2, w / 2, r0, r1), z0, z1); };
+    const sides = [hw - 0.15, -(hw - 0.15)];
+    if (kind === 'truss') { // through truss: chords, verticals, alternating diagonals, bracing overhead
+      const Ht = Math.min(12, 6 + Lb / 120), np = Math.max(2, Math.round(Lb / 8)), pl = Lb / np;
+      for (const r of sides) {
+        member('bt', d0, top + Ht - 0.2, d1, top + Ht - 0.2, r, 0.5, 0.45);
+        for (let i = 0; i <= np; i++) post('bt', d0 + i * pl, r, 0.4, top, top + Ht);
+        for (let i = 0; i < np; i++) { const a = d0 + i * pl, b = a + pl; if (i % 2) member('bt', a, top + 0.3, b, top + Ht - 0.3, r, 0.3, 0.3); else member('bt', a, top + Ht - 0.3, b, top + 0.3, r, 0.3, 0.3); }
+      }
+      for (let i = 0; i <= np; i++) beam('bt', d0 + i * pl, -hw + 0.15, hw - 0.15, top + Ht - 0.45, top + Ht, 0.35);
+    } else if (kind === 'arch') { // through arch over the deck, with hangers
+      const Ht = Math.min(45, Math.max(8, Lb * 0.17)), z = d => top + Ht * (1 - Math.pow(2 * (d - d0) / Lb - 1, 2));
+      for (const r of sides) {
+        for (let d = d0; d < d1 - 0.01; d += 1.2) member('bt', d, z(d), Math.min(d1, d + 1.2), z(Math.min(d1, d + 1.2)), r, 0.9, 0.9);
+        for (let d = d0 + 6; d < d1 - 5; d += 6) post('bk', d, r, 0.14, top, z(d));
+      }
+      for (let d = d0 + Lb * 0.3; d < d1 - Lb * 0.3; d += 8) beam('bt', d, -hw + 0.15, hw - 0.15, z(d) - 0.6, z(d), 0.5);
+    } else if (kind === 'suspension') { // two towers, main cables hanging between them, hangers to the deck
+      const tA = d0 + Lb * (Lb > 300 ? 0.2 : 0.25), tB = d1 - Lb * (Lb > 300 ? 0.2 : 0.25), Ht = Math.min(95, Math.max(18, (tB - tA) * 0.11));
+      const cable = d => d < tA ? top + 1 + (top + Ht - 1 - (top + 1)) * (d - d0) / (tA - d0) : d > tB ? top + 1 + (Ht - 2) * (d1 - d) / (d1 - tB)
+        : top + 1.5 + (Ht - 2.5) * Math.pow(2 * (d - tA) / (tB - tA) - 1, 2);
+      for (const t of [tA, tB]) { for (const r of [hw + 0.8, -(hw + 0.8)]) post('bs', t, r, 2.2, 0, top + Ht + 2);
+        beam('bs', t, -hw - 1.6, hw + 1.6, top + Ht - 1, top + Ht + 0.8, 2); beam('bs', t, -hw - 1.6, hw + 1.6, top + Ht * 0.55, top + Ht * 0.55 + 1.6, 2); }
+      for (const r of [hw + 0.8, -(hw + 0.8)]) {
+        for (let d = d0; d < d1 - 0.01; d += 1.5) member('bk', d, cable(d), Math.min(d1, d + 1.5), cable(Math.min(d1, d + 1.5)), r, 0.6, 0.6);
+        for (let d = tA + 10; d < tB - 5; d += 10) post('bk', d, r, 0.15, top, cable(d));
+      }
+    } else if (kind === 'cable') { // cable-stayed: tower(s) with fans of straight stays down to the deck edges
+      const towers = Lb > 350 ? [d0 + Lb * 0.3, d1 - Lb * 0.3] : [d0 + Lb / 2], reach = Lb > 350 ? Lb * 0.28 : Lb * 0.45, Ht = Math.min(80, Math.max(16, reach * 0.42));
+      for (const t of towers) {
+        for (const r of [hw + 0.6, -(hw + 0.6)]) post('bs', t, r, 1.8, 0, top + Ht + 3);
+        beam('bs', t, -hw - 1.4, hw + 1.4, top + Ht + 1.5, top + Ht + 3, 1.8);
+        for (const r of [hw + 0.3, -(hw + 0.3)]) for (let k = 1; k <= 8; k++) for (const sg of [1, -1]) {
+          const dd = t + sg * reach * k / 8; if (dd < d0 + 2 || dd > d1 - 2) continue;
+          member('bk', t, top + Ht * (0.55 + 0.05 * k), dd, top + 0.6, r, 0.25, 0.3); } }
+    }
+  }
+
+  function decks(br, segs, types) {
     const H = 0.22; // the road slab height (the worker has its own copy of this number)
     const out = [], meta = [];
     if (!br.length) return { out, meta };
@@ -370,6 +419,12 @@ function ENGINE() {
           paintAt((k, r0, r1, b) => add(k, quad(c, u, nn, -hf, hf, r0, r1), b, b + 0.03), h); } };
       if (dA) ramp(d0 - dA, d0);
       if (dB) ramp(d1, d1 + dB);
+      // what kind of bridge this is, from OpenStreetMap's bridge:structure (beam when not tagged)
+      let kind = 'beam';
+      if (types && types.length) { const m = at((d0 + d1) / 2).c; let bd = 12;
+        for (const b of types) for (let i = 0; i + 1 < b.c.length; i++) { const pr = proj(m, b.c[i], b.c[i + 1]); if (pr.d < bd) { bd = pr.d; kind = b.t; } } }
+      if (/suspension/.test(kind)) kind = 'suspension'; else if (/cable/.test(kind)) kind = 'cable'; else if (/arch/.test(kind)) kind = 'arch'; else if (/truss/.test(kind)) kind = 'truss'; else kind = 'beam';
+      if (kind !== 'beam' && Lb > 20) superstructure(kind, at, d0, d1, Lb, top, hw, add, quad);
       // pieces for the car: height above the road slab wherever the deck or a ramp is
       for (let d = d0 - dA, n = Math.max(1, Math.ceil((dA + Lb + dB) / 1.5)), st = (dA + Lb + dB) / n, j = 0; j < n; j++) {
         const dm = d + (j + 0.5) * st, h = hAt(dm), { c, u } = at(dm);
@@ -385,7 +440,7 @@ function ENGINE() {
     o0 = msg.o; kx = 111320 * Math.cos(o0[1] * Math.PI / 180);
     const R = msg.radius;
     const col = collect(msg.feats, R);
-    const D = decks(col.br, col); // before the network splits and joins the ground segments
+    const D = decks(col.br, col, (msg.bs || []).map(b => ({ t: b.t, c: b.c.map(q => toM(q[0], q[1])) }))); // before the network splits and joins the ground segments
     const { chains, nodes } = network(col);
     const S = strokes(chains, nodes).filter(s => s.pts.length > 1);
     S.forEach(s => { s.hw = halfW(s.cls, s.one); s.w = s.hw * 2; s.rank = W[s.cls][2]; s.sm = smooth(s.pts); s.s = dense(s.sm, 1); s.bb = bbox(s.s);
@@ -524,7 +579,7 @@ function ENGINE() {
   // ---------- layers ----------
   // bridges go on top of the layer stack: above the route line and the 3D car, so both are seen passing under them
   const symBefore = () => undefined;
-  const BRIDGE_IDS = ['r3d-bridge-earth', 'r3d-bridge-pillar', 'r3d-bridge-band', 'r3d-bridge-violet', 'r3d-bridge-rail', 'r3d-bridge', 'r3d-bridge-side', 'r3d-bridge-white', 'r3d-bridge-yellow', 'route-top'];
+  const BRIDGE_IDS = ['r3d-bridge-steel', 'r3d-bridge-tower', 'r3d-bridge-cable', 'r3d-bridge-earth', 'r3d-bridge-pillar', 'r3d-bridge-band', 'r3d-bridge-violet', 'r3d-bridge-rail', 'r3d-bridge', 'r3d-bridge-side', 'r3d-bridge-white', 'r3d-bridge-yellow', 'route-top'];
   function ensureLayers() {
     if (map.getLayer('r3d-asph')) return true;
     if (!map.getStyle()) return false;
@@ -558,6 +613,9 @@ function ENGINE() {
       bex('r3d-bridge', 'bd', N ? '#1b2236' : '#4b4f56', true);
       bex('r3d-bridge-side', 'bb', N ? '#8d93a8' : '#dcdbd5', true);
       bex('r3d-bridge-rail', 'br', N ? '#c7cde0' : '#9aa0a8', false);
+      bex('r3d-bridge-steel', 'bt', N ? '#7f8aa6' : '#7d8794', true);
+      bex('r3d-bridge-tower', 'bs', N ? '#9aa1b8' : '#d3d1ca', true);
+      bex('r3d-bridge-cable', 'bk', N ? '#c9d2ea' : '#5b6370', false);
       bex('r3d-bridge-white', 'bw', N ? '#a0dcff' : '#f4f3ee', false);
       bex('r3d-bridge-yellow', 'by', N ? '#ff9a2e' : '#f2c230', false);
       if (!map.getSource('route-top')) map.addSource('route-top', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -569,7 +627,7 @@ function ENGINE() {
   }
   function setVisible(v) {
     on = v; window.gpsRoadLift = v ? H : 0;
-    for (const id of ['r3d-mask', 'r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...BRIDGE_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none');
+    for (const id of ['r3d-mask', 'r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...BRIDGE_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v && !(id === 'r3d-mask' && styleName() === 'hybrid') ? 'visible' : 'none');
     // the flat ground roads stay underneath as a fallback far away, but their kerb and curb lines would show as
     // extra lines beside the raised slab, so those step aside while the 3D roads are up
     // the flat band drawn under the route is hidden too: it lay on top of the slab and hid its lane lines and kerbs
@@ -606,6 +664,25 @@ function ENGINE() {
     setVisible(wanted());
     window.gpsRoads3d.ms = Math.round(performance.now() - t0); window.gpsRoads3d.n = gj.features.length;
   }
+  /* What kind of bridge each one is (beam, truss, arch, suspension, cable-stayed) is not in the map tiles, only in
+     OpenStreetMap's own bridge:structure tag, so it is asked from Overpass once per ~2.5 km square and kept. */
+  const BS = new Map(); // cell -> [{ t, c: [[lng, lat], ...] }] or 'wait'
+  function bridgeTypes(c) {
+    const cx = Math.floor(c.lng * 30), cy = Math.floor(c.lat * 40), out = [];
+    for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) {
+      const k = x + ':' + y, v = BS.get(k);
+      if (v === undefined && window.gpsOverpass) {
+        BS.set(k, 'wait');
+        const bb = [y / 40, x / 30, (y + 1) / 40, (x + 1) / 30].map(n => n.toFixed(5)).join(',');
+        window.gpsOverpass(`[out:json][timeout:25];way["highway"]["bridge"]["bridge:structure"](${bb});out tags geom;`)
+          .then(r => r.json()).then(j => {
+            const list = (j.elements || []).filter(e => e.geometry).map(e => ({ t: String(e.tags['bridge:structure']).toLowerCase(), c: e.geometry.map(g => [g.lon, g.lat]) }));
+            BS.set(k, list); if (list.length) { origin = null; lastRun = 0; schedule(200); }
+          }).catch(() => setTimeout(() => BS.delete(k), 15000));
+      } else if (Array.isArray(v)) out.push(...v);
+    }
+    return out;
+  }
   function run() {
     timer = 0;
     if (!wanted()) { if (on) setVisible(false); return; }
@@ -633,7 +710,7 @@ function ENGINE() {
       for (const id of ['tt-flow-full', 'tt-flow-side']) if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', ['step', ['zoom'], 0.92, 15, 0]);
     } catch {}
     busy = true; lastRun = performance.now(); origin = c;
-    const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow };
+    const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow, bs: bridgeTypes(c) }; window.gpsRoads3d && (window.gpsRoads3d.types = msg.bs.length);
     pending = { id: msg.id, t: performance.now() };
     startWorker();
     if (worker === null) { busy = false; lastRun = 0; return; } // the library is still on its way: run again when it is here
