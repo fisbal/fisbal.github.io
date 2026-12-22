@@ -324,7 +324,7 @@ function ENGINE() {
     S.forEach(s => {
       if (s.rank >= 5) return; // service lanes: no paint
       const ac = arcs(s);
-      const Y = [], Wd = [], We = [];
+      const Y = [], Ye = [], Wd = [], We = [];
       const lanes = Math.max(1, Math.round(s.w / 3.5));
       if (!s.one) {
         if (s.rank <= 3) Y.push(shift(s, 0.1), shift(s, -0.1)); else Y.push(...dashes(s.s, ac, 3, 6));
@@ -332,12 +332,14 @@ function ENGINE() {
         for (let k = 1; k < per; k++) for (const sg of [1, -1]) Wd.push(...dashes(shift(s, sg * k * lw), ac, 3, 9));
         We.push(shift(s, s.hw - 0.3), shift(s, -(s.hw - 0.3)));
       } else {
-        if (s.rank <= 2) Y.push(shift(s, s.hw - 0.3)); else We.push(shift(s, s.hw - 0.3));
+        if (s.rank <= 2) Ye.push(shift(s, s.hw - 0.3)); else We.push(shift(s, s.hw - 0.3));
         We.push(shift(s, -(s.hw - 0.3)));
         for (let j = 1; j < lanes; j++) Wd.push(...dashes(shift(s, (j / lanes - 0.5) * s.w), ac, 3, 9));
       }
-      // centre and lane lines stop 1 m before a road of the same or higher class; edge lines break only across side roads
-      yellow.push(...keep(Y, s, 1.0, s.rank)); white.push(...keep(Wd, s, 1.0, s.rank)); white.push(...keep(We, s, 0.3, 9));
+      // centre lines stop 1 m before a road of the same or higher class; lane lines also before the next class down
+      // (so two roads' dashes never cross in an X where they merge); edge lines, white or yellow, break across any road
+      yellow.push(...keep(Y, s, 1.0, s.rank)); white.push(...keep(Wd, s, 1.0, s.rank + 1));
+      yellow.push(...keep(Ye, s, 0.3, 9)); white.push(...keep(We, s, 0.3, 9));
     });
     // paint lines become thin flat strips directly (no polygon maths needed for simple stripes)
     const stripes = (lines, w) => { const out = [];
@@ -413,18 +415,30 @@ function ENGINE() {
     for (const id of ['r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none');
     // the flat ground roads stay underneath as a fallback far away, but their kerb and curb lines would show as
     // extra lines beside the raised slab, so those step aside while the 3D roads are up
-    for (const l of map.getStyle().layers) if (/^drv-(kerb|curb|edge)-/.test(l.id)) try { map.setLayoutProperty(l.id, 'visibility', v ? 'none' : 'visible'); } catch {}
+    // the flat band drawn under the route is hidden too: it lay on top of the slab and hid its lane lines and kerbs
+    for (const l of map.getStyle().layers) if (/^drv-(kerb|curb|edge)-|^drv-route-asphalt$/.test(l.id)) try { map.setLayoutProperty(l.id, 'visibility', v ? 'none' : 'visible'); } catch {}
   }
+  /* The worker is built from text: the geometry library is fetched by the page and put inside the worker itself.
+     (In the Android app the files come from the app package, and a worker's own importScripts request is not
+     served from there, so 3D roads never appeared on the phone: only the flat fallback roads with their messy
+     junctions.) If the worker still fails or stays silent, the roads are built in the page instead. */
+  let libText = null, libAsked = false;
   function startWorker() {
     if (worker !== null) return;
+    if (libText == null) {
+      if (!libAsked) { libAsked = true; fetch('clipper.js').then(r => r.ok ? r.text() : Promise.reject(r.status)).then(t => { libText = t; schedule(0); })
+        .catch(e => { console.error('roads3d: geometry library not loaded (' + e + ')'); worker = false; schedule(0); }); }
+      return;
+    }
     try {
-      const lib = new URL('clipper.js', location.href).href; // a blob worker needs the absolute address
-      const url = URL.createObjectURL(new Blob(['importScripts(' + JSON.stringify(lib) + ');(' + ENGINE.toString() + ')()'], { type: 'text/javascript' }));
+      const url = URL.createObjectURL(new Blob([libText + '\n;(' + ENGINE.toString() + ')()'], { type: 'text/javascript' }));
       worker = new Worker(url);
-      worker.onmessage = e => { if (e.data.err) { console.warn('roads3d', e.data.err); window.gpsRoads3d.err = e.data.err; } done(e.data.id, e.data.gj); };
-      worker.onerror = () => { worker = false; busy = false; };
-    } catch { worker = false; }
+      worker.onmessage = e => { clearTimeout(watch); if (e.data.err) { console.warn('roads3d', e.data.err); window.gpsRoads3d.err = e.data.err; } window.gpsRoads3d.mode = 'worker'; done(e.data.id, e.data.gj); };
+      worker.onerror = e => { console.error('roads3d worker: ' + (e.message || 'failed')); stopWorker(); };
+    } catch (e) { console.error('roads3d worker: ' + e.message); worker = false; }
   }
+  let watch = 0;
+  function stopWorker() { clearTimeout(watch); try { worker && worker.terminate(); } catch {} worker = false; busy = false; lastRun = 0; schedule(0); }
   let pending = null, lastRun = 0;
   function done(id, gj) {
     busy = false;
@@ -465,11 +479,12 @@ function ENGINE() {
     const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow };
     pending = { id: msg.id, t: performance.now() };
     startWorker();
-    if (worker) worker.postMessage(msg);
+    if (worker === null) { busy = false; lastRun = 0; return; } // the library is still on its way: run again when it is here
+    if (worker) { worker.postMessage(msg); clearTimeout(watch); watch = setTimeout(() => { if (pending && pending.id === msg.id) { console.error('roads3d worker: no answer, building in the page'); stopWorker(); } }, 15000); }
     else if (!window.ClipperLib) { // no workers: load the geometry library into the page once, then build here
       busy = false; lastRun = 0;
       if (!document.getElementById('clipperjs')) { const sc = document.createElement('script'); sc.id = 'clipperjs'; sc.src = 'clipper.js'; sc.onload = () => schedule(0); document.head.appendChild(sc); }
-    } else { try { local = local || ENGINE(); done(msg.id, local(msg)); } catch (e) { console.warn('roads3d', e); busy = false; setVisible(false); } }
+    } else { try { local = local || ENGINE(); done(msg.id, local(msg)); window.gpsRoads3d.mode = 'page'; } catch (e) { console.error('roads3d: ' + e.message); busy = false; setVisible(false); } }
   }
   function schedule(ms) { if (!timer) timer = setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 600 }) : run()), ms); }
   map.on('moveend', () => {
@@ -481,6 +496,6 @@ function ENGINE() {
   map.on('sourcedata', e => { if (e.sourceId !== SRC && e.isSourceLoaded && e.tile && wanted()) schedule(700); });
   map.on('style.load', () => { origin = null; on = false; busy = false; pending = null; lastRun = 0; window.gpsRoadLift = 0; schedule(400); });
   map.on('zoomend', () => schedule(200));
-  window.gpsRoads3d = { rebuild: () => { origin = null; lastRun = 0; schedule(0); }, engine: ENGINE };
+  window.gpsRoads3d = { rebuild: () => { origin = null; lastRun = 0; schedule(0); }, engine: ENGINE, get on() { return on; } };
   schedule(500);
 })();
