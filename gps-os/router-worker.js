@@ -171,26 +171,30 @@ function hav(a, b) {
 const toWorld = ([lng, lat]) => { const s = Math.sin(lat * Math.PI / 180); return [(lng + 180) / 360 * WORLD, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * WORLD]; };
 
 /* nearest point on any usable road: returns a temporary node joined to both ends of that road piece */
-function snap(g, p, asStart) {
+function snap(g, p, asStart, hdg) {
   const [px, py] = toWorld(p); let best = null;
+  // moving car: a road piece going against the way the car drives counts as ~15 m farther (other carriageway)
+  const pen = asStart && hdg != null ? 15 / (40075016 * Math.cos(p[1] * Math.PI / 180) / WORLD) : 0;
+  const against = (ax, ay, bx, by) => { if (!pen) return false; const b = (Math.atan2(bx - ax, ay - by) * 180 / Math.PI + 360) % 360; return Math.abs(((b - hdg + 540) % 360) - 180) > 110; };
   for (let a = 0; a < g.adj.length; a++) {
     const e = g.adj[a]; if (!g.main(a)) continue;
     for (let i = 0; i < e.length; i += 4) {
       const b = e[i], ax = g.X[a], ay = g.Y[a], dx = g.X[b] - ax, dy = g.Y[b] - ay, L = dx * dx + dy * dy;
       const t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
-      const qx = ax + t * dx, qy = ay + t * dy, d = (px - qx) ** 2 + (py - qy) ** 2;
+      const qx = ax + t * dx, qy = ay + t * dy, d = (Math.sqrt((px - qx) ** 2 + (py - qy) ** 2) + (against(ax, ay, g.X[b], g.Y[b]) ? pen : 0)) ** 2;
       if (!best || d < best.d) best = { d, a, b, t, i, qx, qy };
     }
   }
   if (!best) return null;
   const n = g.X.length; g.X.push(best.qx); g.Y.push(best.qy); g.adj.push([]);
   const e = g.adj[best.a], w = e[best.i + 1], len = e[best.i + 2], cls = e[best.i + 3];
-  if (asStart) g.adj[n].push(best.b, w * (1 - best.t), len * (1 - best.t), cls);
-  else g.adj[best.a].push(n, w * best.t, len * best.t, cls);
-  // the reverse direction too, when that road piece allows it
+  // the reverse direction too, when that road piece allows it (a moving car starts the way it drives)
   const back = g.adj[best.b]; let bi = -1;
   for (let i = 0; i < back.length; i += 4) if (back[i] === best.a) { bi = i; break; }
-  if (bi >= 0) { if (asStart) g.adj[n].push(best.a, back[bi + 1] * best.t, back[bi + 2] * best.t, cls); else g.adj[best.b].push(n, back[bi + 1] * (1 - best.t), back[bi + 2] * (1 - best.t), cls); }
+  const fwdBad = bi >= 0 && against(g.X[best.a], g.Y[best.a], g.X[best.b], g.Y[best.b]), revBad = bi >= 0 && pen && !fwdBad;
+  if (asStart) { if (!fwdBad) g.adj[n].push(best.b, w * (1 - best.t), len * (1 - best.t), cls); }
+  else g.adj[best.a].push(n, w * best.t, len * best.t, cls);
+  if (bi >= 0 && !revBad) { if (asStart) g.adj[n].push(best.a, back[bi + 1] * best.t, back[bi + 2] * best.t, cls); else g.adj[best.b].push(n, back[bi + 1] * (1 - best.t), back[bi + 2] * (1 - best.t), cls); }
   const off = hav(p, g.ll(n));
   return { n, off };
 }
@@ -221,6 +225,15 @@ function modifier(turn) {
   if (a < 22) return 'straight'; if (a < 55) return 'slight ' + side; if (a < 125) return side; if (a < 165) return 'sharp ' + side; return 'uturn';
 }
 function describe(g, path, mode) {
+  // no spikes: a short out-and-back (the start snapped just past a junction, or a tile seam) is cut out
+  for (let i = 1; i < path.length - 1; i++) {
+    const a = g.ll(path[i - 1]), p = g.ll(path[i]), b = g.ll(path[i + 1]);
+    if (hav(a, p) < 30 && hav(p, b) < 30 && Math.abs(((bearing(p, b) - bearing(a, p) + 540) % 360) - 180) > 150) {
+      const e = g.adj[path[i - 1]]; let ok = path[i - 1] === path[i + 1];
+      for (let j = 0; j < e.length && !ok; j += 4) if (e[j] === path[i + 1]) ok = true;
+      if (ok) { path.splice(path[i - 1] === path[i + 1] ? i : i, path[i - 1] === path[i + 1] ? 2 : 1); i = Math.max(0, i - 2); }
+    }
+  }
   const coords = path.map(g.ll), edges = [];
   for (let i = 0; i < path.length - 1; i++) {
     const e = g.adj[path[i]]; let w = 0, d = 0, cls = '';
@@ -242,10 +255,19 @@ function describe(g, path, mode) {
     steps.push(cur);
   };
   start(0, 'depart');
+  // the turn as a driver feels it: the way in over the last ~30 m against the way out over the next ~30 m,
+  // so a bend split over several short pieces (divided roads, rounded corners) still counts as one turn
+  const cum = [0]; for (let i = 0; i < edges.length; i++) cum.push(cum[i] + edges[i].d);
+  const back = (i, m = 40) => { let j = i - 1; while (j > 0 && cum[i] - cum[j] < m) j--; return coords[j]; };
+  const ahead = (i, m = 40) => { let j = i + 1; while (j < coords.length - 1 && cum[j] - cum[i] < m) j++; return coords[j]; };
   for (let i = 0; i < edges.length; i++) {
     if (i > 0) {
-      const inB = bearing(coords[i - 1], coords[i]), outB = bearing(coords[i], coords[i + 1]);
+      const inB = bearing(back(i), coords[i]), outB = bearing(coords[i], ahead(i));
+      const local = ((bearing(coords[i], coords[i + 1]) - bearing(coords[i - 1], coords[i]) + 540) % 360) - 180;
       let turn = ((outB - inB + 540) % 360) - 180;
+      if (Math.abs(local) > Math.abs(turn) && Math.abs(local) < 165) turn = local;
+      // a new road name after a long bend (divided roads joining): the bend over ~80 m each way says keep left/right
+      const wide = ((bearing(coords[i], ahead(i, 80)) - bearing(back(i, 80), coords[i]) + 540) % 360) - 180;
       const named = edges[i].name !== edges[i - 1].name && edges[i].name && edges[i - 1].name;
       const sameRoad = edges[i].name && edges[i].name === edges[i - 1].name;
       const ramp = edges[i].cls.endsWith('_ramp') && !edges[i - 1].cls.endsWith('_ramp');
@@ -253,7 +275,8 @@ function describe(g, path, mode) {
       const junction = edges[i].deg > 2;
       if (ramp) start(i, 'on ramp', modifier(turn));
       else if (offRamp) start(i, 'merge', modifier(turn));
-      else if (named || (junction && Math.abs(turn) >= (sameRoad ? 60 : 35) && cur.distance > 8)) start(i, named && Math.abs(turn) < 22 ? 'new name' : 'turn', modifier(turn));
+      else if (named || (junction && Math.abs(turn) >= (sameRoad ? 60 : 35) && cur.distance > 8)) { const bend = named && Math.abs(turn) < 22 && Math.abs(wide) >= 15 ? Math.sign(wide) * 30 : turn;
+          start(i, named && Math.abs(bend) < 12 ? 'new name' : named && Math.abs(bend) < 55 ? 'continue' : 'turn', Math.abs(bend) < 12 ? 'straight' : modifier(Math.abs(bend) < 22 ? Math.sign(bend) * 22 : bend)); }
     }
     cur.distance += edges[i].d; cur.duration += edges[i].w; cur.geometry.coordinates.push(coords[i + 1]);
   }
@@ -286,14 +309,14 @@ async function loadTiles(from, to, pad) {
   }
   return { tiles: out, missing };
 }
-onmessage = async ({ data: { id, from, to, mode } }) => {
+onmessage = async ({ data: { id, from, to, mode, hdg } }) => {
   try {
     const straight = hav(from, to);
     const pad = Math.max(1, Math.min(4, Math.ceil(straight * 0.25 / 2400)));
     const { tiles, missing } = await loadTiles(from, to, pad);
     if (!tiles.length) throw new Error('This trip is outside your saved offline areas.');
     const g = build(tiles, mode);
-    const s = snap(g, from, true), t = snap(g, to, false);
+    const s = snap(g, from, true, hdg), t = snap(g, to, false);
     if (!s || !t || s.off > 400 || t.off > 400) throw new Error('No saved road near ' + (!s || s.off > 400 ? 'your start' : 'the destination') + '. Save that area for offline first.');
     const path = astar(g, s.n, t.n, mode === 'car' ? 100 : mode === 'bike' ? 18 : 4.8);
     if (!path) throw new Error(missing ? 'Part of this trip is outside your saved offline areas.' : 'No route found in your saved map.');
