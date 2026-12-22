@@ -339,13 +339,21 @@ function ENGINE() {
     for (const [k, l] of adj) if (l.length !== 2) for (const s of l) if (!used.has(s)) lines.push(walk(s, k));
     for (const s of br) if (!used.has(s)) lines.push(walk(s, s.ka));
     // the approach: the ground road that carries straight on from a bridge end, for up to `need` metres
-    const approach = (k, from, to, need) => { const pts = []; let len = 0, here = to, dir = [to[0] - from[0], to[1] - from[1]], taken = new Set();
+    const approach = (k, from, to, need) => { const pts = []; let len = 0, here = to, dir = [to[0] - from[0], to[1] - from[1]], taken = new Set(), hops = new Set();
       { const l = Math.hypot(dir[0], dir[1]) || 1; dir = [dir[0] / l, dir[1] / l]; }
       while (len < need) { let best = null, bd = 0.75, bp = null, bk = null;
         for (const e of gadj.get(k) || []) { if (taken.has(e)) continue; const fwd = e.ka === k, q = fwd ? e.b : e.a, dx = q[0] - here[0], dy = q[1] - here[1], l = Math.hypot(dx, dy) || 1;
           const d = (dx * dir[0] + dy * dir[1]) / l; if (d > bd) { bd = d; best = e; bp = q; bk = fwd ? e.kb : e.ka; } }
-        if (!best) break; taken.add(best); const l = Math.hypot(bp[0] - here[0], bp[1] - here[1]);
+        if (!best) { // a tile seam splits the road: hop to a road end within 1.5 m and carry on from there
+          let hop = null; const rx = Math.round(here[0] * 4), ry = Math.round(here[1] * 4);
+          for (let dx = -6; dx <= 6 && !hop; dx++) for (let dy = -6; dy <= 6; dy++) { const k2 = (rx + dx) + ',' + (ry + dy);
+            if (k2 !== k && !hops.has(k2) && (gadj.get(k2) || []).some(e => !taken.has(e))) { hop = k2; break; } }
+          if (!hop) break; hops.add(hop); k = hop; continue; }
+        taken.add(best); const l = Math.hypot(bp[0] - here[0], bp[1] - here[1]);
         dir = [(bp[0] - here[0]) / (l || 1), (bp[1] - here[1]) / (l || 1)]; len += l; pts.push(bp); here = bp; k = bk; }
+      // still short (the road splits at a junction right after the bridge, or the data ends): run the ramp on straight
+      // ahead so it always slopes gently down over its full length, never a stair of steep steps
+      if (len < need && len + 4 < need) { const rest = need - len; for (let d = 5; ; d += 5) { const t = Math.min(d, rest); pts.push([here[0] + dir[0] * t, here[1] + dir[1] * t]); if (t >= rest) break; } len = need; }
       return { pts, len }; };
     const add = (k, poly, b, h) => out.push({ type: 'Feature', properties: { k, b: +b.toFixed(2), h: +h.toFixed(2) }, geometry: { type: 'Polygon', coordinates: poly } });
     const quad = (c, u, n, f0, f1, r0, r1) => { const P = (f, r) => toLL([c[0] + u[0] * f + n[0] * r, c[1] + u[1] * f + n[1] * r]); const q = [P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1)]; q.push(q[0]); return [q]; };
