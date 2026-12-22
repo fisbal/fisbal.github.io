@@ -575,3 +575,5 @@ body.hudOn #wxRoadAlert{top:calc(var(--hudTop,170px) + 16px + var(--safe-t))}
 
 #worldBox{margin-bottom:14px}#worldBox p{margin:4px 0}#wmBar{width:100%;height:10px;accent-color:#18c29c;margin:4px 0}#wmGo{margin:8px 0;background:var(--blue);color:#fff}#worldBox .field{margin-top:8px}#wmList b{white-space:normal}
 #wmAsk{position:fixed;z-index:9;left:50%;transform:translateX(-50%);bottom:calc(24px + var(--safe-b));width:min(380px,calc(100vw - 24px));padding:14px 16px;border-radius:var(--r)}#wmAsk p{margin:4px 0 8px}#wmAsk .primary{background:var(--blue);color:#fff}
+/* the search header must not swallow taps on the round buttons beside it */
+#top{pointer-events:none}#top form,#top #results,#top button,#top input{pointer-events:auto}
