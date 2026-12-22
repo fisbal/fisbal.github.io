@@ -325,6 +325,9 @@ def cmd_android(app_id, src, work):
     # Apps that talk to a smartwatch (GPS OS): notifications, which the watch copies from the phone.
     if app.get("android", {}).get("watch"):
         props.update({"mbNotifyPerm": "android.permission.POST_NOTIFICATIONS"})
+    # Apps that save big files on Wi-Fi only (GPS OS maps): may read whether the phone is on Wi-Fi.
+    if app.get("android", {}).get("network"):
+        props.update({"mbNetPerm": "android.permission.ACCESS_NETWORK_STATE"})
     if meta.get("keystore"):
         shutil.copy2(os.path.join(src, "keystore.jks"), os.path.join(work, "keys", "app.jks"))
         props.update({"mbStoreFile": "../keys/app.jks", "mbStorePass": meta["keystore"]["pass"],
