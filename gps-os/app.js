@@ -1137,12 +1137,20 @@ async function startNav() {
   S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; S.routeIdx = null; S.parkAt = null; S.parkT = Date.now();
   document.body.classList.add('nav'); $('banner').hidden = !!window.gpsHud; $('btnGo').textContent = 'Stop';
   $('sheet').classList.add('min');
-  try { S.wake = await navigator.wakeLock?.request('screen'); } catch {}
+  keepAwake();
   applyTerrain();
   try { map.setProjection({ type: 'mercator' }); } catch {} // flat earth up close: a clean horizon in the low driving view
   window.gpsHud?.start(); showStep(); followCam();
   say(stepText(S.route.steps[0]));
 }
+/* Screen stays on while you are on the road (the Android app also keeps it on by itself): a trip, or driving
+   without one. The browser drops the lock when the app is hidden, so it is taken again on return. */
+async function keepAwake() {
+  if (S.wake || !navigator.wakeLock || document.hidden) return;
+  try { S.wake = await navigator.wakeLock.request('screen'); S.wake.addEventListener('release', () => { S.wake = null; }); } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (S.nav || (S.pos?.spd || 0) > 3)) keepAwake(); });
+setInterval(() => { if (S.nav || (S.pos?.spd || 0) > 3) keepAwake(); }, 10000);
 function stopNav() {
   if (!S.nav) return;
   S.nav = false; document.body.classList.remove('nav'); $('banner').hidden = true; $('btnGo').textContent = 'Start'; window.gpsHud?.stop(); applyTerrain(); try { map.setProjection({ type: 'globe' }); } catch {}
