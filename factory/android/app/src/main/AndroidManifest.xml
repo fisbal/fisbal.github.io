@@ -17,6 +17,8 @@
     <uses-permission android:name="${mbLocPerm2}" />
     <!-- Apps that talk to a smartwatch only (apps.json android.watch, e.g. GPS OS): post the live card the watch copies. -->
     <uses-permission android:name="${mbNotifyPerm}" />
+    <!-- Apps that download on Wi-Fi only (GPS OS): lets the page see Wi-Fi, mobile data or no signal. No prompt. -->
+    <uses-permission android:name="${mbNetPerm}" />
 
     <!-- Android 11+: lets apps with a narrator (VoiceBridge.java) reach the phone's text-to-speech engine. -->
     <queries>
