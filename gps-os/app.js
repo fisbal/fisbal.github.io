@@ -773,6 +773,10 @@ function glide(now) {
   if (want != null) { const d = ((want - GL.hdg + 540) % 360) - 180, step = d * (1 - Math.exp(-dt / 0.35)), lim = 90 * dt;
     GL.hdg = (GL.hdg + Math.max(-lim, Math.min(lim, step)) + 360) % 360; }
   meMarker.setLngLat(GL.disp); meMarker.setRotation(GL.hdg);
+  // under a bridge: the car is drawn see-through, so it reads as passing beneath the deck (the marker is drawn over the map)
+  if (window.gpsDeckAt && now - (GL.deckAt || 0) > 200) { GL.deckAt = now;
+    const under = window.gpsDeckAt(GL.disp[0], GL.disp[1], null) > 2 && !window.gpsDeckAt(GL.disp[0], GL.disp[1], GL.hdg);
+    if (under !== GL.under) { GL.under = under; meEl.style.opacity = under ? '0.45' : ''; meEl.style.transition = 'opacity .4s'; } }
   // 4 times a second the route is trimmed to start under the gliding car, and the accuracy ring follows it
   if (now - (GL.trim || 0) > 250) {
     GL.trim = now;
