@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
     private boolean watch = false;
     // Apps that use the device position (mb-config.json location:true, e.g. GPS OS). Off for every other app.
     private boolean location = false;
+    private boolean keepOn = false; // keepScreenOn: the screen never sleeps while the app is in front (GPS on the road)
     private GeolocationPermissions.Callback geoCallback;
     private String geoOrigin;
     private VoiceBridge voiceBridge;
@@ -105,7 +106,8 @@ public class MainActivity extends Activity {
         voice = cfg.optBoolean("voice", false);
         watch = cfg.optBoolean("watch", false);
         location = cfg.optBoolean("location", false);
-        if (cfg.optBoolean("keepScreenOn", false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        keepOn = cfg.optBoolean("keepScreenOn", false);
+        if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -114,6 +116,7 @@ public class MainActivity extends Activity {
         root.addView(buildUpdateStrip(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         web = new WebView(this);
+        if (keepOn) web.setKeepScreenOn(true);
         int bg = BAR;
         try { bg = Color.parseColor(cfg.optString("bg", "#0B0A08")); } catch (IllegalArgumentException ignored) { }
         web.setBackgroundColor(bg);
@@ -564,6 +567,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (web != null) { web.resumeTimers(); web.onResume(); relayoutWeb(); }
+        // set again on every return to the app, on the window and on the page view itself, so nothing can drop it
+        if (keepOn) { getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); if (web != null) web.setKeepScreenOn(true); }
         if (immersive) applyImmersive();
         if (updater != null) updater.checkIfDue(false);
     }
