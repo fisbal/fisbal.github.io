@@ -34,7 +34,7 @@ a{color:var(--blue)}
 #results small{color:var(--muted)}
 
 /* buttons on map */
-#tools{position:fixed;z-index:4;right:12px;top:calc(76px + var(--safe-t));display:flex;flex-direction:column;gap:10px}
+#tools{position:fixed;z-index:4;right:12px;top:calc(76px + var(--safe-t));display:flex;flex-direction:column;flex-wrap:wrap-reverse;align-content:flex-end;justify-content:flex-end;gap:10px}
 .fab{width:48px;height:48px;border-radius:50%;display:grid;place-items:center}
 .fab svg{width:24px;height:24px;fill:currentColor}
 .fab.primary{background:var(--blue);color:#fff}

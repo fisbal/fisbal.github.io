@@ -157,14 +157,14 @@ function ENGINE() {
     const q = [a[0] + dx * tc, a[1] + dy * tc]; return { t, q, d: Math.hypot(p[0] - q[0], p[1] - q[1]) };
   }
 
-  // smooth curves (Chaikin, cuts at most 6 m into each corner), keeping both ends where they meet other roads
+  // smooth curves (Chaikin, three passes), keeping both ends where they meet other roads
   function smooth(pts) {
     for (let it = 0; it < 3; it++) {
       if (pts.length < 3) return pts;
       const out = [pts[0]];
       for (let i = 0; i + 1 < pts.length; i++) {
         const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-6) continue;
-        const c = Math.min(0.25, 2 / L);
+        const c = Math.min(0.25, 3.5 / L); // up to 3.5 m into a corner per pass: tight bends come out round
         if (i > 0) out.push([a[0] + (b[0] - a[0]) * c, a[1] + (b[1] - a[1]) * c]);
         if (i + 2 < pts.length) out.push([b[0] - (b[0] - a[0]) * c, b[1] - (b[1] - a[1]) * c]);
       }
@@ -245,9 +245,9 @@ function ENGINE() {
   // ---------- Clipper helpers (integer centimetres) ----------
   let C = null; const SC = 100;
   const P = pts => pts.map(p => ({ X: Math.round(p[0] * SC), Y: Math.round(p[1] * SC) }));
-  function offOpen(paths, d, butt) { const co = new C.ClipperOffset(2, 40), out = new C.Paths();
+  function offOpen(paths, d, butt) { const co = new C.ClipperOffset(2, 6), out = new C.Paths();
     co.AddPaths(paths, C.JoinType.jtRound, butt ? C.EndType.etOpenButt : C.EndType.etOpenRound); co.Execute(out, d * SC); return out; }
-  function offClosed(paths, d) { const co = new C.ClipperOffset(2, 40), out = new C.Paths();
+  function offClosed(paths, d) { const co = new C.ClipperOffset(2, 6), out = new C.Paths();
     co.AddPaths(paths, C.JoinType.jtRound, C.EndType.etClosedPolygon); co.Execute(out, d * SC); return out; }
   function bool(type, a, b) { const c = new C.Clipper(), out = new C.Paths();
     c.AddPaths(a, C.PolyType.ptSubject, true); if (b && b.length) c.AddPaths(b, C.PolyType.ptClip, true);
@@ -395,6 +395,10 @@ function ENGINE() {
     //    shrink 1.5 m) rounds the kerb corners at junctions and removes notches without filling real medians
     let A = union([].concat(...S.map(s => s.strip)));
     A = offClosed(offClosed(A, 1.5), -1.5);
+    // street corners (two-way roads) get a wider kerb radius, like a real 3-4 m corner; divided roads keep the small
+    // one so the gap between their two carriageways stays a median
+    const twoWay = S.filter(s => !s.one).map(s => s.strip);
+    if (twoWay.length) A = union(A.concat(offClosed(offClosed(union([].concat(...twoWay)), 3), -3)));
     // 2. medians between the two carriageways of a divided road: filled, so no kerb walls run down the middle
     const one = S.filter(s => s.one && s.rank <= 3);
     let Mfill = [];
@@ -416,6 +420,10 @@ function ENGINE() {
     M = M.filter(r => Math.abs(C.Clipper.Area(r)) > 4 * SC * SC); // drop slivers
     const SA = inter(union(A.concat(M)), disc);
     A = inter(A, disc); M = M.length ? inter(M, disc) : [];
+    // the flat map roads underneath follow the raw, unsmoothed lines: wherever they would stick out past the smoothed
+    // slab (outside of bends, cut corners) they are covered with the ground colour, so no dark slivers show
+    const raw = union([].concat(...S.map(s => offOpen([P(s.pts)], s.hw + 1.3))));
+    const MASK = inter(diff(raw, offClosed(SA, 0.05)), disc);
     // 3. kerb: a band along the outside edge of the whole surface only (never across junctions, never on the radius edge)
     const inner = offClosed(SA, -0.35);
     const K = inter(diff(SA, inner), circle(R - 2));
@@ -506,7 +514,7 @@ function ENGINE() {
         flush();
       });
     }
-    return { type: 'FeatureCollection', decks: D.meta, features: [...D.out, ...fc(A, 'a'), ...fc(M, 'm'), ...fc(K, 'k'), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
+    return { type: 'FeatureCollection', decks: D.meta, features: [...D.out, ...fc(MASK, 'gm'), ...fc(A, 'a'), ...fc(M, 'm'), ...fc(K, 'k'), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
   }
   if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope)
     self.onmessage = e => { let gj = null, err = null; try { gj = compute(e.data); } catch (x) { err = String(x && x.stack || x); } self.postMessage({ id: e.data.id, gj, err }); };
@@ -528,6 +536,8 @@ function ENGINE() {
     const ex = (id, kind, color, base, top, grad, op) => map.addLayer({ id, type: 'fill-extrusion', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], kind],
       paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': base, 'fill-extrusion-height': top, 'fill-extrusion-vertical-gradient': grad, 'fill-extrusion-opacity': op || 1 } }, before);
     try {
+      const bg = (() => { try { const c = map.getPaintProperty('background', 'background-color'); return typeof c === 'string' ? c : null; } catch { return null; } })() || (N ? '#060a16' : '#f2efe9');
+      map.addLayer({ id: 'r3d-mask', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gm'], paint: { 'fill-color': bg, 'fill-antialias': false } }, before);
       ex('r3d-asph', 'a', N ? '#161d2e' : '#45494f', 0, H, true);
       ex('r3d-median', 'm', N ? '#0f1a22' : '#bdbab1', 0, H + 0.1, true);
       ex('r3d-kerb', 'k', N ? '#2a3a66' : '#d9d5cc', 0, H + KERB, false);
@@ -559,7 +569,7 @@ function ENGINE() {
   }
   function setVisible(v) {
     on = v; window.gpsRoadLift = v ? H : 0;
-    for (const id of ['r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...BRIDGE_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none');
+    for (const id of ['r3d-mask', 'r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...BRIDGE_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none');
     // the flat ground roads stay underneath as a fallback far away, but their kerb and curb lines would show as
     // extra lines beside the raised slab, so those step aside while the 3D roads are up
     // the flat band drawn under the route is hidden too: it lay on top of the slab and hid its lane lines and kerbs
