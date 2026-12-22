@@ -503,6 +503,46 @@ addEventListener('car3d-ready', setup3d);
 drawMe();
 if (window.Car3D) setup3d();
 const meMarker = new maplibregl.Marker({ element: meEl, rotationAlignment: 'map', pitchAlignment: 'map' });
+function saveLastPos() {
+  if (!S.raw) return;
+  store.set('lastPos', [+S.raw.lng.toFixed(6), +S.raw.lat.toFixed(6)]);
+  store.set('lastPosX', { hdg: S.heading, t: Date.now(), nav: !!S.nav });
+  if (S.nav && S.route?.dest) saveTrip();
+}
+addEventListener('pagehide', saveLastPos);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveLastPos(); });
+/* Right after a restart: the car stands at its last known spot (dimmed) until the GPS answers. */
+(() => { const lp = store.get('lastPos', null), x = store.get('lastPosX', null);
+  if (!Array.isArray(lp) || lp.length < 2 || S.pos) return;
+  if (x && x.hdg != null) S.heading = x.hdg;
+  meEl.classList.add('stale');
+  try { meMarker.setLngLat(lp).addTo(map); updateHeadingMarker(); } catch {} })();
+/* A trip in progress survives a restart: the destination and mode are kept while you drive, and when the app
+   opens again within 45 minutes the route is made again from where you are now and the guidance starts by itself.
+   Ending the trip (Stop, arrival, or the X) forgets it. */
+function saveTrip() {
+  const d = S.route?.dest; if (!d || d.lng == null) return;
+  let dest; try { dest = JSON.parse(JSON.stringify(d)); } catch { dest = { lng: d.lng, lat: d.lat, name: d.name }; }
+  store.set('trip', { dest, mode: S.mode, t: Date.now() });
+}
+function forgetTrip() { store.set('trip', null); }
+setTimeout(function resumeTrip() {
+  const tr = store.get('trip', null);
+  if (!tr || !tr.dest || Date.now() - (tr.t || 0) > 45 * 60e3 || !['car', 'bike', 'foot'].includes(tr.mode)) { if (tr) forgetTrip(); return; }
+  const lp = store.get('lastPos', null);
+  if (Array.isArray(lp) && hav(lp, [tr.dest.lng, tr.dest.lat]) < 150) { forgetTrip(); return; } // already there
+  if (S.mode !== tr.mode) { const b = document.querySelector(`[data-mode="${tr.mode}"]`); if (b) b.click(); else S.mode = tr.mode; }
+  const name = tr.dest.name || tr.dest.label || '';
+  toast(name ? 'Resuming your trip to ' + name : 'Resuming your trip', 4000);
+  let tries = 0;
+  const go = async () => {
+    if (S.route || S.nav) return;
+    if (!S.pos && tries++ < 20) return void setTimeout(go, 1000); // wait up to 20 s for a fresh GPS fix
+    await routeTo(tr.dest, true);
+    if (S.route && !S.nav) startNav();
+  };
+  go();
+}, 1500);
 
 function startLocation() {
   if (!('geolocation' in navigator)) { toast('This browser has no location support'); return; }
@@ -583,7 +623,11 @@ function onPos(p) {
   updateHeadingMarker();
   drawAccuracy();
   showStats();
-  if (first || !onPos.saved || Date.now() - onPos.saved > 30000) { onPos.saved = Date.now(); store.set('lastPos', [+at.lng.toFixed(6), +at.lat.toFixed(6)]); store.set('locOk', true); }
+  if (first) meEl.classList.remove('stale');
+  // the last position is kept so a restart (app closed, phone off) opens right where you were: every 3 s while
+  // driving or on a trip, every 30 s when standing still
+  const every = S.nav || (c.speed || 0) > 2 ? 3000 : 30000;
+  if (first || !onPos.saved || Date.now() - onPos.saved > every) { onPos.saved = Date.now(); saveLastPos(); store.set('locOk', true); }
   if (first) { introDone = true; S.follow = true; map.flyTo({ center: [at.lng, at.lat], zoom: Math.max(map.getZoom(), 16), pitch: 55, duration: 1800 }); }
   else if (S.follow) followCam();
   $('btnLocate').classList.toggle('follow', S.follow);
@@ -1199,6 +1243,7 @@ $('btnGo').addEventListener('click', () => (S.nav ? stopNav() : startNav()));
 async function startNav() {
   if (!S.pos) { startLocation(); toast('Waiting for your position to start…'); }
   S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; S.routeIdx = null; S.parkAt = null; S.parkT = Date.now();
+  saveTrip();
   document.body.classList.add('nav'); $('banner').hidden = !!window.gpsHud; $('btnGo').textContent = 'Stop';
   $('sheet').classList.add('min');
   keepAwake();
@@ -1217,7 +1262,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && (S
 setInterval(() => { if (S.nav || (S.pos?.spd || 0) > 3) keepAwake(); }, 10000);
 function stopNav() {
   if (!S.nav) return;
-  S.nav = false; document.body.classList.remove('nav'); $('banner').hidden = true; $('btnGo').textContent = 'Start'; window.gpsHud?.stop(); applyTerrain(); try { map.setProjection({ type: 'globe' }); } catch {}
+  S.nav = false; forgetTrip(); document.body.classList.remove('nav'); $('banner').hidden = true; $('btnGo').textContent = 'Start'; window.gpsHud?.stop(); applyTerrain(); try { map.setProjection({ type: 'globe' }); } catch {}
   try { S.wake?.release(); } catch {} S.wake = null;
   map.easeTo({ pitch: 50, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 }
