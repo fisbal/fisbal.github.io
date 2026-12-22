@@ -474,11 +474,65 @@ function onPosErr(e) {
   toast(msg, 5000);
   if (e.code === 1) { store.set('locOk', false); navigator.geolocation.clearWatch(S.watch); S.watch = null; $('gpsDot').className = 'off'; $('gpsTitle').textContent = 'Location blocked'; }
 }
+/* A PC has no GPS chip: Windows guesses from nearby Wi-Fi, often 100 m or more off, and no code can sharpen that guess.
+   So on a PC the person can put themselves on the exact spot once. The spot is kept with the Wi-Fi guess it was set
+   from, and is used again whenever the guess lands around the same place. A real GPS fix, movement, or a guess
+   somewhere else (a laptop taken along) always wins over it. */
+const SPOT_ACC = 10, ROUGH = 50;
+const isPC = !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) && !(/Mac/.test(navigator.platform || '') && navigator.maxTouchPoints > 1);
+let spots = store.get('pcSpots', []);
+const spotDist = (s, c) => gDist(s.near, [c.longitude, c.latitude]);
+function spotFor(c) {
+  if (!isPC || !(c.accuracy > ROUGH) || (c.speed || 0) > 1.5) return null;
+  const ok = spots.filter(s => spotDist(s, c) <= Math.min(2000, Math.max(250, s.acc, c.accuracy)));
+  return ok.sort((a, b) => spotDist(a, c) - spotDist(b, c))[0] || null;
+}
+function saveSpot(lngLat) {
+  const c = S.fix?.coords; if (!c) return;
+  const old = spotFor(c); spots = spots.filter(s => s !== old);
+  if (lngLat) spots.push({ lng: +lngLat.lng.toFixed(6), lat: +lngLat.lat.toFixed(6), near: [c.longitude, c.latitude], acc: c.accuracy });
+  spots = spots.slice(-10); store.set('pcSpots', spots);
+  onPos.saved = 0; onPos(S.fix);
+  S.follow = true; $('btnLocate').classList.add('follow');
+  map.flyTo({ center: [S.pos.lng, S.pos.lat], zoom: 17.5, pitch: 55, duration: 1200 });
+}
+let stopSpot = null;
+function pickSpot() {
+  if (stopSpot || !S.pos) return;
+  const bar = document.createElement('div'); bar.id = 'spotBar'; bar.className = 'card';
+  bar.innerHTML = '<span><b>Click exactly where you are</b><br>Drag and zoom the map first, or search your address.</span><button type="button" class="ghost">Cancel</button>';
+  document.body.append(bar);
+  S.follow = false; $('btnLocate').classList.remove('follow');
+  map.flyTo({ center: [S.pos.lng, S.pos.lat], zoom: 17.5, pitch: 0, bearing: 0, duration: 900 });
+  const box = map.getCanvasContainer(); box.classList.add('spotting');
+  let down = null;
+  const onDown = e => { down = [e.clientX, e.clientY]; };
+  // captured before the map sees it, so the click doesn't also open a shop, a road work or a route under it
+  const onClick = e => {
+    e.stopPropagation(); e.preventDefault();
+    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; // that was a drag
+    const b = map.getCanvas().getBoundingClientRect();
+    const at = map.unproject([e.clientX - b.left, e.clientY - b.top]); stopSpot(); placeSpot(at);
+  };
+  const onKey = e => { if (e.key === 'Escape') stopSpot(); };
+  stopSpot = () => { stopSpot = null; bar.remove(); if (!S.place) pin.remove(); box.classList.remove('spotting'); box.removeEventListener('mousedown', onDown, true); box.removeEventListener('click', onClick, true); removeEventListener('keydown', onKey); };
+  box.addEventListener('mousedown', onDown, true); box.addEventListener('click', onClick, true); addEventListener('keydown', onKey);
+  bar.querySelector('button').onclick = () => stopSpot();
+}
+function placeSpot(at) { saveSpot(at); toast(S.pos.pinned ? 'Got it. This PC will remember this spot.' : 'A better position just came in, so that one is used.', 4000); }
+function showSpot() {
+  const p = S.pos;
+  $('spotRow').hidden = !(isPC && !S.nav && (p.pinned || p.acc > ROUGH));
+  $('btnSpot').textContent = p.pinned ? 'Move my spot' : 'Set my exact spot'; $('btnSpotOff').hidden = !p.pinned;
+}
+$('btnSpot').addEventListener('click', pickSpot);
+$('btnSpotOff').addEventListener('click', () => saveSpot(null));
 function onPos(p) {
   const c = p.coords;
-  const first = !S.pos;
-  S.raw = { lng: c.longitude, lat: c.latitude };
-  S.pos = { lng: c.longitude, lat: c.latitude, acc: c.accuracy, alt: c.altitude, altAcc: c.altitudeAccuracy, spd: c.speed, hdg: c.heading, t: p.timestamp };
+  const first = !S.pos, spot = spotFor(c), at = spot || { lng: c.longitude, lat: c.latitude };
+  S.fix = p;
+  S.raw = { lng: at.lng, lat: at.lat };
+  S.pos = { lng: at.lng, lat: at.lat, acc: spot ? SPOT_ACC : c.accuracy, pinned: !!spot, alt: c.altitude, altAcc: c.altitudeAccuracy, spd: c.speed, hdg: c.heading, t: p.timestamp };
   S.fixAt = performance.now();
   if (c.heading != null && !Number.isNaN(c.heading) && (c.speed || 0) > 1) { S.heading = c.heading; S.movedOnce = true; }
   snapPos();
@@ -486,8 +540,8 @@ function onPos(p) {
   updateHeadingMarker();
   drawAccuracy();
   showStats();
-  if (first || !onPos.saved || Date.now() - onPos.saved > 30000) { onPos.saved = Date.now(); store.set('lastPos', [+c.longitude.toFixed(6), +c.latitude.toFixed(6)]); store.set('locOk', true); }
-  if (first) { introDone = true; S.follow = true; map.flyTo({ center: [c.longitude, c.latitude], zoom: Math.max(map.getZoom(), 16), pitch: 55, duration: 1800 }); }
+  if (first || !onPos.saved || Date.now() - onPos.saved > 30000) { onPos.saved = Date.now(); store.set('lastPos', [+at.lng.toFixed(6), +at.lat.toFixed(6)]); store.set('locOk', true); }
+  if (first) { introDone = true; S.follow = true; map.flyTo({ center: [at.lng, at.lat], zoom: Math.max(map.getZoom(), 16), pitch: 55, duration: 1800 }); }
   else if (S.follow) followCam();
   $('btnLocate').classList.toggle('follow', S.follow);
   if (S.nav) navTick();
@@ -767,10 +821,12 @@ function fmtTime(s) { const h = Math.floor(s / 3600), m = Math.round((s % 3600) 
 const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 function showStats() {
   const p = S.pos; if (!p) return;
-  const [g, note] = grade(p.acc);
-  $('gpsDot').className = 'on';
+  const [g, note] = p.pinned ? ['Your spot', 'You placed this spot. It is used while this PC stays around here.']
+    : isPC && p.acc > ROUGH ? ['Rough', `This PC has no GPS signal, so this is a guess from Wi-Fi or the internet. You can be ${fmtDist(p.acc)} away or more.`] : grade(p.acc);
+  $('gpsDot').className = p.acc > ROUGH ? 'wait' : 'on'; // amber, not green, for a rough guess
+  showSpot();
   $('gpsTitle').textContent = g;
-  $('gpsAcc').textContent = '± ' + (p.acc < 10 ? p.acc.toFixed(1) : Math.round(p.acc)) + ' m';
+  $('gpsAcc').textContent = p.pinned ? 'set by you' : '± ' + (p.acc < 10 ? p.acc.toFixed(1) : Math.round(p.acc)) + ' m';
   $('sLat').textContent = p.lat.toFixed(6) + '°';
   $('sLon').textContent = p.lng.toFixed(6) + '°';
   $('sAlt').textContent = p.alt != null ? Math.round(p.alt) + ' m' + (p.altAcc ? ' ±' + Math.round(p.altAcc) : '') : '–';
@@ -899,6 +955,12 @@ const pin = new maplibregl.Marker({ element: pinEl, anchor: 'bottom' });
 
 function pick(r) {
   hideResults(); $('q').blur();
+  if (stopSpot) { // placing yourself on the map (PC): go to that address, then click the exact spot
+    pin.setLngLat([r.lng, r.lat]).addTo(map);
+    if (r.extent) map.fitBounds([[r.extent[0], r.extent[3]], [r.extent[2], r.extent[1]]], { padding: 80, maxZoom: 18, pitch: 0, duration: 1500 });
+    else map.flyTo({ center: [r.lng, r.lat], zoom: 18.5, pitch: 0, duration: 1500 });
+    return;
+  }
   showPlace(r);
   if (r.extent) map.fitBounds([[r.extent[0], r.extent[3]], [r.extent[2], r.extent[1]]], { padding: 80, maxZoom: 17, duration: 1500 });
   else map.flyTo({ center: [r.lng, r.lat], zoom: 16.5, pitch: 55, duration: 1500 });
