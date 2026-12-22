@@ -122,6 +122,7 @@ const css = document.createElement('style');
 css.textContent = `
 #plChips{display:flex;gap:8px;overflow-x:auto;padding:8px 2px 4px;scrollbar-width:none;max-width:calc(100vw - 84px)}
 #plChips::-webkit-scrollbar{display:none}
+@media (min-width:760px){#plChips{width:max-content;max-width:calc(100vw - 290px)}}
 #plChips button,.plChip{flex:none;display:flex;align-items:center;gap:6px;height:38px;padding:0 14px 0 10px;border-radius:19px;font-weight:700;font-size:14px;white-space:nowrap;background:var(--panel);box-shadow:0 3px 12px rgba(0,0,0,.16);backdrop-filter:blur(8px)}
 #plChips button span{font-size:17px}
 #plChips button.unset{color:var(--muted);font-weight:600}
@@ -196,6 +197,13 @@ chips.addEventListener('click', e => {
   if (k === 'friend') return openPanel('friend');
   const p = one(k); p ? go(p) : askWhere(k);
 });
+// a mouse can move the chip row too: the wheel scrolls it sideways, and it can be dragged (PC / small windows)
+chips.addEventListener('wheel', e => { if (chips.scrollWidth <= chips.clientWidth) return; chips.scrollLeft += e.deltaY || e.deltaX; e.preventDefault(); }, { passive: false });
+let dragX = null, dragged = false;
+chips.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' || chips.scrollWidth <= chips.clientWidth) return; dragX = [e.clientX, chips.scrollLeft]; dragged = false; });
+addEventListener('pointermove', e => { if (!dragX) return; const dx = e.clientX - dragX[0]; if (Math.abs(dx) > 5) { dragged = true; chips.scrollLeft = dragX[1] - dx; } });
+addEventListener('pointerup', () => { dragX = null; });
+chips.addEventListener('click', e => { if (dragged) { dragged = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 // long-press a chip to change or remove it
 let lpT;
 chips.addEventListener('pointerdown', e => { const b = e.target.closest('button[data-chip]'); if (!b || !ONE.includes(b.dataset.chip)) return; lpT = setTimeout(() => { lpT = 'done'; const p = one(b.dataset.chip); p ? openSet({ place: p }) : askWhere(b.dataset.chip); }, 600); });

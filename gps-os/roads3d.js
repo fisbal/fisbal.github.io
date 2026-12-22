@@ -613,9 +613,11 @@ function ENGINE() {
       bex('r3d-bridge', 'bd', N ? '#1b2236' : '#4b4f56', true);
       bex('r3d-bridge-side', 'bb', N ? '#8d93a8' : '#dcdbd5', true);
       bex('r3d-bridge-rail', 'br', N ? '#c7cde0' : '#9aa0a8', false);
-      bex('r3d-bridge-steel', 'bt', N ? '#7f8aa6' : '#7d8794', true);
-      bex('r3d-bridge-tower', 'bs', N ? '#9aa1b8' : '#d3d1ca', true);
-      bex('r3d-bridge-cable', 'bk', N ? '#c9d2ea' : '#5b6370', false);
+      // steel, towers and cables in strong contrast so the big bridges read at a glance (day: dark steel against the
+      // light map and blue water; night: bright silver against the dark city), kept apart from route blue and traffic red
+      bex('r3d-bridge-steel', 'bt', N ? '#dfe8ff' : '#26313f', true);
+      bex('r3d-bridge-tower', 'bs', N ? '#ffffff' : '#3a4a5e', true);
+      bex('r3d-bridge-cable', 'bk', N ? '#f2f7ff' : '#141b24', false);
       bex('r3d-bridge-white', 'bw', N ? '#a0dcff' : '#f4f3ee', false);
       bex('r3d-bridge-yellow', 'by', N ? '#ff9a2e' : '#f2c230', false);
       if (!map.getSource('route-top')) map.addSource('route-top', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });

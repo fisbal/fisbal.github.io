@@ -124,6 +124,7 @@ function decorate() {
   ensureDriveRoads();
   applyBuildings();
   if (S.style === 'neon') neonize();
+  ensureBridgeFar();
   // up close, the map's own flat road lines give way to the real-width roads above
   if (map.getLayer('drv-asphalt-0-1')) for (const l of map.getStyle().layers) {
     if (l.type !== 'line' || l['source-layer'] !== 'transportation' || l.id.startsWith('drv-') || /rail|path|transit|ferry|aerial|pier|tunnel|track|cable/.test(l.id)) continue;
@@ -263,6 +264,22 @@ function addRouteLayers() {
       paint: { 'line-color': '#ffffff', 'line-opacity': 0.85, 'line-dasharray': [0, 4, 3], 'line-width': rw(0.7, 1.5) } });
   }
 }
+/* Big bridges stand out from far away: a bold steel outline under the bridge deck (day: dark steel, night: bright
+   silver), on motorway/trunk/primary/secondary bridges, until the real 3D bridge takes over up close (zoom 15). */
+function ensureBridgeFar() {
+  if (S.style === 'satellite' || map.getLayer('bridge-far')) return;
+  const L = map.getStyle().layers, first = L.find(l => /^bridge_.*casing$/.test(l.id)) || L.find(l => /^bridge_/.test(l.id));
+  if (!first || !first.source) return;
+  const N = S.style === 'neon';
+  try {
+    map.addLayer({ id: 'bridge-far', type: 'line', source: first.source, 'source-layer': 'transportation', minzoom: 10,
+      filter: ['all', ['==', ['get', 'brunnel'], 'bridge'], ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary'], true, false]],
+      layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: { 'line-color': N ? '#e6eeff' : '#26313f',
+        'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 10, 5, 13, 13, 15, 26, 16, 36],
+        'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.9, 15, 0.9, 16, 0] } }, first.id);
+  } catch (e) { console.warn(e); }
+}
 /* Night neon: a dark city with glowing roads, inspired by futuristic navigation displays. */
 function neonize() {
   const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch {} };
@@ -271,7 +288,7 @@ function neonize() {
     const id = l.id; if (id.startsWith('drv-')) continue;
     if (l.type === 'background') set(id, 'background-color', '#060a16');
     else if (l.type === 'fill') {
-      if (/water/.test(id)) set(id, 'fill-color', '#0a2342');
+      if (/water/.test(id)) { set(id, 'fill-color', '#0f4a8a'); set(id, 'fill-opacity', 1); }
       else if (/park|wood|forest|grass|landcover|green/.test(id)) { set(id, 'fill-color', '#0b1c1d'); set(id, 'fill-opacity', 0.8); }
       else if (/building/.test(id)) set(id, 'fill-color', '#121a30');
       else { set(id, 'fill-color', '#0b1122'); set(id, 'fill-opacity', 0.9); }
@@ -281,7 +298,7 @@ function neonize() {
       set(id, 'fill-extrusion-opacity', 0.92);
     } else if (l.type === 'line') {
       if (/casing|outline/.test(id)) { lay(id, 'visibility', 'none'); continue; }
-      if (/water|river|stream|canal/.test(id)) set(id, 'line-color', '#14508a');
+      if (/water|river|stream|canal/.test(id)) { set(id, 'line-color', '#2f86e0'); set(id, 'line-opacity', 1); }
       else if (/rail|transit/.test(id)) { set(id, 'line-color', '#3b4a7a'); set(id, 'line-opacity', 0.6); }
       else if (/boundary|admin/.test(id)) set(id, 'line-color', '#3a4f86');
       else if (/motorway|trunk|primary/.test(id)) { set(id, 'line-color', '#ff9a2e'); set(id, 'line-blur', 0.6); }
@@ -294,6 +311,17 @@ function neonize() {
       set(id, 'hillshade-shadow-color', '#000000'); set(id, 'hillshade-highlight-color', '#1b2b55'); set(id, 'hillshade-accent-color', '#0a1226');
     }
   }
+  // water must read clearly at night: a deep blue fill with a bright shoreline, like the river seen from the road
+  try {
+    const L = map.getStyle().layers, wi = L.findIndex(l => l.type === 'fill' && /water/.test(l.id) && l['source-layer'] === 'water');
+    if (wi >= 0 && !map.getLayer('water-shore')) {
+      const w = L[wi];
+      map.addLayer({ id: 'water-shore', type: 'line', source: w.source, 'source-layer': 'water', filter: w.filter || true,
+        paint: { 'line-color': '#4fb0ff', 'line-opacity': 0.75, 'line-blur': 0.5,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.6, 14, 1.6, 18, 3] } }, (L[wi + 1] || {}).id);
+    }
+  } catch (e) { console.warn(e); }
+  for (const l of map.getStyle().layers) if (l.type === 'symbol' && /water/.test(l.id)) { set(l.id, 'text-color', '#7cc4ff'); }
   if (map.getLayer('acc-fill')) { set('acc-fill', 'fill-color', '#2fd3ff'); set('acc-line', 'line-color', '#2fd3ff'); }
 }
 const MODE_COLOR = { car: ['#0436a8', '#2f8bff'], bike: ['#00703f', '#19d27c'], foot: ['#5a1aa8', '#b06cff'], transit: ['#0b5d3b', '#16a36a'], plane: ['#0c2f6e', '#4aa3ff'] };
