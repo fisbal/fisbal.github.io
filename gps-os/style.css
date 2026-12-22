@@ -539,6 +539,18 @@ body.neon .wxWarn{background:#3a2608;color:#ffc56b}
 body.hudOn #wxRadarChip{bottom:calc(110px + var(--safe-b))}
 #wxRoadAlert{position:fixed;z-index:6;left:12px;top:calc(84px + var(--safe-t));width:min(460px,calc(100vw - 84px));display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:18px;background:#ffb020;color:#2b1a00;box-shadow:0 10px 30px rgba(0,0,0,.35);animation:wxIn .4s ease-out}
 body.hudOn #wxRoadAlert{top:calc(var(--hudTop,170px) + 16px + var(--safe-t))}
+/* phones while driving: the road warning sits low, beside the speed and above the trip bar, as one compact line,
+   so the road ahead and the route stay in view (it covered the route just before turns) */
+@media (max-width:759px){
+  body.hudOn #wxRoadAlert{top:auto;bottom:calc(90px + var(--safe-b));left:10px;right:80px;width:auto;padding:6px 8px;gap:8px;border-radius:16px;z-index:9}
+  body.hudOn #wxRoadAlert .ra-ic{font-size:22px}
+  body.hudOn #wxRoadAlert b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.hudOn #wxRoadAlert small{display:none}
+  body.hudOn #wxRoadAlert .ra-spd{width:42px;height:42px;border-width:4px}
+  body.hudOn #wxRoadAlert .ra-spd b{font-size:15px}
+  body.hudOn #wxRoadAlert .ra-x{width:26px;height:26px;font-size:20px}
+  body.wxAlertOn #hudRoadChip{visibility:hidden}
+}
 #wxRoadAlert.lvl3{background:linear-gradient(135deg,#ff4d4d,#c81e1e);color:#fff}
 #wxRoadAlert.fast{animation:wxIn .4s ease-out,wxPulse 1.2s ease-in-out infinite}
 @keyframes wxIn{from{opacity:0;transform:translateY(-12px)}}

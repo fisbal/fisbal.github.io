@@ -675,13 +675,13 @@ function hazard() {
 const card = document.createElement('div'); card.id = 'wxRoadAlert'; card.hidden = true; card.setAttribute('role', 'alert');
 card.innerHTML = '<span class="ra-ic"></span><div><b class="ra-what"></b><small class="ra-do"></small></div><span class="ra-spd"></span><button class="ra-x" aria-label="Close">&times;</button>';
 document.body.appendChild(card);
-card.querySelector('.ra-x').addEventListener('click', () => { card.hidden = true; RC.dismissed = RC.cur?.id; });
+card.querySelector('.ra-x').addEventListener('click', () => { card.hidden = true; RC.dismissed = RC.cur?.id; document.body.classList.remove('wxAlertOn'); });
 function roadWatch() {
   const driving = S.mode === 'car' && S.pos && (S.nav || (S.pos.spd || 0) > 8);
-  if (!driving) { card.hidden = true; RC.cur = null; return; }
+  if (!driving) { card.hidden = true; RC.cur = null; document.body.classList.remove('wxAlertOn'); return; }
   loadRoads();
   const h = hazard(); RC.cur = h;
-  if (!h) { card.hidden = true; RC.dismissed = null; return; }
+  if (!h) { card.hidden = true; RC.dismissed = null; document.body.classList.remove('wxAlertOn'); return; }
   const limEl = $('hudLimit'), lim = limEl && !limEl.hidden ? parseInt($('hudLimitV')?.textContent, 10) : NaN;
   const v = (S.pos.spd || 0) * 3.6, mph = /mph/i.test($('hudSpdU')?.textContent || '');
   const base = Number.isFinite(lim) ? (mph ? lim * 1.609 : lim) : Math.max(v, 50);
@@ -693,6 +693,7 @@ function roadWatch() {
   card.querySelector('.ra-do').textContent = fast ? L('Slow down. Leave more space and brake gently.', 'Ralentissez. Gardez plus de distance et freinez doucement.') : L('Be prudent: leave more space and brake gently.', 'Soyez prudent : gardez plus de distance et freinez doucement.');
   card.querySelector('.ra-spd').innerHTML = `<b>${safeShow}</b><small>${mph ? 'mph' : 'km/h'}<br>${L('max', 'max')}</small>`;
   card.hidden = RC.dismissed === h.id && !fast;
+  document.body.classList.toggle('wxAlertOn', !card.hidden);
   const now = Date.now();
   if (!RC.said[h.id] || now - RC.said[h.id] > 15 * 60e3) {
     RC.said[h.id] = now; RC.lastSlow = now;

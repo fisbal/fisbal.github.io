@@ -685,7 +685,12 @@ function predicted(now) {
     if (d >= left) { const f = left / d; p = [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]; break; }
     left -= d; p = q; i++;
   }
-  return { pt: keepRight(p, brg, laneOff(i)), brg, on: p, i };
+  // look ahead along the route (about 1 s of driving, 6 to 25 m): the car and camera turn into a bend as it comes,
+  // instead of after it, so the road ahead stays straight up the screen
+  let la = Math.max(6, Math.min(25, v + 5)), j = i, q = p, look = brg;
+  while (j < c.length - 1 && la > 0) { const d = gDist(q, c[j + 1]); if (d >= la) { const f = la / d; q = [q[0] + (c[j + 1][0] - q[0]) * f, q[1] + (c[j + 1][1] - q[1]) * f]; break; } la -= d; q = c[j + 1]; j++; }
+  if (gDist(p, q) > 3) look = gBrg(p, q);
+  return { pt: keepRight(p, brg, laneOff(i)), brg, look, on: p, i };
 }
 // the way the route goes from here: along it when on it, toward it when still off it (a parking lot, a driveway)
 function routeBrg(now) {
@@ -709,9 +714,9 @@ function glide(now) {
   // and never faster than 75°/s. Standing still (or before the first move) they face along the route instead.
   const v = S.pos.spd || 0;
   let want = null;
-  if (v >= 1.5 && pr.brg != null) { want = pr.brg; GL.hdgOk = true; }
+  if (v >= 1.5 && pr.brg != null) { want = pr.look ?? pr.brg; GL.hdgOk = true; }
   else if (!GL.hdgOk) want = routeBrg(now); // not moved yet: face the way the route goes
-  if (want != null) { const d = ((want - GL.hdg + 540) % 360) - 180, step = d * (1 - Math.exp(-dt / 0.45)), lim = 75 * dt;
+  if (want != null) { const d = ((want - GL.hdg + 540) % 360) - 180, step = d * (1 - Math.exp(-dt / 0.35)), lim = 90 * dt;
     GL.hdg = (GL.hdg + Math.max(-lim, Math.min(lim, step)) + 360) % 360; }
   meMarker.setLngLat(GL.disp); meMarker.setRotation(GL.hdg);
   // 4 times a second the route is trimmed to start under the gliding car, and the accuracy ring follows it
