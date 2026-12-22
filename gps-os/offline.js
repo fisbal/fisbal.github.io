@@ -20,6 +20,9 @@ const AVG = { vector: 140e3, ne: 18e3, dem: 70e3, sat: 30e3 };
 const canon = u => u.replace(/[?&]gpsos-dl=1/, '').replace(/^(https:\/\/tiles\.openfreemap\.org\/planet)\/[^/]+\/(\d+\/\d+\/\d+\.pbf)$/, '$1/_/$2');
 const dl = u => u + (u.includes('?') ? '&' : '?') + 'gpsos-dl=1';
 
+// the Windows app runs on app://, which the browser cache refuses as a key
+const ORIGIN = /^http/.test(location.origin) ? location.origin : 'https://gpsos.local';
+
 const areas = () => { try { return JSON.parse(localStorage.getItem('gpsos.areas') || '[]'); } catch { return []; } };
 const saveAreas = a => localStorage.setItem('gpsos.areas', JSON.stringify(a));
 
@@ -91,7 +94,7 @@ function namesFromTile(buf, z, x, y) {
 const idxCache = {};
 async function loadIndex(id) {
   if (idxCache[id]) return idxCache[id];
-  try { const r = await caches.match(location.origin + '/__offline/index-' + id + '.json'); idxCache[id] = r ? await r.json() : []; } catch { idxCache[id] = []; }
+  try { const r = await caches.match(ORIGIN + '/__offline/index-' + id + '.json'); idxCache[id] = r ? await r.json() : []; } catch { idxCache[id] = []; }
   return idxCache[id];
 }
 const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -111,12 +114,14 @@ async function search(q, c) {
     out.push({ name: f.n, addr: `${LABEL[f.l] || (f.c ? f.c.replace(/_/g, ' ') : 'Place')} · saved offline (${a.name})`, lng: f.x, lat: f.y, offline: true });
     if (out.length >= 7) break;
   }
+  // the built-in world map, saved countries and the streets around you
+  for (const r of await window.gpsWorld?.search?.(q, c) || []) if (out.length < 9 && !out.some(o => o.name === r.name && Math.abs(o.lat - r.lat) < .02 && Math.abs(o.lng - r.lng) < .02)) out.push(r);
   return out;
 }
 async function nearest(ll) {
   let best = null, bd = 0.15;
   for (const a of areas()) for (const f of await loadIndex(a.id)) { const d = dist(ll, f); if (d < bd) { bd = d; best = f; } }
-  return best;
+  return best || await window.gpsWorld?.nearest?.(ll) || null;
 }
 
 /* ---------- planning and downloading ---------- */
@@ -202,7 +207,7 @@ async function start(p) {
   };
   await Promise.all(Array.from({ length: 8 }, worker));
   if (ctl.signal.aborted) { await caches.delete(cacheName); done('Download cancelled.'); return; }
-  await cache.put(location.origin + '/__offline/index-' + id + '.json', new Response(JSON.stringify(index), { headers: { 'Content-Type': 'application/json' } }));
+  await cache.put(ORIGIN + '/__offline/index-' + id + '.json', new Response(JSON.stringify(index), { headers: { 'Content-Type': 'application/json' } }));
   idxCache[id] = index;
   const c = map.getCenter();
   const a = { id, name: await placeName({ lng: (p.bb[0] + p.bb[2]) / 2, lat: (p.bb[1] + p.bb[3]) / 2 }, index), bb: p.bb, count: total - fail, bytes, places: index.length, sat: p.sat, terrain: p.terrain, date: new Date().toISOString().slice(0, 10), view: { center: [c.lng, c.lat], zoom: map.getZoom() } };
@@ -300,7 +305,7 @@ async function refreshArea(a, manual) {
     };
     await Promise.all(Array.from({ length: 3 }, worker));
     if (!queue.length && fail === 0) {
-      await cache.put(location.origin + '/__offline/index-' + a.id + '.json', new Response(JSON.stringify(index), { headers: { 'Content-Type': 'application/json' } }));
+      await cache.put(ORIGIN + '/__offline/index-' + a.id + '.json', new Response(JSON.stringify(index), { headers: { 'Content-Type': 'application/json' } }));
       idxCache[a.id] = index;
       saveAreas(areas().map(x => x.id === a.id ? { ...x, updated: today(), places: index.length } : x));
       if (manual) $('saveStatus').textContent = `${a.name} is up to date with today's map.`;
@@ -326,14 +331,19 @@ addEventListener('online', () => setTimeout(autoRefresh, 15000));
 setTimeout(autoRefresh, 30000);
 /* ---------- offline directions (router-worker.js) ---------- */
 let worker = null, seq = 0; const waiting = {};
-function route(from, to, mode) {
+async function route(from, to, mode) {
   if (!worker) {
-    worker = new Worker('router-worker.js');
+    // built from text: the Android app's web view does not serve files to workers
+    const src = await Promise.all(['packs.js', 'router-worker.js'].map(async f => (await fetch(f)).text()));
+    worker ||= new Worker(URL.createObjectURL(new Blob([src.join('\n')], { type: 'text/javascript' })));
     worker.onmessage = ({ data }) => { const w = waiting[data.id]; delete waiting[data.id]; if (w) data.ok ? w.res(data.result) : w.rej(new Error(data.error)); };
     worker.onerror = e => { for (const k in waiting) { waiting[k].rej(new Error('Offline router failed: ' + (e.message || 'error'))); delete waiting[k]; } worker = null; };
   }
   return new Promise((res, rej) => { const id = ++seq; waiting[id] = { res, rej }; worker.postMessage({ id, from, to, mode }); });
 }
 
-window.gpsOffline = { search, nearest, areas, render, canon, route, refreshArea, autoRefresh };
+// new streets were saved: the router reads them on the next trip
+function resetRouter() { if (worker && !Object.keys(waiting).length) { worker.terminate(); worker = null; } }
+window.gpsOffline = { resetRouter, search, nearest, areas, render, canon, route, refreshArea, autoRefresh };
+window.gpsWorld?.start?.();
 }
