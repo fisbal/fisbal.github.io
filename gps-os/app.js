@@ -769,7 +769,7 @@ async function search(submitted) {
   try {
     const r = await fetch(url, { signal: searchCtl.signal });
     const j = await r.json();
-    results = (j.features || []).map(f => ({ name: f.properties.name || f.properties.street || q, addr: describe(f.properties), lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], extent: f.properties.extent }));
+    results = [...(window.gpsPlaces?.match(q) || []), ...(j.features || []).map(f => ({ name: f.properties.name || f.properties.street || q, addr: describe(f.properties), lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], extent: f.properties.extent }))];
     sel = -1; renderResults();
   } catch (err) {
     if (err.name === 'AbortError') return;
@@ -859,7 +859,9 @@ async function routeTo(dest, quiet) {
     let j = null;
     if (navigator.onLine) {
       // cars: up to 3 routes timed with live traffic, closures and road works; the fastest wins (traffic.js)
-      if (S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest); } catch {}
+      // your preferences (My places → Preferences): avoid tolls, highways or ferries (places.js, Valhalla)
+      if (window.gpsPlaces?.avoiding()) try { j = await gpsPlaces.planAvoid(from, dest); fromLabel += ' · ' + gpsPlaces.avoidText(); } catch {}
+      if (!j && S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest); } catch {}
       if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); } catch {}
     }
     if (!j || j.code !== 'Ok') {
@@ -873,6 +875,7 @@ async function routeTo(dest, quiet) {
     useRoute(r, from, dest);
     renderRoute(fromLabel);
     window.gpsTraffic?.show(j.traffic ? j : null);
+    if (!quiet) window.gpsPlaces?.went(dest);
     if (!quiet) {
       const b = r.geometry.coordinates.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(r.geometry.coordinates[0], r.geometry.coordinates[0]));
       const wide = innerWidth >= 760;
@@ -947,7 +950,7 @@ $('steps').addEventListener('click', e => {
   const s = S.route.steps[+li.dataset.i]; map.flyTo({ center: s.maneuver.location, zoom: 17.5, pitch: 60, bearing: s.maneuver.bearing_after || 0 });
 });
 $('btnEnd').addEventListener('click', endRoute);
-window.gpsEndRoute = () => endRoute(); window.gpsSay = t => say(t); window.gpsToast = (m, ms) => toast(m, ms); window.gpsRouteTo = (d, q) => routeTo(d, q);
+window.gpsEndRoute = () => endRoute(); window.gpsSay = t => say(t); window.gpsToast = (m, ms) => toast(m, ms); window.gpsRouteTo = (d, q) => routeTo(d, q); window.gpsShowPlace = r => pick(r);
 function endRoute() {
   stopNav(); S.route = null; setRouteData({ type: 'LineString', coordinates: [] }); window.gpsModes?.clear();
   $('routeCard').hidden = true; closePlace();
