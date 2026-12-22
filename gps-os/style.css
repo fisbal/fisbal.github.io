@@ -76,6 +76,11 @@ button.primary{background:var(--blue);color:#fff}
 #accBar{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--red),var(--amber) 45%,var(--green));opacity:.25;position:relative}
 #accFill{position:absolute;top:-3px;width:14px;height:14px;border-radius:50%;background:var(--ink);left:0;transition:left .4s;border:2px solid var(--bg)}
 #accNote{font-size:13px;margin:8px 0 4px}
+/* PC: put yourself on the exact spot */
+#spotBar{position:fixed;z-index:8;left:50%;transform:translateX(-50%);bottom:calc(28px + var(--safe-b));display:flex;align-items:center;gap:16px;padding:12px 16px;border-radius:var(--r);font-size:14px;max-width:calc(100vw - 32px)}
+#spotBar b{font-size:16px}
+#spotBar button{min-height:42px;padding:0 16px;border-radius:12px;font-weight:600;flex:none}
+.spotting,.spotting canvas{cursor:crosshair !important}
 #placeCard h2{margin:6px 0 2px;font-size:22px;line-height:1.15}
 #placeCard p{margin:0 0 12px;font-size:14px}
 .btnrow{display:flex;gap:8px;margin:8px 0}

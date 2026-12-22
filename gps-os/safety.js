@@ -41,7 +41,8 @@ const dms = (v, pos, neg) => { const a = Math.abs(v), d = Math.floor(a), m = Mat
 /* ---------- precise position: average the fixes while you stand still ---------- */
 const P = { buf: [], lastT: 0, best: null, battery: null };
 function feed() {
-  const p = S.pos; if (!p || p.t === P.lastT) return; P.lastT = p.t;
+  const p = S.pos; if (!p || (p.t === P.lastT && !p.pinned === !P.pinned && !p.pinned)) return; P.lastT = p.t;
+  if (!p.pinned !== !P.pinned) { P.buf = []; P.pinned = p.pinned; }
   const raw = S.raw ? [S.raw.lng, S.raw.lat] : [p.lng, p.lat], acc = Math.max(1, p.acc || 50), now = Date.now();
   if (P.buf.length && ((p.spd || 0) > 0.6 || hav(raw, [P.buf[P.buf.length - 1].lng, P.buf[P.buf.length - 1].lat]) > Math.max(12, acc))) P.buf = []; // moving: start again
   P.buf.push({ lng: raw[0], lat: raw[1], acc, t: now, alt: p.alt });
@@ -52,6 +53,7 @@ function feed() {
   // averaging lowers the random scatter (about 1/sqrt(n)) but not the bias of the satellites in view: never claim
   // better than half the best single fix
   P.best = n ? { lng: x / w, lat: y / w, acc: Math.max(best * 0.5, best / Math.sqrt(n)), n, alt, raw: best } : null;
+  if (p.pinned) P.best = { lng: p.lng, lat: p.lat, acc, n: 1, alt: null, raw: acc, pinned: true }; // placed by hand on a PC: not a measurement, so never averaged
   trail(raw, acc);
   if (U.open) renderWhere();
   if (B.target) beeline();
@@ -196,8 +198,8 @@ window.gpsSafety = { open, close, plusCode };
 function message() {
   const b = P.best; if (!b) return '';
   const ll = `${b.lat.toFixed(6)}, ${b.lng.toFixed(6)}`;
-  return L(`I need help. My exact position: ${ll} (±${Math.round(b.acc)} m). Plus code ${plusCode(b.lat, b.lng)}. ${U.addr ? 'Near ' + U.addr + '. ' : ''}Map: https://www.openstreetmap.org/?mlat=${b.lat.toFixed(6)}&mlon=${b.lng.toFixed(6)}#map=18/${b.lat.toFixed(5)}/${b.lng.toFixed(5)} · ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${P.battery != null ? ` · battery ${P.battery}%` : ''} (sent from GPS OS)`,
-    `J\u2019ai besoin d\u2019aide. Ma position exacte : ${ll} (±${Math.round(b.acc)} m). Plus code ${plusCode(b.lat, b.lng)}. ${U.addr ? 'Près de ' + U.addr + '. ' : ''}Carte : https://www.openstreetmap.org/?mlat=${b.lat.toFixed(6)}&mlon=${b.lng.toFixed(6)}#map=18/${b.lat.toFixed(5)}/${b.lng.toFixed(5)} · ${new Date().toLocaleTimeString('fr-CA', { hour: 'numeric', minute: '2-digit' })}${P.battery != null ? ` · batterie ${P.battery} %` : ''} (envoyé par GPS OS)`);
+  return L(`I need help. My exact position: ${ll} (${b.pinned ? "marked by hand on the map" : `±${Math.round(b.acc)} m`}). Plus code ${plusCode(b.lat, b.lng)}. ${U.addr ? 'Near ' + U.addr + '. ' : ''}Map: https://www.openstreetmap.org/?mlat=${b.lat.toFixed(6)}&mlon=${b.lng.toFixed(6)}#map=18/${b.lat.toFixed(5)}/${b.lng.toFixed(5)} · ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${P.battery != null ? ` · battery ${P.battery}%` : ''} (sent from GPS OS)`,
+    `J\u2019ai besoin d\u2019aide. Ma position exacte : ${ll} (${b.pinned ? "placée à la main sur la carte" : `±${Math.round(b.acc)} m`}). Plus code ${plusCode(b.lat, b.lng)}. ${U.addr ? 'Près de ' + U.addr + '. ' : ''}Carte : https://www.openstreetmap.org/?mlat=${b.lat.toFixed(6)}&mlon=${b.lng.toFixed(6)}#map=18/${b.lat.toFixed(5)}/${b.lng.toFixed(5)} · ${new Date().toLocaleTimeString('fr-CA', { hour: 'numeric', minute: '2-digit' })}${P.battery != null ? ` · batterie ${P.battery} %` : ''} (envoyé par GPS OS)`);
 }
 function render() {
   const c = store.get('sosContact', '');
@@ -262,11 +264,11 @@ function renderWhere() {
   const el = $('sfWhere'); if (!el) return;
   const b = P.best;
   if (!b) { el.innerHTML = `<p class="sfWait">${L('Finding your exact position…', 'Recherche de votre position exacte…')}</p>`; return; }
-  const grade = b.acc <= 5 ? ['#12a150', L('Very precise', 'Très précise')] : b.acc <= 15 ? ['#7bc043', L('Precise', 'Précise')] : b.acc <= 40 ? ['#f5a300', L('Fair', 'Moyenne')] : ['#e11d2e', L('Rough: move into the open', 'Approximative : allez à découvert')];
+  const grade = b.pinned ? ['#f5a300', L('The spot you set on this PC', 'Le point que vous avez placé sur ce PC')] : b.acc <= 5 ? ['#12a150', L('Very precise', 'Très précise')] : b.acc <= 15 ? ['#7bc043', L('Precise', 'Précise')] : b.acc <= 40 ? ['#f5a300', L('Fair', 'Moyenne')] : ['#e11d2e', L('Rough: move into the open', 'Approximative : allez à découvert')];
   el.innerHTML = `<div class="sfLL"><b>${b.lat.toFixed(6)}</b><b>${b.lng.toFixed(6)}</b></div>
     <div class="sfDms">${dms(b.lat, 'N', 'S')} &nbsp; ${dms(b.lng, 'E', fr() ? 'O' : 'W')}</div>
-    <div class="sfRow"><span class="sfAcc" style="--g:${grade[0]}">±${b.acc < 10 ? b.acc.toFixed(1) : Math.round(b.acc)} m · ${grade[1]}</span><span class="sfPlus">${plusCode(b.lat, b.lng)}</span></div>
-    <div class="sfMeta">${b.n > 1 ? L(`Averaged over ${b.n} fixes`, `Moyenne de ${b.n} positions`) : L('Stand still to sharpen it', 'Restez immobile pour l\u2019affiner')}${b.alt != null ? ` · ${L('altitude', 'altitude')} ${Math.round(b.alt)} m` : ''}${P.battery != null ? ` · ${L('battery', 'batterie')} ${P.battery}%` : ''}</div>
+    <div class="sfRow"><span class="sfAcc" style="--g:${grade[0]}">${b.pinned ? '' : `±${b.acc < 10 ? b.acc.toFixed(1) : Math.round(b.acc)} m · `}${grade[1]}</span><span class="sfPlus">${plusCode(b.lat, b.lng)}</span></div>
+    <div class="sfMeta">${b.pinned ? L('Move it if you are somewhere else', 'Déplacez-le si vous êtes ailleurs') : b.n > 1 ? L(`Averaged over ${b.n} fixes`, `Moyenne de ${b.n} positions`) : L('Stand still to sharpen it', 'Restez immobile pour l\u2019affiner')}${b.alt != null ? ` · ${L('altitude', 'altitude')} ${Math.round(b.alt)} m` : ''}${P.battery != null ? ` · ${L('battery', 'batterie')} ${P.battery}%` : ''}</div>
     ${U.addr ? `<div class="sfAddr">${L('Near', 'Près de')} ${esc(U.addr)}${U.addrD > 150 ? ` (${fmtD(U.addrD)})` : ''}</div>` : ''}`;
   nearestRoad(b);
 }
