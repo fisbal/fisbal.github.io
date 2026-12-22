@@ -302,10 +302,10 @@ function ENGINE() {
     const quad = (c, u, n, f0, f1, r0, r1) => { const P = (f, r) => toLL([c[0] + u[0] * f + n[0] * r, c[1] + u[1] * f + n[1] * r]); const q = [P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1)]; q.push(q[0]); return [q]; };
     const smooth01 = t => t * t * (3 - 2 * t);
     for (const { pts: bp, keys, s } of lines) {
-      const rw = halfW(s.cls, s.one), hw = rw + 0.6, top = 5.5 * s.layer, two = !s.one, rank = W[s.cls][2];
+      const rw = halfW(s.cls, s.one), hw = rw + 0.6, top = 6.3 * s.layer, two = !s.one, rank = W[s.cls][2];
       let Lb = 0; for (let i = 1; i < bp.length; i++) Lb += Math.hypot(bp[i][0] - bp[i - 1][0], bp[i][1] - bp[i - 1][1]);
       if (Lb < 4) continue;
-      const need = Math.min(48, (top - H) / 0.12);
+      const need = Math.min(55, (top - H) / 0.12);
       const A = approach(keys[0], bp[1], bp[0], need), B = approach(keys[keys.length - 1], bp[bp.length - 2], bp[bp.length - 1], need);
       const P = [...A.pts.slice().reverse(), ...bp, ...B.pts], cum = [0];
       for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
@@ -325,24 +325,48 @@ function ENGINE() {
       const paintAt = (mk, b) => { // edge lines, and the centre line of a two-way road (double yellow on big roads)
         mk('bw', rw - 0.35, rw - 0.2, b); mk('bw', -rw + 0.2, -rw + 0.35, b);
         if (two) { if (rank <= 3) { mk('by', 0.06, 0.18, b); mk('by', -0.18, -0.06, b); } else mk('by', -0.07, 0.07, b); } };
-      // the level span: smooth strips
+      // sizes follow Canadian highway overpasses (CHBDC S6 / MTO): at least 5.0 m clear under the girders, a
+      // ~1.15 m deep concrete girder line under a 0.25 m deck, an 0.85 m concrete barrier wall topped by a steel
+      // rail, and a pier of round columns on a cap beam, set between the roads below rather than on them
+      const DEPTH = 1.4; // deck surface to girder underside
+      const rails = (mk, h) => { for (const sg of [1, -1]) {
+        mk('bb', sg * (hw - 0.4), sg * hw, h, h + 0.85); mk('br', sg * (hw - 0.3), sg * (hw - 0.18), h + 0.97, h + 1.1); } };
       const mid = sub(d0, d1);
       if (mid.length > 1) {
-        add('bd', band(mid, -hw, hw), top - 0.35, top);
-        add('bf', band(mid, -hw - 0.02, hw + 0.02), top - 1.25, top - 0.35);
-        add('bb', band(mid, hw - 0.35, hw), top, top + 0.8); add('bb', band(mid, -hw, -hw + 0.35), top, top + 0.8);
+        const B = (k, r0, r1, b, t) => add(k, band(mid, Math.min(r0, r1), Math.max(r0, r1)), b, t);
+        B('bd', -hw, hw, top - 0.25, top);
+        B('bf', -hw + 0.05, hw - 0.05, top - DEPTH, top - 0.25);
+        B('bv', -hw - 0.03, hw + 0.03, top - DEPTH, top - DEPTH + 0.14); // a thin violet line along the girders
+        rails(B, top);
         paintAt((k, r0, r1, b) => add(k, band(mid, r0, r1), b, b + 0.03), top);
-        if (!dA) { const e = sub(d0, Math.min(d1, d0 + 1.5)); if (e.length > 1) add('bc', band(e, -hw + 0.3, hw - 0.3), 0, top - 0.35); }
-        if (!dB) { const e = sub(Math.max(d0, d1 - 1.5), d1); if (e.length > 1) add('bc', band(e, -hw + 0.3, hw - 0.3), 0, top - 0.35); }
+        for (let d = d0 + 1.2; d < d1 - 0.6; d += 2.5) { const { c, u, n } = at(d); // rail posts
+          for (const sg of [1, -1]) add('br', quad(c, u, n, -0.07, 0.07, sg * (hw - 0.3), sg * (hw - 0.18)), top + 0.85, top + 1.1); }
+        // abutment walls where the span meets the embankment (or the bare end when no approach was found)
+        for (const [x0, x1] of [[d0, Math.min(d1, d0 + 0.9)], [Math.max(d0, d1 - 0.9), d1]]) { const e = sub(x0, x1); if (e.length > 1) add('bc', band(e, -hw, hw), 0, top - 0.25); }
       }
-      // pillars under the span
-      for (let d = d0 + 9; d < d1 - 6; d += 18) { const { c, u, n } = at(d);
-        for (const r of hw > 6 ? [-hw / 2, hw / 2] : [0]) add('bc', quad(c, u, n, -0.7, 0.7, r - 0.7, r + 0.7), 0, top - 1.25); }
-      // the ramps: short pieces (each rises only a few centimetres, so the slope reads as smooth)
+      // piers: one every ~30 m of span, each a cap beam on round columns, moved off any road passing below
+      const onRoad = q => { for (const g of segs) { if (Math.abs(g.a[0] - q[0]) > 60 && Math.abs(g.b[0] - q[0]) > 60) continue; if (Math.abs(g.a[1] - q[1]) > 60 && Math.abs(g.b[1] - q[1]) > 60) continue;
+        if (proj(q, g.a, g.b).d < halfW(g.cls, g.one) + 0.9) return true; } return false; };
+      const cols = hw > 11 ? [-hw * 0.6, 0, hw * 0.6] : hw > 5 ? [-hw * 0.45, hw * 0.45] : [0];
+      const octa = (c, u, n, r, rad) => { const ring = []; for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4, f = Math.cos(a) * rad, q = r + Math.sin(a) * rad; ring.push(toLL([c[0] + u[0] * f + n[0] * q, c[1] + u[1] * f + n[1] * q])); } ring.push(ring[0]); return [ring]; };
+      const np = Math.max(0, Math.ceil(Lb / 30) - 1);
+      for (let i = 0; i < np; i++) {
+        const dd = d0 + Lb * (i + 1) / (np + 1); let best = null;
+        for (const sh of [0, 1, -1, 2, -2, 3, -3, 4, -4, 6, -6, 8, -8]) { const d = dd + sh; if (d < d0 + 3 || d > d1 - 3) continue;
+          const { c, u, n } = at(d), ok = cols.filter(r => !onRoad([c[0] + n[0] * r, c[1] + n[1] * r]));
+          if (!best || ok.length > best.ok.length) best = { c, u, n, ok }; if (ok.length === cols.length) break; }
+        if (!best || !best.ok.length) continue;
+        const { c, u, n, ok } = best;
+        add('bc', quad(c, u, n, -0.6, 0.6, -hw + 0.6, hw - 0.6), top - DEPTH - 0.9, top - DEPTH); // cap beam
+        for (const r of ok) add('bc', octa(c, u, n, r, 0.55), 0, top - DEPTH - 0.9);
+      }
+      // the ramps: an earth embankment topped by the road, in short pieces (each rises only a few centimetres)
       const ramp = (x0, x1) => { const n = Math.max(1, Math.ceil((x1 - x0) / 0.6)), st = (x1 - x0) / n;
         for (let j = 0; j < n; j++) { const dm = x0 + (j + 0.5) * st, h = hAt(dm); if (h <= 0) continue; const { c, u, n: nn } = at(dm), hf = st / 2 + 0.03;
-          add('bd', quad(c, u, nn, -hf, hf, -hw, hw), 0, h);
-          if (h > 0.9) { add('bb', quad(c, u, nn, -hf, hf, hw - 0.35, hw), h, h + 0.8); add('bb', quad(c, u, nn, -hf, hf, -hw, -hw + 0.35), h, h + 0.8); }
+          const Q = (k, r0, r1, b, t) => add(k, quad(c, u, nn, -hf, hf, Math.min(r0, r1), Math.max(r0, r1)), b, t);
+          if (h > 0.5) Q('be', -hw - 0.4, hw + 0.4, 0, h - 0.25);
+          Q('bd', -hw, hw, Math.max(0, h - 0.25), h);
+          if (h > 0.9) rails(Q, h);
           paintAt((k, r0, r1, b) => add(k, quad(c, u, nn, -hf, hf, r0, r1), b, b + 0.03), h); } };
       if (dA) ramp(d0 - dA, d0);
       if (dB) ramp(d1, d1 + dB);
@@ -492,7 +516,7 @@ function ENGINE() {
   // ---------- layers ----------
   // bridges go on top of the layer stack: above the route line and the 3D car, so both are seen passing under them
   const symBefore = () => undefined;
-  const BRIDGE_IDS = ['r3d-bridge-pillar', 'r3d-bridge-band', 'r3d-bridge', 'r3d-bridge-side', 'r3d-bridge-white', 'r3d-bridge-yellow', 'route-top'];
+  const BRIDGE_IDS = ['r3d-bridge-earth', 'r3d-bridge-pillar', 'r3d-bridge-band', 'r3d-bridge-violet', 'r3d-bridge-rail', 'r3d-bridge', 'r3d-bridge-side', 'r3d-bridge-white', 'r3d-bridge-yellow', 'route-top'];
   function ensureLayers() {
     if (map.getLayer('r3d-asph')) return true;
     if (!map.getStyle()) return false;
@@ -517,10 +541,13 @@ function ENGINE() {
       // it; the route that runs ON a bridge is drawn again on the deck itself (route-deck), at the deck's height
       const bex = (id, kind, color, grad) => map.addLayer({ id, type: 'fill-extrusion', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], kind],
         paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': grad } }, symBefore());
-      bex('r3d-bridge-pillar', 'bc', N ? '#353a57' : '#b9b6ad', true);
-      bex('r3d-bridge-band', 'bf', N ? '#6b57e6' : '#8f86d9', false);
+      bex('r3d-bridge-earth', 'be', N ? '#14231d' : '#7f9a5c', true);
+      bex('r3d-bridge-pillar', 'bc', N ? '#5d6478' : '#c4c3bd', true);
+      bex('r3d-bridge-band', 'bf', N ? '#6e7488' : '#cfcec8', true);
+      bex('r3d-bridge-violet', 'bv', N ? '#7b62ff' : '#8f86d9', false);
       bex('r3d-bridge', 'bd', N ? '#1b2236' : '#4b4f56', true);
-      bex('r3d-bridge-side', 'bb', N ? '#b9bfd6' : '#e4e1da', true);
+      bex('r3d-bridge-side', 'bb', N ? '#8d93a8' : '#dcdbd5', true);
+      bex('r3d-bridge-rail', 'br', N ? '#c7cde0' : '#9aa0a8', false);
       bex('r3d-bridge-white', 'bw', N ? '#a0dcff' : '#f4f3ee', false);
       bex('r3d-bridge-yellow', 'by', N ? '#ff9a2e' : '#f2c230', false);
       if (!map.getSource('route-top')) map.addSource('route-top', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -642,7 +669,7 @@ function ENGINE() {
     src.setData({ type: 'FeatureCollection', features: feats });
   }, 1000);
   // while your car passes under a bridge the bridge turns partly see-through, so the car stays in view
-  const seeThrough = v => { for (const id of ['r3d-bridge', 'r3d-bridge-band', 'r3d-bridge-side', 'r3d-bridge-white', 'r3d-bridge-yellow', 'route-top']) if (map.getLayer(id)) try { map.setPaintProperty(id, 'fill-extrusion-opacity', v ? 0.8 : 1); } catch {} };
+  const seeThrough = v => { for (const id of BRIDGE_IDS) if (map.getLayer(id)) try { map.setPaintProperty(id, 'fill-extrusion-opacity', v ? 0.8 : 1); } catch {} };
   window.gpsRoads3d = { seeThrough, rebuild: () => { origin = null; lastRun = 0; schedule(0); }, engine: ENGINE, get on() { return on; } };
   schedule(500);
 })();
