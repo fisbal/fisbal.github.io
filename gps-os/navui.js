@@ -568,7 +568,7 @@ $('hudOverview').addEventListener('click', () => {
   overview = !overview; S.follow = !overview; $('hudOverview').classList.toggle('active', overview);
   if (overview) {
     const c = S.route.geometry.coordinates, b = c.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(c[0], c[0]));
-    map.fitBounds(b, { padding: { top: $('hudTop').offsetHeight + 30, bottom: 130, left: 40, right: 40 }, pitch: 0, bearing: 0, duration: 1200 });
+    map.fitBounds(b, { padding: window.gpsSide?.() ? { top: 50, bottom: 50, left: gpsSide() + 40, right: 90 } : { top: $('hudTop').offsetHeight + 30, bottom: 130, left: 40, right: 40 }, pitch: 0, bearing: 0, duration: 1200 });
   }
 });
 $('hudMute').addEventListener('click', () => { const S = window.gpsS; if (!S) return; S.voice = !S.voice; $('hudMute').classList.toggle('off', !S.voice); const o = $('optVoice'); if (o) o.checked = S.voice; try { localStorage.setItem('gpsos.voice', JSON.stringify(S.voice)); } catch {} try { speechSynthesis.cancel(); window.MBVoice?.stop(); } catch {} });

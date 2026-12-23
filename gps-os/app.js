@@ -817,11 +817,35 @@ function snapPos() {
     const lp = keepRight(best.pt, b, best.off); S.pos.lng = lp[0]; S.pos.lat = lp[1]; S.snapped = true;
   }
 }
+/* Phone turned sideways: the cards sit in a column on the left (style.css, same rule), so the camera, the car and
+   the route use the free part of the screen beside it. Upright phones, tablets and PCs are not concerned. */
+const SIDE = matchMedia('(orientation:landscape) and (max-height:500px) and (min-width:560px)');
+const sideCol = () => Math.round(Math.max(250, Math.min(320, innerWidth * 0.36))) + 8; // --lw + its margin
+window.gpsSide = () => (SIDE.matches ? sideCol() : 0);
+const drivePad = () => (SIDE.matches ? { top: Math.round(innerHeight * 0.36), bottom: 0, left: sideCol(), right: 50 }
+  : { top: Math.round(innerHeight * (innerWidth >= 760 ? 0.36 : 0.32)), bottom: 0, left: 0, right: 0 });
+const sideZoom = () => (SIDE.matches ? 0.9 : 0); // less height: step back so as much road shows ahead as upright
+const routePad = () => (SIDE.matches ? { top: 46, bottom: 26, left: sideCol() + 36, right: 128 }
+  : innerWidth >= 760 ? { top: 80, bottom: 60, left: 430, right: 80 } : { top: 90, bottom: innerHeight * 0.5, left: 40, right: 40 });
+function fitRoute(o) {
+  const c = S.route?.geometry?.coordinates; if (!c?.length) return;
+  map.fitBounds(c.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(c[0], c[0])), { padding: routePad(), pitch: 30, duration: 1400, ...o });
+}
+/* The moment the screen changes size, the driving camera gets the spacing of the new size, before anything is drawn.
+   With the upright spacing kept on a sideways screen the low camera looked past the horizon and asked for about 2,300
+   tiles per layer instead of 17: the map froze when the phone was turned during a trip. */
+addEventListener('resize', () => { GL.sent = null; if (S.nav) try { map.setPadding(drivePad()); } catch {} });
+// turning the phone: the car or the planned route comes back into the part of the screen that is free now
+SIDE.addEventListener('change', () => setTimeout(() => {
+  map.resize();
+  if (S.nav) { if (S.follow) followCam(); }
+  else if (S.route && !$('routeCard').hidden) fitRoute({ duration: 500, maxZoom: 17 });
+}, 250));
+$('gpsHead').addEventListener('click', () => { if (SIDE.matches) document.body.classList.toggle('posOpen'); });
 function followCam() {
   if (!S.pos) return;
   if (S.nav && S.mode === 'car' && S.heading != null) {
-    GL.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16));
-    GL.top = Math.round(innerHeight * (innerWidth >= 760 ? 0.36 : 0.32));
+    GL.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)) - sideZoom();
     return;
   }
   const opts = { center: [S.pos.lng, S.pos.lat], duration: 900, essential: true };
@@ -833,8 +857,8 @@ function followCam() {
     const M = { foot: [18.6, 55], bike: [18, 58], transit: [16.4, 50], plane: [8.5, 45] }[S.mode];
     if (M) { opts.zoom = M[0]; opts.pitch = M[1]; if (S.mode === 'transit') opts.zoom = Math.max(15, 17.2 - (S.pos.spd || 0) / 12); }
     if (S.mode === 'plane' && (S.pos.spd || 0) < 45) { opts.zoom = Math.max(16, Math.min(18, 18 - (S.pos.spd || 0) / 16)); opts.pitch = 58; } // driving to the airport
-    const top = Math.round(innerHeight * (innerWidth >= 760 ? 0.36 : 0.32));
-    opts.padding = { top, bottom: 0, left: 0, right: 0 };
+    if (S.mode !== 'plane') opts.zoom -= sideZoom();
+    opts.padding = drivePad();
     // (easeTo ignores elevation in MapLibre 5, so set it first with a jump, then glide)
     try { const el = map.getTerrain() ? map.queryTerrainElevation([S.pos.lng, S.pos.lat]) : 0; if (Number.isFinite(el) && Math.abs(el - map.getCenterElevation()) > 0.5) map.jumpTo({ elevation: el }); } catch {}
   }
@@ -843,7 +867,7 @@ function followCam() {
 /* Smooth driving: GPS gives about one fix a second, so between fixes the car keeps rolling along the route at its
    measured speed (dead reckoning, at most 1.5 s ahead) and the car, its marker and the camera are moved every
    frame, easing out small corrections from each new fix, like the car glides in Google Maps or Waze. */
-var GL = { disp: null, hdg: 0, zoom: 18, z: null, top: 0, last: 0 };
+var GL = { disp: null, hdg: 0, zoom: 18, z: null, last: 0 };
 function gliding() { return !!(S.nav && S.mode === "car" && S.pos && GL && GL.disp); }
 function gDist(a, b) { const k = Math.cos(a[1] * Math.PI / 180) * 111320; return Math.hypot((b[0] - a[0]) * k, (b[1] - a[1]) * 110540); }
 function gBrg(a, b) { const k = Math.cos(a[1] * Math.PI / 180); return (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180 / Math.PI + 360) % 360; }
@@ -910,11 +934,12 @@ function glide(now) {
     GL.z = GL.z == null ? map.getZoom() : GL.z + (GL.zoom - GL.z) * (1 - Math.exp(-dt / 1.2));
     // chase camera: locked behind the car (heading up), or north up when chosen with the compass button
     const tp = S.northUp ? 35 : 60; GL.p = GL.p == null ? tp : GL.p + (tp - GL.p) * (1 - Math.exp(-dt / 0.6));
-    const brg = S.northUp ? 0 : GL.hdg, top = Math.round((GL.top || innerHeight * 0.32) * (S.northUp ? 0.45 : 1)), q = GL.sent;
+    const pad = drivePad(); pad.top = Math.round(pad.top * (S.northUp ? 0.45 : 1)); // from the screen as it is now, never a stored value (see the resize note above)
+    const brg = S.northUp ? 0 : GL.hdg, q = GL.sent, room = [pad.top, pad.left, pad.right, innerWidth, innerHeight].join();
     // standing still, nothing moves on screen: let the map (and the phone) rest instead of drawing the same picture again
-    if (!q || gDist(q.at, GL.disp) > 0.02 || Math.abs(((brg - q.brg + 540) % 360) - 180) > 0.05 || Math.abs(q.z - GL.z) > 0.001 || Math.abs(q.p - GL.p) > 0.05 || q.top !== top) {
-      GL.sent = { at: GL.disp.slice(), brg, z: GL.z, p: GL.p, top };
-      map.jumpTo({ center: GL.disp, bearing: brg, pitch: GL.p, zoom: GL.z, padding: { top, bottom: 0, left: 0, right: 0 } });
+    if (!q || gDist(q.at, GL.disp) > 0.02 || Math.abs(((brg - q.brg + 540) % 360) - 180) > 0.05 || Math.abs(q.z - GL.z) > 0.001 || Math.abs(q.p - GL.p) > 0.05 || q.room !== room) {
+      GL.sent = { at: GL.disp.slice(), brg, z: GL.z, p: GL.p, room };
+      map.jumpTo({ center: GL.disp, bearing: brg, pitch: GL.p, zoom: GL.z, padding: pad });
     }
   } else GL.sent = null;
 }
@@ -1200,9 +1225,7 @@ async function routeTo(dest, quiet) {
     window.gpsTraffic?.show(j.traffic ? j : null);
     if (!quiet) window.gpsPlaces?.went(dest);
     if (!quiet) {
-      const b = r.geometry.coordinates.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(r.geometry.coordinates[0], r.geometry.coordinates[0]));
-      const wide = innerWidth >= 760;
-      map.fitBounds(b, { padding: wide ? { top: 80, bottom: 60, left: 430, right: 80 } : { top: 90, bottom: innerHeight * 0.5, left: 40, right: 40 }, pitch: 30, duration: 1400 });
+      fitRoute();
     }
   } catch (err) { toast((navigator.onLine ? 'No route found: ' : '') + err.message, 5500); }
 }
@@ -1239,8 +1262,7 @@ window.gpsSetTrip = (r, from, dest, label, quiet) => {
   window.gpsTraffic?.show(null);
   useRoute(r, from, dest); S.route.trip = r.trip; renderRoute(label);
   if (!quiet) {
-    const c = r.geometry.coordinates, b = c.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(c[0], c[0])), wide = innerWidth >= 760;
-    map.fitBounds(b, { padding: wide ? { top: 80, bottom: 60, left: 430, right: 80 } : { top: 90, bottom: innerHeight * 0.5, left: 40, right: 40 }, pitch: S.mode === 'plane' ? 0 : 30, bearing: 0, maxZoom: 16, duration: 1400 });
+    fitRoute({ pitch: S.mode === 'plane' ? 0 : 30, bearing: 0, maxZoom: 16 });
   }
 };
 // switch to another route (a choice in the route card, or a faster one found while driving)
