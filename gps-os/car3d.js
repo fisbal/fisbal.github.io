@@ -177,7 +177,7 @@ function create(map) {
     const dh = ((st.hdg - s.hdg + 540) % 360) - 180; s.hdg = (s.hdg + dh * 0.18 + 360) % 360;
     let alt = 0; try { alt = map.queryTerrainElevation([s.lng, s.lat]) || 0; } catch {}
     // sit on the raised 3D road slab, or on a bridge deck when driving over one (eased, so ramps look smooth)
-    const deck = window.gpsDeckAt ? window.gpsDeckAt(s.lng, s.lat, s.hdg) : 0;
+    const D = window.gpsCarDeck ? window.gpsCarDeck(s.lng, s.lat, s.hdg) : null, deck = D ? D.h : 0;
     s.lift = s.lift == null ? deck : s.lift + (deck - s.lift) * 0.12;
     alt += (window.gpsRoadLift || 0) + s.lift;
     const mpp = 78271.517 * Math.cos(s.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
@@ -206,6 +206,9 @@ function create(map) {
     renderer.resetState();
     renderer.clearDepth(); // your vehicle always stays visible, even beside tall buildings
     renderer.render(scene, camera);
+    // the car is drawn larger than life, so it stood taller than the bridges: near a bridge it passes under, forget its
+    // height, and the bridge (drawn after it) covers it
+    if (D && D.under && s.lift < 0.3) renderer.clearDepth();
     // Ask for another frame only while the vehicle is still moving on screen. Redrawing the whole map all the time,
     // even parked, kept the phone's graphics chip at full load: hot, then slow.
     clearTimeout(st.wake);

@@ -27,7 +27,11 @@ if (APP && real) try { Object.defineProperty(navigator, 'onLine', { configurable
 async function probe() {
   if (!APP || probing) return; probing = 1;
   let ok = false;
-  try { ok = (await fetch(TILEJSON + '?gpsos-dl=1', { cache: 'no-store', signal: AbortSignal.timeout(6000) })).ok; } catch {}
+  // two different servers, one after the other: a slow moment (weak signal on the road) is not "offline"
+  for (const [u, ms] of [[TILEJSON + '?gpsos-dl=1', 6000], ['https://fisbal.github.io/gps-os/manifest.webmanifest?t=' + Date.now(), 8000]]) {
+    try { ok = (await fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(ms) })).ok; } catch {}
+    if (ok) break;
+  }
   probing = 0;
   if (down === ok) { down = !ok; dispatchEvent(new Event(ok ? 'online' : 'offline')); }
   if (down) setTimeout(probe, 12000);
