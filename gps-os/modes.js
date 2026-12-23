@@ -21,8 +21,10 @@ const hav = (a, b) => { const R = 6371e3, r = Math.PI / 180, dl = (b[1] - a[1]) 
   const x = Math.sin(dl / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(Math.min(1, x))); };
 const lineLen = c => { let d = 0; for (let i = 1; i < c.length; i++) d += hav(c[i - 1], c[i]); return d; };
 const fmtD = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace('.', fr() ? ',' : '.') + ' km' : Math.max(10, Math.round(m / 10) * 10) + ' m';
-const fmtT = s => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${String(m).padStart(2, '0')}` : `${Math.max(1, m)} min`; };
+const fmtT = s => { const t = Math.round(s / 60), h = Math.floor(t / 60), m = t % 60; return h ? `${h} h ${String(m).padStart(2, '0')}` : `${Math.max(1, m)} min`; };
 const clock = d => new Date(d).toLocaleTimeString(fr() ? 'fr-CA' : [], { hour: 'numeric', minute: '2-digit' }).replace(/\s?([AP]M)$/i, (x, y) => ' ' + y.toLowerCase());
+const apFr = n => (fr() ? n.replace(/^Quebec /, '').replace('Montreal', 'Montréal').replace(/^(.+?) International Airport$/, 'Aéroport international $1').replace(/^(.+?) Airport$/, 'Aéroport $1') : n); // airport names
+const theAp = n => n.replace(/^Aéroport/, 'l\u2019aéroport');
 const TRANSITOUS = 'https://api.transitous.org/api';
 const OSRM = m => `https://routing.openstreetmap.de/routed-${m}/route/v1/driving/`;
 
@@ -203,7 +205,7 @@ async function planTransit(from, dest, label, quiet) {
   if (!navigator.onLine) { toast(L('Bus and train schedules need the internet.', 'Les horaires de bus et de train demandent Internet.'), 5000); return; }
   toast(L('Looking for buses, metro and trains…', 'Recherche d\u2019autobus, métro et trains…'), 2500);
   let j;
-  try { j = await fetchPlan(from, dest); } catch (e) { toast(L('Transit unavailable right now: ', 'Transport en commun indisponible : ') + e.message, 6000); return; }
+  try { j = await fetchPlan(from, dest); } catch (e) { toast(L('Transit unavailable right now: ', 'Transport en commun indisponible : ') + gpsErr(e.message), 6000); return; }
   if (gen !== M.gen) return;
   const its = (j.itineraries || []).filter(x => x.legs?.some(l => kindOf(l.mode) !== 'walk'));
   const walk = (j.direct || []).find(x => x.legs?.length);
@@ -216,7 +218,7 @@ async function planTransit(from, dest, label, quiet) {
 /* ============================== PLANE ============================== */
 async function airports() {
   if (M.airports) return M.airports;
-  const r = await fetch('airports.json'); M.airports = (await r.json()).map(a => ({ iata: a[0], name: a[1], city: a[2], cc: a[3], lat: a[4], lng: a[5], big: a[6] }));
+  const r = await fetch('airports.json'); M.airports = (await r.json()).map(a => ({ iata: a[0], name: apFr(a[1]), city: L(a[2], a[2] === 'Quebec' ? 'Québec' : a[2]), cc: a[3], lat: a[4], lng: a[5], big: a[6] }));
   return M.airports;
 }
 // the airport you would really use: big airports win unless a smaller one with scheduled flights is much closer
@@ -265,9 +267,9 @@ async function planFlight(from, dest, label, quiet, pickA, pickB) {
   const g2c = g2.coords.map(unwrap);
   const nm = a => `${a.city || a.name} (${a.iata})`;
   const steps = [
-    { maneuver: { type: 'depart', modifier: 'straight', location: [from.lng, from.lat] }, name: nm(A.a), text: L(`Drive ${fmtD(g1.distance)} to ${A.a.name} (${A.a.iata})`, `Roulez ${fmtD(g1.distance)} jusqu'à ${A.a.name} (${A.a.iata})`), icon: '🚗', distance: g1.distance, duration: g1.duration },
+    { maneuver: { type: 'depart', modifier: 'straight', location: [from.lng, from.lat] }, name: nm(A.a), text: L(`Drive ${fmtD(g1.distance)} to ${A.a.name} (${A.a.iata})`, `Roulez ${fmtD(g1.distance)} jusqu'à ${theAp(A.a.name)} (${A.a.iata})`), icon: '🚗', distance: g1.distance, duration: g1.duration },
     { maneuver: { type: 'continue', modifier: 'straight', location: pa }, name: `${A.a.iata} → ${B.a.iata}`, text: L(`Check in at ${A.a.iata} (${fmtT(before)} before the flight), then fly ${fmtD(gc)} to ${B.a.iata}, about ${fmtT(fly)}`, `Enregistrement à ${A.a.iata} (${fmtT(before)} avant le vol), puis vol de ${fmtD(gc)} vers ${B.a.iata}, environ ${fmtT(fly)}`), icon: '✈', distance: gc, duration: before + fly, flight: true },
-    { maneuver: { type: 'continue', modifier: 'straight', location: pb }, name: nm(B.a), text: L(`Land at ${B.a.name} (${B.a.iata}), then drive ${fmtD(g2.distance)}`, `Atterrissage à ${B.a.name} (${B.a.iata}), puis ${fmtD(g2.distance)} en auto`), icon: '🛬', distance: g2.distance, duration: after + g2.duration, flight: true },
+    { maneuver: { type: 'continue', modifier: 'straight', location: pb }, name: nm(B.a), text: L(`Land at ${B.a.name} (${B.a.iata}), then drive ${fmtD(g2.distance)}`, `Atterrissage à ${theAp(B.a.name)} (${B.a.iata}), puis ${fmtD(g2.distance)} en auto`), icon: '🛬', distance: g2.distance, duration: after + g2.duration, flight: true },
     { maneuver: { type: 'arrive', modifier: 'straight', location: g2c[g2c.length - 1] }, name: L('Your destination', 'Votre destination'), text: window.gpsI18n ? gpsI18n.t('arrive') : 'Arrive at your destination', icon: '⚑', distance: 0, duration: 0 }
   ];
   const coords = [...g1.coords, ...path, ...g2c], total = g1.duration + before + fly + after + g2.duration;

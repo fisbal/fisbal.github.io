@@ -84,7 +84,7 @@ function picFor(a) {
 function live() {
   const dist = txt('hudDist'), road = txt('hudRoad'), a = arrow();
   const title = [dist, road].filter(Boolean).join(' · ') || 'GPS OS';
-  const more = [txt('hudToward'), txt('hudArr') && `ETA ${txt('hudArr')}`, txt('hudKm') && `${txt('hudKm')} km`].filter(Boolean).join(' · ');
+  const more = [txt('hudToward'), txt('hudArr') && `${gpsL('ETA', 'Arrivée')} ${txt('hudArr')}`, txt('hudKm') && `${txt('hudKm')} km`].filter(Boolean).join(' · ');
   return { title, more, a };
 }
 // the arrow stands alone on the first line of the message, so the watch shows it centred in the middle of its screen
@@ -101,7 +101,7 @@ setInterval(() => {
   if (!W.on) return;
   if (!S.nav) { if (W.shown && !W.keep) clear(); return; }
   const l = live();
-  if (txt('hudRoad') === 'Start') return; // the card before the first fix
+  if (txt('hudRoad') === gpsL('Start', 'Départ')) return; // the card before the first fix
   if (l.title + l.a !== W.title && Date.now() - W.t > 3000) { W.title = l.title + l.a; W.t = Date.now(); show(l.title, l.more, false, l.a); }
 }, 2000);
 async function setOn(v) {

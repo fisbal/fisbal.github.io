@@ -99,7 +99,7 @@ async function loadIndex(id) {
 }
 const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const dist = (a, b) => { const k = Math.cos(a.lat * Math.PI / 180); return Math.hypot((a.lng - b.x) * k, a.lat - b.y) * 111.32; };
-const LABEL = { transportation_name: 'Street', place: 'Place', water_name: 'Water', aerodrome_label: 'Airport', mountain_peak: 'Peak', park: 'Park' };
+const LABEL = () => ({ transportation_name: gpsL('Street', 'Rue'), place: gpsL('Place', 'Lieu'), water_name: gpsL('Water', 'Plan d’eau'), aerodrome_label: gpsL('Airport', 'Aéroport'), mountain_peak: gpsL('Peak', 'Sommet'), park: gpsL('Park', 'Parc') });
 async function search(q, c) {
   const [at, plain] = await Promise.all([address(q, c).catch(() => []), byName(q, c)]);
   return [...at, ...plain.filter(r => !at.some(a => a.name === r.name))].slice(0, 9);
@@ -177,9 +177,9 @@ async function address(q, c) {
     const lo = side.filter(e => e[0] <= n0).pop(), hi = side.find(e => e[0] > n0), near = !lo ? hi : !hi ? lo : n0 - lo[0] <= hi[0] - n0 ? lo : hi;
     if (lo && hi && metres(lo[1], hi[1]) < 500) {
       const t = (n0 - lo[0]) / (hi[0] - lo[0]);
-      out.push({ ...base, name: `${num} ${s.name}`, addr: `Estimated, between ${lo[1][2]} and ${hi[1][2]} · ${s.addr}`, lng: lo[1][0] + (hi[1][0] - lo[1][0]) * t, lat: lo[1][1] + (hi[1][1] - lo[1][1]) * t });
-    } else if (near && Math.abs(near[0] - n0) <= 40) out.push({ ...base, name: `${num} ${s.name}`, addr: `Estimated, near number ${near[1][2]} · ${s.addr}`, lng: near[1][0], lat: near[1][1] });
-    else out.push({ ...s, addr: `Number ${num} is not on the saved map: this is the street · ${s.addr}` });
+      out.push({ ...base, name: `${num} ${s.name}`, addr: `${gpsL(`Estimated, between ${lo[1][2]} and ${hi[1][2]}`, `Estimé, entre le ${lo[1][2]} et le ${hi[1][2]}`)} · ${s.addr}`, lng: lo[1][0] + (hi[1][0] - lo[1][0]) * t, lat: lo[1][1] + (hi[1][1] - lo[1][1]) * t });
+    } else if (near && Math.abs(near[0] - n0) <= 40) out.push({ ...base, name: `${num} ${s.name}`, addr: `${gpsL('Estimated, near number', 'Estimé, près du numéro')} ${near[1][2]} · ${s.addr}`, lng: near[1][0], lat: near[1][1] });
+    else out.push({ ...s, addr: `${gpsL(`Number ${num} is not on the saved map: this is the street`, `Le numéro ${num} n’est pas sur la carte enregistrée : voici la rue`)} · ${s.addr}` });
   }
   return out;
 }
@@ -194,7 +194,7 @@ async function byName(q, c) {
   const seen = new Set(), out = [];
   for (const { f, a } of hits) {
     const k = f.n + '|' + (f.l === 'poi' ? f.c : f.l); if (seen.has(k)) continue; seen.add(k);
-    out.push({ name: f.n, addr: `${LABEL[f.l] || (f.c ? f.c.replace(/_/g, ' ') : 'Place')} · saved offline (${a.name})`, lng: f.x, lat: f.y, offline: true, street: f.l === 'transportation_name' });
+    out.push({ name: f.n, addr: `${LABEL()[f.l] || (f.c ? gpsKind(f.c) : gpsL('Place', 'Lieu'))} · ${gpsL('saved offline', 'carte enregistrée')} (${a.name})`, lng: f.x, lat: f.y, offline: true, street: f.l === 'transportation_name' });
     if (out.length >= 7) break;
   }
   // the built-in world map, saved countries and the streets around you
@@ -212,7 +212,7 @@ let job = null, refreshing = null;
 async function vectorTemplate() {
   try { const j = await (await fetch(TILEJSON)).json(); if (j.tiles?.[0]) return j.tiles[0]; } catch {}
   const r = await caches.match(TILEJSON); if (r) return (await r.json()).tiles[0];
-  throw new Error('Needs a connection to start');
+  throw new Error(gpsL('Needs a connection to start', 'Il faut une connexion pour commencer'));
 }
 function plan() {
   const b = map.getBounds();
@@ -228,8 +228,8 @@ function plan() {
   const bytes = groups.reduce((s, g) => s + g.list.length * AVG[g.kind], 0);
   return { bb, groups, count, bytes, sat, terrain };
 }
-const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB';
-const nf = n => n.toLocaleString();
+const mb = n => n >= 1e9 ? gpsDec((n / 1e9).toFixed(1)) + gpsL(' GB', ' Go') : Math.max(1, Math.round(n / 1e6)) + gpsL(' MB', ' Mo');
+const nf = n => n.toLocaleString(gpsL(undefined, 'fr-CA'));
 
 async function placeName(c, index = []) {
   try {
@@ -241,17 +241,17 @@ async function placeName(c, index = []) {
   // no connection to the name service: use the closest neighbourhood or town found in the saved tiles
   const rank = { city: 0, town: 1, village: 2, suburb: 3, quarter: 4, neighbourhood: 5 };
   const best = index.filter(f => f.l === 'place' && f.c in rank).sort((a, b) => rank[a.c] - rank[b.c] || dist(c, a) - dist(c, b))[0];
-  return best ? best.n : `Area near ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}`;
+  return best ? best.n : `${gpsL('Area near', 'Secteur près de')} ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}`;
 }
 
 async function start(p) {
   const id = Date.now().toString(36), cacheName = 'gpsos-area-' + id;
   const ctl = new AbortController(); job = { ctl, id };
   show('progress');
-  $('offTxt').textContent = 'Preparing…';
+  $('offTxt').textContent = gpsL('Preparing…', 'Préparation…');
   try { await navigator.storage?.persist?.(); } catch {}
   let vt;
-  try { vt = await vectorTemplate(); } catch (e) { done(e.message); return; }
+  try { vt = await vectorTemplate(); } catch (e) { done(gpsErr(e.message)); return; }
   // shared pieces every area needs: style, tile index, fonts, icons
   const base = await caches.open(BASE);
   const sprite = 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm';
@@ -285,17 +285,17 @@ async function start(p) {
         } else if (r.status !== 404 && r.status !== 204) fail++;
       } catch (e) { if (e.name !== 'AbortError') fail++; }
       n++;
-      if (n % 8 === 0 || n === total) { $('offBar').value = n / total; $('offTxt').textContent = `${nf(n)} of ${nf(total)} pieces · ${mb(bytes)}`; }
+      if (n % 8 === 0 || n === total) { $('offBar').value = n / total; $('offTxt').textContent = `${nf(n)} ${gpsL('of', 'sur')} ${nf(total)} ${gpsL('pieces', 'morceaux')} · ${mb(bytes)}`; }
     }
   };
   await Promise.all(Array.from({ length: 8 }, worker));
-  if (ctl.signal.aborted) { await caches.delete(cacheName); done('Download cancelled.'); return; }
+  if (ctl.signal.aborted) { await caches.delete(cacheName); done(gpsL('Download cancelled.', 'Téléchargement annulé.')); return; }
   await cache.put(ORIGIN + '/__offline/index-' + id + '.json', new Response(JSON.stringify(index), { headers: { 'Content-Type': 'application/json' } }));
   idxCache[id] = index;
   const c = map.getCenter();
   const a = { id, name: await placeName({ lng: (p.bb[0] + p.bb[2]) / 2, lat: (p.bb[1] + p.bb[3]) / 2 }, index), bb: p.bb, count: total - fail, bytes, places: index.length, sat: p.sat, terrain: p.terrain, date: new Date().toISOString().slice(0, 10), view: { center: [c.lng, c.lat], zoom: map.getZoom() } };
   const list = areas(); list.unshift(a); saveAreas(list);
-  done(fail ? `Saved ${a.name}, but ${nf(fail)} pieces failed. Download it again on a better connection to fill the gaps.` : `Saved ${a.name}: ${mb(bytes)}, ${nf(index.length)} places searchable offline.`);
+  done(fail ? gpsL(`Saved ${a.name}, but ${nf(fail)} pieces failed. Download it again on a better connection to fill the gaps.`, `${a.name} est enregistré, mais il manque ${nf(fail)} morceaux. Téléchargez-le de nouveau avec une meilleure connexion.`) : gpsL(`Saved ${a.name}: ${mb(bytes)}, ${nf(index.length)} places searchable offline.`, `${a.name} est enregistré : ${mb(bytes)}, ${nf(index.length)} lieux à chercher hors ligne.`));
 }
 function done(msg) { job = null; show('idle'); $('saveStatus').textContent = msg; render(); }
 function show(state) {
@@ -307,12 +307,12 @@ function show(state) {
 /* ---------- list of saved areas ---------- */
 async function render() {
   const list = areas();
-  $('btnUpdateMaps').hidden = !list.length; $('btnUpdateMaps').textContent = list.length > 1 ? `Update all ${list.length} saved maps` : 'Update saved map';
-  $('offList').innerHTML = list.map(a => `<li data-id="${esc(a.id)}"><div><b>${esc(a.name)}</b><small>${mb(a.bytes)} · ${nf(a.places || 0)} places · ${a.sat ? 'with satellite · ' : ''}${refreshing === a.id ? 'updating…' : 'updated ' + esc(a.updated || a.date)}</small></div><button class="ghost" data-act="upd" aria-label="Update ${esc(a.name)} now">Update</button><button class="ghost" data-act="go">Show</button><button class="ghost" data-act="del" aria-label="Delete ${esc(a.name)}">Delete</button></li>`).join('');
+  $('btnUpdateMaps').hidden = !list.length; $('btnUpdateMaps').textContent = list.length > 1 ? gpsL(`Update all ${list.length} saved maps`, `Mettre à jour les ${list.length} cartes`) : gpsL('Update saved map', 'Mettre à jour la carte');
+  $('offList').innerHTML = list.map(a => `<li data-id="${esc(a.id)}"><div><b>${esc(a.name)}</b><small>${mb(a.bytes)} · ${nf(a.places || 0)} ${gpsL('places', 'lieux')} · ${a.sat ? gpsL('with satellite', 'avec satellite') + ' · ' : ''}${refreshing === a.id ? gpsL('updating…', 'mise à jour…') : gpsL('updated ', 'à jour le ') + esc(a.updated || a.date)}</small></div><button class="ghost" data-act="upd" aria-label="${gpsL('Update', 'Mettre à jour')} ${esc(a.name)}">${gpsL('Update', 'Actualiser')}</button><button class="ghost" data-act="go">${gpsL('Show', 'Voir')}</button><button class="ghost" data-act="del" aria-label="${gpsL('Delete', 'Supprimer')} ${esc(a.name)}">${gpsL('Delete', 'Supprimer')}</button></li>`).join('');
   try {
     const e = await navigator.storage?.estimate?.();
     const persisted = await navigator.storage?.persisted?.();
-    if (e) $('offStore').textContent = `${list.length ? list.length + ' saved area' + (list.length > 1 ? 's' : '') + ' · ' : ''}${mb(e.usage)} used of ${mb(e.quota)} free on this device${persisted ? ' · kept safe' : ''}`;
+    if (e) $('offStore').textContent = gpsL(`${list.length ? list.length + ' saved area' + (list.length > 1 ? 's' : '') + ' · ' : ''}${mb(e.usage)} used of ${mb(e.quota)} free on this device${persisted ? ' · kept safe' : ''}`, `${list.length ? list.length + (list.length > 1 ? ' secteurs enregistrés' : ' secteur enregistré') + ' · ' : ''}${mb(e.usage)} utilisés sur ${mb(e.quota)} libres sur cet appareil${persisted ? ' · protégé' : ''}`);
   } catch {}
   drawOutlines();
 }
@@ -322,9 +322,9 @@ $('offList').addEventListener('click', async e => {
   if (b.dataset.act === 'upd') { refreshArea(a, true); return; }
   if (b.dataset.act === 'go') map.fitBounds([[a.bb[0], a.bb[1]], [a.bb[2], a.bb[3]]], { padding: 40, duration: 1400 });
   if (b.dataset.act === 'del') {
-    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure?'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Delete'; }, 3000); return; }
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = gpsL('Sure?', 'Vraiment ?'); setTimeout(() => { b.dataset.sure = ''; b.textContent = gpsL('Delete', 'Supprimer'); }, 3000); return; }
     await caches.delete('gpsos-area-' + id); delete idxCache[id];
-    saveAreas(areas().filter(x => x.id !== id)); $('saveStatus').textContent = `Deleted ${a.name}.`; render();
+    saveAreas(areas().filter(x => x.id !== id)); $('saveStatus').textContent = gpsL(`Deleted ${a.name}.`, `${a.name} est supprimé.`); render();
   }
 });
 
@@ -345,10 +345,10 @@ map.on('idle', () => { if (!map.getSource('offline-areas') && areas().length) dr
 /* ---------- buttons ---------- */
 let pending = null;
 $('btnSaveArea').addEventListener('click', () => {
-  if (!('caches' in window) || location.protocol === 'file:') { $('saveStatus').textContent = 'Offline maps need the app opened from its web link (https), not by double-clicking the file.'; return; }
+  if (!('caches' in window) || location.protocol === 'file:') { $('saveStatus').textContent = gpsL('Offline maps need the app opened from its web link (https), not by double-clicking the file.', 'Les cartes hors ligne demandent d’ouvrir l’appli par son lien web (https), pas en double-cliquant sur le fichier.'); return; }
   pending = plan();
-  if (pending.count > MAX_TILES) { $('saveStatus').textContent = `This view needs ${nf(pending.count)} pieces (about ${mb(pending.bytes)}). Zoom in a little, or turn off satellite, and try again.`; return; }
-  $('offPlanTxt').textContent = `This view: about ${mb(pending.bytes)} (${nf(pending.count)} pieces), with streets, labels and places${pending.terrain ? ', terrain' : ''}${pending.sat ? ' and satellite photos' : ''}.`;
+  if (pending.count > MAX_TILES) { $('saveStatus').textContent = gpsL(`This view needs ${nf(pending.count)} pieces (about ${mb(pending.bytes)}). Zoom in a little, or turn off satellite, and try again.`, `Cette vue demande ${nf(pending.count)} morceaux (environ ${mb(pending.bytes)}). Rapprochez-vous un peu, ou retirez le satellite, puis réessayez.`); return; }
+  $('offPlanTxt').textContent = gpsL(`This view: about ${mb(pending.bytes)} (${nf(pending.count)} pieces), with streets, labels and places${pending.terrain ? ', terrain' : ''}${pending.sat ? ' and satellite photos' : ''}.`, `Cette vue : environ ${mb(pending.bytes)} (${nf(pending.count)} morceaux), avec les rues, les noms et les lieux${pending.terrain ? ', le relief' : ''}${pending.sat ? ' et les photos satellite' : ''}.`);
   $('saveStatus').textContent = ''; show('plan');
 });
 for (const id of ['optOffSat', 'optOffDem']) $(id).addEventListener('change', () => { if (!$('offPlan').hidden) $('btnSaveArea').click(); });
@@ -373,7 +373,7 @@ show('idle'); render();
    satellite photos are yearly). The service worker also refreshes any saved tile you look at online. */
 const today = () => new Date().toISOString().slice(0, 10);
 async function refreshArea(a, manual) {
-  if (refreshing || job || !navigator.onLine) { if (manual) $('saveStatus').textContent = navigator.onLine ? 'Another update is running.' : 'Needs a connection to update.'; return; }
+  if (refreshing || job || !navigator.onLine) { if (manual) $('saveStatus').textContent = navigator.onLine ? gpsL('Another update is running.', 'Une autre mise à jour est en cours.') : gpsL('Needs a connection to update.', 'Il faut une connexion pour mettre à jour.'); return; }
   refreshing = a.id; render();
   let ok = 0, fail = 0;
   try {
@@ -388,7 +388,7 @@ async function refreshArea(a, manual) {
           const buf = await r.arrayBuffer();
           await cache.put(canon(url), new Response(buf, { headers: { 'Content-Type': r.headers.get('Content-Type') || '', 'x-gpsos-area': a.id, 'x-gpsos-saved': String(Date.now()) } }));
           if (t[0] === 14 && buf.byteLength) try { for (const f of namesFromTile(buf, ...t)) { const k = f.n + '|' + f.c + '|' + f.x.toFixed(3) + '|' + f.y.toFixed(3); if (!seen.has(k)) { seen.add(k); index.push(f); } } } catch {}
-          ok++; if (manual && ok % 10 === 0) $('saveStatus').textContent = `Updating ${a.name}: ${nf(ok)} of ${nf(total)} pieces…`;
+          ok++; if (manual && ok % 10 === 0) $('saveStatus').textContent = gpsL(`Updating ${a.name}: ${nf(ok)} of ${nf(total)} pieces…`, `Mise à jour de ${a.name} : ${nf(ok)} morceaux sur ${nf(total)}…`);
         } catch { fail++; }
       }
     };
@@ -397,18 +397,18 @@ async function refreshArea(a, manual) {
       await cache.put(ORIGIN + '/__offline/index-' + a.id + '.json', new Response(JSON.stringify(index), { headers: { 'Content-Type': 'application/json' } }));
       idxCache[a.id] = index;
       saveAreas(areas().map(x => x.id === a.id ? { ...x, updated: today(), places: index.length } : x));
-      if (manual) $('saveStatus').textContent = `${a.name} is up to date with today's map.`;
-    } else if (manual) $('saveStatus').textContent = `Update of ${a.name} paused; it will finish next time you're online.`;
-  } catch (e) { if (manual) $('saveStatus').textContent = 'Update failed: ' + e.message; }
+      if (manual) $('saveStatus').textContent = gpsL(`${a.name} is up to date with today's map.`, `${a.name} est à jour avec la carte d’aujourd’hui.`);
+    } else if (manual) $('saveStatus').textContent = gpsL(`Update of ${a.name} paused; it will finish next time you're online.`, `Mise à jour de ${a.name} en pause ; elle finira quand vous serez en ligne.`);
+  } catch (e) { if (manual) $('saveStatus').textContent = gpsL('Update failed: ', 'La mise à jour a échoué : ') + gpsErr(e.message); }
   refreshing = null; render();
 }
 async function updateAll() {
   const list = areas(); if (!list.length) return;
-  if (!navigator.onLine) { $('saveStatus').textContent = 'Needs a connection to update.'; return; }
+  if (!navigator.onLine) { $('saveStatus').textContent = gpsL('Needs a connection to update.', 'Il faut une connexion pour mettre à jour.'); return; }
   $('btnUpdateMaps').disabled = true;
-  for (const [i, a] of list.entries()) { $('saveStatus').textContent = `Updating ${i + 1} of ${list.length}: ${a.name}…`; await refreshArea(a, true); }
+  for (const [i, a] of list.entries()) { $('saveStatus').textContent = gpsL(`Updating ${i + 1} of ${list.length}: ${a.name}…`, `Mise à jour ${i + 1} sur ${list.length} : ${a.name}…`); await refreshArea(a, true); }
   $('btnUpdateMaps').disabled = false;
-  $('saveStatus').textContent = list.length > 1 ? `All ${list.length} saved maps are up to date with today's map.` : `${list[0].name} is up to date with today's map.`;
+  $('saveStatus').textContent = list.length > 1 ? gpsL(`All ${list.length} saved maps are up to date with today's map.`, `Vos ${list.length} cartes sont à jour avec la carte d’aujourd’hui.`) : gpsL(`${list[0].name} is up to date with today's map.`, `${list[0].name} est à jour avec la carte d’aujourd’hui.`);
 }
 $('btnUpdateMaps').addEventListener('click', updateAll);
 async function autoRefresh() {
@@ -427,7 +427,7 @@ async function route(from, to, mode, hdg) {
     const src = await Promise.all(['packs.js', 'router-worker.js'].map(async f => (await fetch(f)).text()));
     worker ||= new Worker(URL.createObjectURL(new Blob([src.join('\n')], { type: 'text/javascript' })));
     worker.onmessage = ({ data }) => { const w = waiting[data.id]; delete waiting[data.id]; if (w) data.ok ? w.res(data.result) : w.rej(new Error(data.error)); };
-    worker.onerror = e => { for (const k in waiting) { waiting[k].rej(new Error('Offline router failed: ' + (e.message || 'error'))); delete waiting[k]; } worker = null; };
+    worker.onerror = e => { for (const k in waiting) { waiting[k].rej(new Error(gpsL('Offline router failed: ', 'La planification hors ligne a échoué : ') + (e.message || 'error'))); delete waiting[k]; } worker = null; };
   }
   return new Promise((res, rej) => { const id = ++seq; waiting[id] = { res, rej }; worker.postMessage({ id, from, to, mode, hdg: hdg ?? null, line }); });
 }

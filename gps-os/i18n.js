@@ -105,9 +105,58 @@ function stepText(s) {
     default: return (turn[mod] || turn.straight) + (mod === 'uturn' ? '' : o);
   }
 }
+
+/* ---------- the whole app in French ----------
+   gpsL(english, french) gives the words to show; pages built in code use it (or their own L()).
+   The fixed words of index.html are swapped here, from the list below. */
+const isFr = () => /^fr/.test(lang);
+window.gpsL = (en, fr) => (isFr() && fr != null ? fr : en);
+window.gpsDec = s => (isFr() ? String(s).replace('.', ',') : String(s)); // 1.2 km is written (and spoken) 1,2 km in French
+const PAGE = {
+  'Offline · using saved maps': 'Hors ligne · cartes enregistrées', 'Map': 'Carte', 'Free navigation for every screen': 'La navigation gratuite sur tous vos écrans',
+  'Search places or addresses': 'Chercher un lieu ou une adresse', 'Search places': 'Chercher un lieu', 'Clear search': 'Effacer la recherche',
+  'Navigation': 'Navigation', 'Start': 'Départ', 'Junction view': 'Vue de l’intersection', 'Re-center': 'Recentrer', 'Route overview': 'Vue de tout le trajet', 'Overview': 'Vue d’ensemble',
+  'Voice on or off': 'Activer ou couper la voix', 'Voice': 'Voix', 'End navigation': 'Terminer la navigation', 'End': 'Fin',
+  'Map style': 'Style de carte', 'Toggle 3D view': 'Activer ou couper la vue 3D', '3D view': 'Vue 3D', 'Reset north': 'Remettre le nord en haut', 'North up': 'Nord en haut', 'Show my location': 'Voir ma position', 'My location': 'Ma position',
+  'Streets 3D': 'Rues 3D', 'Satellite': 'Satellite', 'Hybrid': 'Hybride', 'Night': 'Nuit', 'Your marker': 'Votre marqueur', 'Show': 'Afficher',
+  '3D terrain and hillshade': 'Relief 3D et ombrage', '3D buildings': 'Bâtiments 3D', 'Voice guidance': 'Guidage vocal', 'Language and voice': 'Langue et voix', 'Language': 'Langue', 'Speed': 'Vitesse', 'Voice speed': 'Vitesse de la voix', '▶ Test the voice': '▶ Tester la voix',
+  'Offline maps': 'Cartes hors ligne', 'Save one area with every detail': 'Enregistrer un secteur avec tous les détails', 'Include terrain': 'Inclure le relief', 'Include satellite photos (bigger)': 'Inclure les photos satellite (plus gros)',
+  'Download this area': 'Télécharger ce secteur', 'Start download': 'Télécharger', 'Not now': 'Pas maintenant', 'Cancel': 'Annuler', 'Update all saved maps': 'Mettre à jour toutes les cartes',
+  'Drive report': 'Rapport de conduite', 'GPS OS keeps a record of your last drives on this phone only. After a drive, save it and send the file in the chat so it can be replayed and fixed exactly.': 'GPS OS garde vos derniers trajets sur ce téléphone seulement. Après un trajet, enregistrez-le et envoyez le fichier dans la conversation pour qu’il soit rejoué et corrigé avec précision.',
+  'Save drive report': 'Enregistrer le rapport', 'Clear drive report': 'Effacer le rapport', 'Install app on this device': 'Installer l’appli sur cet appareil', 'Panel': 'Panneau',
+  'Location off': 'Position désactivée', 'tap the target': 'touchez la cible', 'Latitude': 'Latitude', 'Longitude': 'Longitude', 'Altitude': 'Altitude', 'Heading': 'Direction', 'Fix age': 'Dernier signal',
+  'Precision grade appears once your position is found.': 'La précision s’affiche dès que votre position est trouvée.', 'Set my exact spot': 'Placer ma position exacte', 'Remove my spot': 'Retirer ma position',
+  'Car': 'Auto', 'Walk': 'À pied', 'Bike': 'Vélo', 'Transit': 'Transport', 'Plane': 'Avion', 'Directions': 'Itinéraire', 'Close': 'Fermer',
+  'Map data ©': 'Données de carte ©', 'contributors · Tiles': '(contributeurs) · Tuiles', '· Imagery': '· Images', 'Sentinel-2 cloudless by EOX': 'Sentinel-2 cloudless par EOX', '· Routes': '· Itinéraires', '& Valhalla · Closures and road works': 'et Valhalla · Fermetures et travaux',
+  '(CC BY 4.0) · Live traffic © TomTom (with your free key) · Transit': '(CC BY 4.0) · Trafic en direct © TomTom (avec votre clé gratuite) · Transport en commun', '(MOTIS) · House numbers and outlines': '(MOTIS) · Numéros et contours des maisons',
+  ', Données Québec (CC BY 4.0), Statistics Canada, Microsoft · Airports': ', Données Québec (CC BY 4.0), Statistique Canada, Microsoft · Aéroports', '(public domain) · Search': '(domaine public) · Recherche'
+};
+const spots = []; // [write, english, french, read]
+function collect() {
+  const add = (raw, read, write) => { const k = raw.trim().replace(/\s+/g, ' '), f = PAGE[k]; if (f) spots.push([write, raw, raw.replace(raw.trim(), () => f), read]); };
+  const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
+  while ((n = tw.nextNode())) { const t = n; if (!t.parentElement.closest('script,style')) add(t.data, () => t.data, v => { t.data = v; }); }
+  for (const el of document.body.querySelectorAll('[aria-label],[title],[placeholder]')) for (const a of ['aria-label', 'title', 'placeholder'])
+    if (el.hasAttribute(a)) add(el.getAttribute(a), () => el.getAttribute(a), v => el.setAttribute(a, v));
+}
+function page() { // only what still says the original words: text the app has changed since is left alone
+  for (const [write, en, f, read] of spots) { const now = read(); if (now === en || now === f) { const v = isFr() ? f : en; if (v !== now) write(v); } }
+  const lim = document.querySelector('#hudLimit small'); if (lim) lim.innerHTML = isFr() ? 'MAXIMUM' : 'SPEED<br>LIMIT'; // the words on the real signs
+}
+// kinds of places from the map data, for the search list (saved maps)
+const KINDS = { place: 'lieu', restaurant: 'restaurant', fast_food: 'restauration rapide', cafe: 'café', bar: 'bar', beer: 'bar', pub: 'pub', bakery: 'boulangerie', grocery: 'épicerie', supermarket: 'supermarché', shop: 'magasin', clothing_store: 'vêtements', alcohol_shop: 'alcool', ice_cream: 'crème glacée', butcher: 'boucherie', hairdresser: 'coiffeur', laundry: 'buanderie', furniture: 'meubles', toys: 'jouets', gift: 'cadeaux', books: 'librairie', bookstore: 'librairie', music: 'musique', mobile_phone: 'téléphonie', car: 'automobile', bicycle: 'vélo', motorcycle: 'moto', fuel: 'station-service', charging_station: 'borne de recharge', parking: 'stationnement', bicycle_parking: 'stationnement à vélos', bus: 'arrêt d’autobus', bus_stop: 'arrêt d’autobus', railway: 'gare', subway: 'métro', tram_stop: 'tramway', ferry_terminal: 'traversier', aerialway: 'téléphérique', airport: 'aéroport', aerodrome: 'aéroport', hospital: 'hôpital', doctors: 'médecin', doctor: 'médecin', dentist: 'dentiste', pharmacy: 'pharmacie', clinic: 'clinique', veterinary: 'vétérinaire', school: 'école', college: 'collège', university: 'université', kindergarten: 'garderie', library: 'bibliothèque', museum: 'musée', art_gallery: 'galerie d’art', gallery: 'galerie', theatre: 'théâtre', cinema: 'cinéma', attraction: 'attrait', monument: 'monument', castle: 'château', zoo: 'zoo', park: 'parc', garden: 'jardin', playground: 'terrain de jeu', pitch: 'terrain de sport', stadium: 'stade', sports_centre: 'centre sportif', swimming: 'piscine', swimming_pool: 'piscine', ice_rink: 'patinoire', golf: 'golf', campsite: 'camping', camp_site: 'camping', lodging: 'hébergement', hotel: 'hôtel', motel: 'motel', bank: 'banque', atm: 'guichet automatique', post: 'poste', post_office: 'bureau de poste', police: 'police', fire_station: 'caserne de pompiers', town_hall: 'mairie', courthouse: 'palais de justice', embassy: 'ambassade', office: 'bureau', information: 'information', toilets: 'toilettes', place_of_worship: 'lieu de culte', cemetery: 'cimetière', recycling: 'recyclage', picnic_site: 'aire de pique-nique', viewpoint: 'point de vue', city: 'ville', town: 'ville', village: 'village', hamlet: 'hameau', suburb: 'secteur', quarter: 'quartier', neighbourhood: 'quartier', neighborhood: 'quartier', isolated_dwelling: 'lieu-dit', locality: 'lieu-dit', island: 'île', country: 'pays', state: 'province', province: 'province', lake: 'lac', river: 'rivière', bay: 'baie', sea: 'mer', ocean: 'océan', peak: 'sommet', swimming_area: 'baignade', dog_park: 'parc à chiens', marina: 'marina', harbor: 'port', entrance: 'entrée', gate: 'barrière', community_centre: 'centre communautaire', prison: 'prison',
+  pizza: 'pizza', burger: 'hamburgers', sandwich: 'sandwichs', chicken: 'poulet', coffee_shop: 'café', chinese: 'chinois', japanese: 'japonais', italian: 'italien', indian: 'indien', mexican: 'mexicain', thai: 'thaï', vietnamese: 'vietnamien', lebanese: 'libanais', greek: 'grec', french: 'français', american: 'américain', asian: 'asiatique', korean: 'coréen', portuguese: 'portugais', spanish: 'espagnol', mediterranean: 'méditerranéen', middle_eastern: 'moyen-oriental', seafood: 'fruits de mer', steak_house: 'grillades', barbecue: 'grillades', breakfast: 'déjeuner', regional: 'cuisine régionale', local: 'cuisine locale', donut: 'beignes', dessert: 'desserts', juice: 'jus', salad: 'salades', noodle: 'nouilles', sushi: 'sushis', poutine: 'poutine', turkish: 'turc', persian: 'persan', african: 'africain', caribbean: 'antillais', diner: 'casse-croûte', bubble_tea: 'thé aux perles', tea: 'thé', pasta: 'pâtes', soup: 'soupes', chocolate: 'chocolat', crepe: 'crêpes', kebab: 'kebab', fish_and_chips: 'fish and chips', wings: 'ailes de poulet' };
+window.gpsKind = k => (isFr() && KINDS[k]) || String(k || '').replace(/_/g, ' ');
+// messages that come from the route planners in English
+const ERRS = [[/Failed to fetch|NetworkError|Load failed|unreachable|not valid JSON|Unexpected token|timed? ?out/i, 'le serveur d’itinéraires ne répond pas.'], [/Plan it once with internet/, 'Ce trajet est trop long pour être planifié hors ligne. Planifiez-le une fois avec Internet.'],
+  [/too long to plan offline/, 'Ce trajet est trop long pour être planifié hors ligne.'], [/This trip is outside your saved/, 'Ce trajet est en dehors de vos secteurs enregistrés.'], [/Part of this trip is outside/, 'Une partie de ce trajet est en dehors de vos secteurs enregistrés.'], [/No route found in your saved map/, 'Aucun itinéraire trouvé dans votre carte enregistrée.'],
+  [/No saved road near your start/, 'Aucune route enregistrée près de votre départ. Enregistrez d’abord ce secteur.'], [/No saved road near the destination/, 'Aucune route enregistrée près de la destination. Enregistrez d’abord ce secteur.'], [/Impossible route|No route|No path/i, 'aucun chemin entre ces deux points.']];
+window.gpsErr = m => { m = String(m || ''); if (!isFr()) return m; const e = ERRS.find(x => x[0].test(m)); return e ? e[1] : m; };
+collect(); page();
 window.gpsI18n = {
+  page,
   langs: Object.entries(P).map(([k, v]) => [k, v.name]),
-  get lang() { return lang; }, set lang(v) { if (P[v]) { lang = v; store.set('lang', v); document.documentElement.lang = v; } },
+  get lang() { return lang; }, set lang(v) { if (P[v]) { lang = v; store.set('lang', v); document.documentElement.lang = v; page(); } },
   tts: () => L().tts, t: get, stepText,
   alert: k => get(k) || ['', '']
 };

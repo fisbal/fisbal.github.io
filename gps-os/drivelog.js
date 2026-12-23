@@ -51,11 +51,11 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(LOG)], { type: 'application/json' })); a.download = name;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
     const st = document.getElementById('driveLogStatus');
-    if (st) st.textContent = `Saved ${name} (${LOG.fixes.length} GPS points) to your Downloads. Send it in the chat.`;
+    if (st) st.textContent = gpsL(`Saved ${name} (${LOG.fixes.length} GPS points) to your Downloads. Send it in the chat.`, `${name} (${LOG.fixes.length} points GPS) est dans vos Téléchargements. Envoyez-le dans la conversation.`);
   }
   addEventListener('DOMContentLoaded', () => {
     document.getElementById('btnDriveLog')?.addEventListener('click', save);
-    document.getElementById('btnDriveLogClear')?.addEventListener('click', () => { LOG.fixes = []; LOG.perf = []; LOG.errors = []; LOG.routes = []; LOG.started = Date.now(); persist(); const st = document.getElementById('driveLogStatus'); if (st) st.textContent = 'Drive report cleared.'; });
+    document.getElementById('btnDriveLogClear')?.addEventListener('click', () => { LOG.fixes = []; LOG.perf = []; LOG.errors = []; LOG.routes = []; LOG.started = Date.now(); persist(); const st = document.getElementById('driveLogStatus'); if (st) st.textContent = gpsL('Drive report cleared.', 'Rapport de conduite effacé.'); });
   });
   window.gpsDriveLog = { save, data: () => LOG };
 })();

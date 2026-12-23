@@ -524,7 +524,7 @@ function nowcast() {
 const dirs = () => fr() ? ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'] : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 function render() {
   const d = W.data, c = d?.current;
-  if (!c) { panel.innerHTML = `<div class="npHead"><b>${L('Weather', 'Météo')}</b><button class="npIcon" id="wxClose" aria-label="Close">&times;</button></div><p class="muted">${navigator.onLine ? L('Loading the weather…', 'Chargement de la météo…') : L('Weather needs a connection the first time.', 'La météo a besoin d\u2019une connexion la première fois.')}</p>`; wire(); return; }
+  if (!c) { panel.innerHTML = `<div class="npHead"><b>${L('Weather', 'Météo')}</b><button class="npIcon" id="wxClose" aria-label="${L('Close', 'Fermer')}">&times;</button></div><p class="muted">${navigator.onLine ? L('Loading the weather…', 'Chargement de la météo…') : L('Weather needs a connection the first time.', 'La météo a besoin d\u2019une connexion la première fois.')}</p>`; wire(); return; }
   const k = kindOf(c.weather_code), day = c.is_day !== 0, off = (d.utc_offset_seconds || 0) * 1000, local = t => new Date(Date.parse(t + 'Z') - off);
   const age = Math.round((Date.now() - d.got) / 60e3);
   const hours = (d.hourly?.time || []).map((t, i) => ({ t: local(t), k: kindOf(d.hourly.weather_code[i]), temp: d.hourly.temperature_2m[i], pp: d.hourly.precipitation_probability?.[i], day: d.hourly.is_day?.[i] !== 0 }))
@@ -536,7 +536,7 @@ function render() {
   const nc = nowcast();
   const rt = W.route?.pts || [];
   panel.innerHTML = `
-  <div class="npHead"><b>${L('Weather', 'Météo')}</b><button class="npIcon" id="wxRefresh" aria-label="Refresh" title="${L('Refresh', 'Actualiser')}">&#8635;</button><button class="npIcon" id="wxClose" aria-label="Close">&times;</button></div>
+  <div class="npHead"><b>${L('Weather', 'Météo')}</b><button class="npIcon" id="wxRefresh" aria-label="${L('Refresh', 'Actualiser')}" title="${L('Refresh', 'Actualiser')}">&#8635;</button><button class="npIcon" id="wxClose" aria-label="${L('Close', 'Fermer')}">&times;</button></div>
   <div class="wxNow k-${k}${day ? '' : ' night'}">
     <div class="wxBig">${icon(k, day)}</div>
     <div class="wxMain"><b>${Math.round(c.temperature_2m)}°</b><span>${esc(label(k))}</span><small>${L('Feels like', 'Ressenti')} ${Math.round(c.apparent_temperature)}° · ${L('Humidity', 'Humidité')} ${c.relative_humidity_2m}%</small></div>
@@ -545,7 +545,7 @@ function render() {
   ${nc ? `<p class="wxCast">${esc(nc)}</p>` : ''}
   <div class="wxFacts">
     <div><span class="wxArrow" style="transform:rotate(${((c.wind_direction_10m || 0) + 180) % 360}deg)">↑</span><b>${Math.round(c.wind_speed_10m)} km/h</b><small>${L('Wind', 'Vent')} ${wdir}${c.wind_gusts_10m ? ` · ${L('gusts', 'rafales')} ${Math.round(c.wind_gusts_10m)}` : ''}</small></div>
-    <div><span>👁️</span><b>${c.visibility != null ? (c.visibility >= 10000 ? '10+ km' : c.visibility >= 1000 ? (c.visibility / 1000).toFixed(1) + ' km' : Math.round(c.visibility) + ' m') : '–'}</b><small>${L('Visibility', 'Visibilité')}</small></div>
+    <div><span>👁️</span><b>${c.visibility != null ? (c.visibility >= 10000 ? '10+ km' : c.visibility >= 1000 ? gpsDec((c.visibility / 1000).toFixed(1)) + ' km' : Math.round(c.visibility) + ' m') : '–'}</b><small>${L('Visibility', 'Visibilité')}</small></div>
     <div><span>🌅</span><b>${sr ? hhmm(sr) : '–'}</b><small>${L('Sunset', 'Coucher')} ${ss ? hhmm(ss) : '–'}</small></div>
   </div>
   <div class="wxHours">${hours.map(h => `<div><small>${h.t.getHours()}h</small><span>${icon(h.k, h.day)}</span><b>${Math.round(h.temp)}°</b><small class="pp">${h.pp ? h.pp + '%' : ''}</small></div>`).join('')}</div>
@@ -677,7 +677,7 @@ function hazard() {
   return null;
 }
 const card = document.createElement('div'); card.id = 'wxRoadAlert'; card.hidden = true; card.setAttribute('role', 'alert');
-card.innerHTML = '<span class="ra-ic"></span><div><b class="ra-what"></b><small class="ra-do"></small></div><span class="ra-spd"></span><button class="ra-x" aria-label="Close">&times;</button>';
+card.innerHTML = `<span class="ra-ic"></span><div><b class="ra-what"></b><small class="ra-do"></small></div><span class="ra-spd"></span><button class="ra-x" aria-label="${L('Close', 'Fermer')}">&times;</button>`;
 document.body.appendChild(card);
 card.querySelector('.ra-x').addEventListener('click', () => { card.hidden = true; RC.dismissed = RC.cur?.id; document.body.classList.remove('wxAlertOn'); });
 function roadWatch() {

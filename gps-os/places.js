@@ -16,12 +16,12 @@ const store = {
   set(k, v) { try { localStorage.setItem('gpsos.' + k, JSON.stringify(v)); } catch {} }
 };
 const fr = () => /^fr/.test(window.gpsI18n?.lang || document.documentElement.lang || '');
-const L = (en, f) => (fr() && f ? f : en);
+const L = (en, f) => (fr() && f ? f : en), PIN = /^(Dropped pin|Repère placé)$/;
 const toast = (m, ms) => window.gpsToast?.(m, ms);
 const hav = (a, b) => { const R = 6371e3, r = Math.PI / 180, dl = (b[1] - a[1]) * r, dn = (b[0] - a[0]) * r;
   const x = Math.sin(dl / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(Math.min(1, x))); };
 const fmtD = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace('.', fr() ? ',' : '.') + ' km' : Math.max(1, Math.round(m / 10) * 10) + ' m';
-const fmtT = s => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${Math.max(1, m)} min`; };
+const fmtT = s => { const t = Math.round(s / 60), h = Math.floor(t / 60), m = t % 60; return h ? `${h} h ${m} min` : `${Math.max(1, m)} min`; };
 const ll = p => [p.lng, p.lat];
 const me = () => (S.pos ? [S.pos.lng, S.pos.lat] : null);
 const PHOTON = 'https://photon.komoot.io';
@@ -62,7 +62,7 @@ const savedAt = r => all().find(p => hav(ll(p), ll(r)) < 30);
 const round6 = v => +(+v).toFixed(6);
 
 function setPlace(kind, r, label) {
-  const at = { name: r.name && r.name !== 'Dropped pin' ? r.name : '', addr: r.addr || '', lng: round6(r.lng), lat: round6(r.lat) };
+  const at = { name: r.name && !PIN.test(r.name) ? r.name : '', addr: r.addr || '', lng: round6(r.lng), lat: round6(r.lat) };
   if (kind === 'home') {
     store.set('home', [at.lng, at.lat]); store.set('homeInfo', { name: at.name, addr: at.addr });
   } else {
@@ -82,7 +82,7 @@ function removePlace(p) {
 function went(dest) { // remember where the person asked to go
   if (!dest || !isFinite(dest.lng) || !isFinite(dest.lat)) return;
   const r = P.recent.find(x => hav(ll(x), ll(dest)) < 60);
-  if (r) { r.n = (r.n || 1) + 1; r.t = Date.now(); if (dest.name && dest.name !== 'Dropped pin') r.name = dest.name; }
+  if (r) { r.n = (r.n || 1) + 1; r.t = Date.now(); if (dest.name && !PIN.test(dest.name)) r.name = dest.name; }
   else P.recent.unshift({ name: dest.name || '', addr: dest.addr || '', lng: round6(dest.lng), lat: round6(dest.lat), t: Date.now(), n: 1 });
   P.recent.sort((a, b) => b.t - a.t); P.recent = P.recent.slice(0, 30); store.set('recent', P.recent);
 }
@@ -185,7 +185,7 @@ document.head.appendChild(css);
 
 /* ---------- chips under the search box + quick list when the search box is empty ---------- */
 const top = $('top');
-const chips = document.createElement('div'); chips.id = 'plChips'; chips.setAttribute('role', 'toolbar'); chips.setAttribute('aria-label', 'My places');
+const chips = document.createElement('div'); chips.id = 'plChips'; chips.setAttribute('role', 'toolbar'); chips.setAttribute('aria-label', L('My places', 'Mes lieux'));
 const drop = document.createElement('div'); drop.id = 'plDrop'; drop.hidden = true;
 top.appendChild(drop); top.appendChild(chips);
 function renderChips() {
@@ -264,7 +264,7 @@ saveBtn.addEventListener('click', () => {
 });
 
 /* ---------- save / edit sheet ---------- */
-const setEl = document.createElement('section'); setEl.id = 'plSet'; setEl.className = 'card'; setEl.hidden = true; setEl.setAttribute('aria-label', 'Save place');
+const setEl = document.createElement('section'); setEl.id = 'plSet'; setEl.className = 'card'; setEl.hidden = true; setEl.setAttribute('aria-label', L('Save place', 'Enregistrer le lieu'));
 document.body.appendChild(setEl);
 let SET = null;
 function openSet(o) { // o.place = edit a saved place, o.at = save a spot, o.kind = preselect
@@ -275,7 +275,7 @@ function openSet(o) { // o.place = edit a saved place, o.at = save a spot, o.kin
 function closeSet() { setEl.hidden = true; SET = null; }
 function renderSet() {
   const s = SET, at = s.at, named = !ONE.includes(s.kind);
-  setEl.innerHTML = `<div class="npHead"><b>${s.place ? L('Edit place', 'Modifier le lieu') : L('Save this place', 'Enregistrer ce lieu')}</b><button class="npIcon" data-x aria-label="Close">&times;</button></div>
+  setEl.innerHTML = `<div class="npHead"><b>${s.place ? L('Edit place', 'Modifier le lieu') : L('Save this place', 'Enregistrer ce lieu')}</b><button class="npIcon" data-x aria-label="${L('Close', 'Fermer')}">&times;</button></div>
   <p class="muted" style="margin:0 2px">${esc([at.name, at.addr].filter(Boolean).join(', ') || `${at.lat.toFixed(5)}, ${at.lng.toFixed(5)}`)}</p>
   <div class="plKinds">${Object.keys(KIND).map(k => `<button data-k="${k}" style="--cc:${KIND[k].c}" aria-pressed="${k === s.kind}"><span>${KIND[k].i}</span>${kname(k)}</button>`).join('')}</div>
   ${named ? `<label class="muted small">${s.kind === 'friend' ? L('Friend\u2019s name', 'Nom de l\u2019ami') : L('Name', 'Nom')}<input type="text" id="plLabel" maxlength="40" value="${esc(s.label || (s.kind === 'fav' && !s.place ? at.name || '' : ''))}" placeholder="${s.kind === 'friend' ? L('e.g. Marc, Mom, Julie', 'ex. Marc, Maman, Julie') : L('e.g. Gym, Grocery, Cottage', 'ex. Gym, Épicerie, Chalet')}"></label>` : ''}
@@ -303,7 +303,7 @@ setEl.addEventListener('click', e => {
 function askWhere(kind, label) {
   SET = null; setEl.hidden = false;
   const m = me();
-  setEl.innerHTML = `<div class="npHead"><b>${KIND[kind].i} ${L('Set', 'Définir')} ${esc(label || kname(kind))}</b><button class="npIcon" data-x aria-label="Close">&times;</button></div>
+  setEl.innerHTML = `<div class="npHead"><b>${KIND[kind].i} ${L('Set', 'Définir')} ${esc(label || kname(kind))}</b><button class="npIcon" data-x aria-label="${L('Close', 'Fermer')}">&times;</button></div>
   ${kind === 'friend' && !label ? `<label class="muted small">${L('Friend\u2019s name', 'Nom de l\u2019ami')}<input type="text" id="plLabel" maxlength="40" placeholder="${L('e.g. Marc, Mom, Julie', 'ex. Marc, Maman, Julie')}"></label>` : ''}
   <div class="plWhere">
     <button data-w="here"${m ? '' : ' disabled style="opacity:.5"'}><span>📍</span>${L('I\u2019m here now', 'Je suis ici')}${m && S.pos.acc ? ` <small class="muted">±${Math.round(S.pos.acc)} m</small>` : ''}</button>
@@ -344,7 +344,7 @@ function pickOnMap(kind, label) {
 }
 
 /* ---------- My places panel ---------- */
-const panel = document.createElement('section'); panel.id = 'plPanel'; panel.className = 'card'; panel.hidden = true; panel.setAttribute('aria-label', 'My places');
+const panel = document.createElement('section'); panel.id = 'plPanel'; panel.className = 'card'; panel.hidden = true; panel.setAttribute('aria-label', L('My places', 'Mes lieux'));
 document.body.appendChild(panel);
 function openPanel(focus) {
   window.gpsNearby?.close?.(); window.gpsSafety?.close?.();
@@ -354,7 +354,7 @@ function openPanel(focus) {
 function closePanel() { panel.hidden = true; document.body.classList.remove('plOn'); }
 function closeAll() { closePanel(); closeSet(); drop.hidden = true; }
 const btns = (p, setKind) => setKind ? `<div class="plBtns"><button data-act="set" data-k="${setKind}">${L('Set', 'Définir')}</button></div>`
-  : `<div class="plBtns"><button class="go" data-act="go" data-id="${p.id}">${L('Go', 'Aller')}</button><button class="dots" data-act="edit" data-id="${p.id}" aria-label="Edit">⋯</button></div>`;
+  : `<div class="plBtns"><button class="go" data-act="go" data-id="${p.id}">${L('Go', 'Aller')}</button><button class="dots" data-act="edit" data-id="${p.id}" aria-label="${L('Edit', 'Modifier')}">⋯</button></div>`;
 function guess(v) { // what a place you often stay at probably is
   const night = [...v.h.slice(20), ...v.h.slice(0, 6)].reduce((a, b) => a + b, 0), day = v.h.slice(8, 17).reduce((a, b) => a + b, 0);
   if (v.n >= 3 && night / v.n >= 0.5 && !home()) return 'home';
@@ -366,7 +366,7 @@ function renderPanel() {
   const often = P.visits.filter(v => v.n >= 2 && !saved.some(p => hav(ll(p), ll(v)) < 120)).sort((a, b) => b.n - a.n).slice(0, 5);
   const rec = P.recent.slice(0, 8);
   const pr = P.prefs, chk = (k, en, f, sen, sf) => `<label class="plPref"><input type="checkbox" data-pref="${k}"${pr[k] ? ' checked' : ''}><span>${L(en, f)}${sen ? `<small>${L(sen, sf)}</small>` : ''}</span></label>`;
-  panel.innerHTML = `<div class="npHead"><b>${L('My places', 'Mes lieux')}</b><button class="npIcon" data-act="close" aria-label="Close">&times;</button></div>
+  panel.innerHTML = `<div class="npHead"><b>${L('My places', 'Mes lieux')}</b><button class="npIcon" data-act="close" aria-label="${L('Close', 'Fermer')}">&times;</button></div>
   ${ONE.map(k => { const p = one(k); return p ? rowHTML(p, btns(p)) : rowHTML({ kind: k, id: '', lng: 0, lat: 0, name: '', addr: '' }, btns(null, k), 'grey').replace(/<small>.*?<\/small>/, `<small>${L('Not set yet', 'Pas encore défini')}</small>`); }).join('')}
   <h3 data-sec="friend">${KIND.friend.i} ${L('Friends', 'Amis')}</h3>
   ${friends.map(p => rowHTML(p, btns(p))).join('') || `<p class="plHint">${L('Save where your friends and family live, then go there in one tap.', 'Enregistrez où vivent vos amis et votre famille, puis allez-y en un toucher.')}</p>`}
@@ -376,7 +376,7 @@ function renderPanel() {
   <button class="plAdd" data-act="set" data-k="fav">+ ${L('Add a favourite', 'Ajouter un favori')}</button>
   ${often.length ? `<h3>🧠 ${L('Places you go often', 'Lieux fréquents')}</h3><p class="plHint">${L('Learned on this device from where you stay a while.', 'Appris sur cet appareil là où vous restez un moment.')}</p>` + often.map((v, i) => { const g = guess(v);
     return rowHTML({ ...v, name: v.name || L('Unnamed place', 'Lieu sans nom') }, `<div class="plBtns"><button class="go" data-act="vsave" data-i="${P.visits.indexOf(v)}" data-g="${g || 'fav'}">${g ? KIND[g].i + ' ' + kname(g) : '☆ ' + L('Save', 'Enregistrer')}</button></div>`, '📍').replace('</small>', ` · <em>${v.n}× ${g ? '· ' + L('looks like ', 'semble être ') + kname(g) : ''}</em></small>`); void i; }).join('') : ''}
-  ${rec.length ? `<h3>🕘 ${L('Recent', 'Récents')}</h3>` + rec.map((r, i) => rowHTML(r, `<div class="plBtns"><button class="go" data-act="rgo" data-i="${i}">${L('Go', 'Aller')}</button><button class="dots" data-act="rsave" data-i="${i}" aria-label="Save">☆</button></div>`, '🕘')).join('') + `<button class="plAdd" data-act="clearrec" style="color:var(--muted)">${L('Clear recent places', 'Effacer les récents')}</button>` : ''}
+  ${rec.length ? `<h3>🕘 ${L('Recent', 'Récents')}</h3>` + rec.map((r, i) => rowHTML(r, `<div class="plBtns"><button class="go" data-act="rgo" data-i="${i}">${L('Go', 'Aller')}</button><button class="dots" data-act="rsave" data-i="${i}" aria-label="${L('Save', 'Enregistrer')}">☆</button></div>`, '🕘')).join('') + `<button class="plAdd" data-act="clearrec" style="color:var(--muted)">${L('Clear recent places', 'Effacer les récents')}</button>` : ''}
   <h3>⚙️ ${L('Preferences', 'Préférences')}</h3>
   ${chk('avoidTolls', 'Avoid tolls', 'Éviter les péages', 'Car routes', 'Itinéraires en voiture')}
   ${chk('avoidHighways', 'Avoid highways', 'Éviter les autoroutes', 'Takes local roads instead', 'Prend les routes locales')}
@@ -469,7 +469,7 @@ async function suggest() {
     if (j.code === 'Ok') eta = `${fmtT(j.routes[0].duration)} · ${fmtD(j.routes[0].distance)}`;
   } catch {}
   if (!parked()) { smartDone = false; return; }
-  smart.innerHTML = `<span class="plBadge" style="--cc:${KIND[t.kind].c}">${KIND[t.kind].i}</span><div class="plMain"><b>${ask}</b><small>${esc(eta || sub(t))}</small></div><div class="plBtns"><button class="go">${L('Go', 'Aller')}</button></div><button class="x" aria-label="Dismiss">&times;</button>`;
+  smart.innerHTML = `<span class="plBadge" style="--cc:${KIND[t.kind].c}">${KIND[t.kind].i}</span><div class="plMain"><b>${ask}</b><small>${esc(eta || sub(t))}</small></div><div class="plBtns"><button class="go">${L('Go', 'Aller')}</button></div><button class="x" aria-label="${L('Dismiss', 'Ignorer')}">&times;</button>`;
   smart.hidden = false; document.body.classList.add('plSmartOn');
   const hide = () => { smart.hidden = true; document.body.classList.remove('plSmartOn'); };
   smart.querySelector('.go').onclick = () => { hide(); go(t); };

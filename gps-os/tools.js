@@ -20,7 +20,7 @@ const fr = () => /^fr/.test(window.gpsI18n?.lang || document.documentElement.lan
 const L = (en, f) => (fr() && f ? f : en);
 const hav = (a, b) => { const R = 6371e3, r = Math.PI / 180, dl = (b[1] - a[1]) * r, dn = (b[0] - a[0]) * r;
   const x = Math.sin(dl / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
-const fmtD = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.max(10, Math.round(m / 10) * 10) + ' m';
+const fmtD = m => m >= 1000 ? gpsDec((m / 1000).toFixed(m >= 10000 ? 0 : 1)) + ' km' : Math.max(10, Math.round(m / 10) * 10) + ' m';
 const money = v => (fr() ? (Math.round(v * 100) / 100).toFixed(2).replace('.', ',') + ' $' : '$' + (Math.round(v * 100) / 100).toFixed(2));
 const here = () => S.pos ? [S.pos.lng, S.pos.lat] : (c => [c.lng, c.lat])(map.getCenter());
 const toast = (m, ms) => window.gpsToast?.(m, ms);
@@ -337,7 +337,7 @@ const SRC = 'gpsnear';
 const fc = () => ({ type: 'FeatureCollection', features: (T.open ? visible() : []).map((it, i) => {
   const pr = price(it), cheap = T.cat === 'gas' && pr != null && T.min != null && pr <= T.min + 0.05;
   const dear = T.cat === 'gas' && pr != null && T.max != null && T.max - T.min > 3 && pr >= T.max - (T.max - T.min) * 0.2;
-  const label = T.cat === 'gas' ? (pr != null ? pr.toFixed(1) + '¢' : (it.brand || '⛽').slice(0, 14)) : T.cat === 'park' ? (it.free ? 'P · ' + L('Free', 'Gratuit') : it.paid ? 'P · $' : 'P') : (it.name || '').slice(0, 18);
+  const label = T.cat === 'gas' ? (pr != null ? gpsDec(pr.toFixed(1)) + '¢' : (it.brand || '⛽').slice(0, 14)) : T.cat === 'park' ? (it.free ? 'P · ' + L('Free', 'Gratuit') : it.paid ? 'P · $' : 'P') : (it.name || '').slice(0, 18);
   const col = it.hot ? 'hot' : cheap ? 'green' : dear ? 'red' : T.cat;
   return { type: 'Feature', geometry: { type: 'Point', coordinates: [it.lng, it.lat] }, properties: { id: it.id, t: label, img: 'np-' + col, c: COLORS[col] || '#0a5cff', r: it.id === T.sel ? -1 : i } };
 }) });
@@ -372,11 +372,11 @@ for (const id of ['near-pill', 'near-dot']) {
 }
 
 /* ---------------- panel ---------------- */
-const panel = document.createElement('section'); panel.id = 'nearPanel'; panel.className = 'card'; panel.hidden = true; panel.setAttribute('aria-label', 'Nearby');
-panel.innerHTML = `<div class="npHead"><b id="npTitle"></b><button id="npRefresh" class="npIcon" aria-label="Refresh" title="Refresh">&#8635;</button><button id="npClose" class="npIcon" aria-label="Close">&times;</button></div>
+const panel = document.createElement('section'); panel.id = 'nearPanel'; panel.className = 'card'; panel.hidden = true; panel.setAttribute('aria-label', L('Nearby', 'À proximité'));
+panel.innerHTML = `<div class="npHead"><b id="npTitle"></b><button id="npRefresh" class="npIcon" aria-label="${L('Refresh', 'Actualiser')}" title="${L('Refresh', 'Actualiser')}">&#8635;</button><button id="npClose" class="npIcon" aria-label="${L('Close', 'Fermer')}">&times;</button></div>
 <div id="npStop" class="npCar" hidden></div><div id="npChips" role="tablist"></div><div id="npCtx" class="seg"></div><div id="npOpts"></div><p id="npInfo" class="muted small"></p><ul id="npList"></ul><div id="npDriver" hidden></div>`;
 document.body.appendChild(panel);
-const fab = document.createElement('button'); fab.id = 'btnNear'; fab.className = 'fab'; fab.title = 'Nearby'; fab.setAttribute('aria-label', 'Nearby: gas, food, parking, driver tools');
+const fab = document.createElement('button'); fab.id = 'btnNear'; fab.className = 'fab'; fab.title = L('Nearby', 'À proximité'); fab.setAttribute('aria-label', L('Nearby: gas, food, parking, driver tools', 'À proximité : essence, restos, stationnement, outils du chauffeur'));
 fab.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 3h8a1 1 0 0 1 1 1v7h1a2 2 0 0 1 2 2v3a1 1 0 0 0 2 0V8.4l-2.3-2.3 1.4-1.4 2.6 2.6c.2.2.3.5.3.7v8a3 3 0 0 1-6 0v-3h-1v6h1v2H3v-2h1V4a1 1 0 0 1 1-1Zm1 2v5h6V5H6Z"/></svg>';
 $('tools').insertBefore(fab, $('btnLocate'));
 fab.addEventListener('click', () => (T.open ? close() : open()));
@@ -436,10 +436,10 @@ function renderOpts() {
     bindSeg('npFood', v => { T.foodKind = v; render(); draw(); });
   } else if (T.cat === 'park') {
     const car = store.get('parkedCar', null), meter = store.get('parkMeter', null);
-    o.innerHTML = `<div class="npPark">${car ? `<div class="npCar"><b>🚗 ${L('Your car', 'Votre auto')}</b> <span class="muted">${L('parked', 'stationnée')} ${new Date(car.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${S.pos ? ' · ' + fmtD(hav(here(), [car.lng, car.lat])) : ''}</span>
+    o.innerHTML = `<div class="npPark">${car ? `<div class="npCar"><b>🚗 ${L('Your car', 'Votre auto')}</b> <span class="muted">${L('parked', 'stationnée')} ${new Date(car.t).toLocaleTimeString(L([], 'fr-CA'), { hour: '2-digit', minute: '2-digit' })}${S.pos ? ' · ' + fmtD(hav(here(), [car.lng, car.lat])) : ''}</span>
       <div class="btnrow"><button class="primary" id="npWalk">${L('Walk back to it', 'Y retourner à pied')}</button><button class="ghost" id="npForget">${L('Forget', 'Oublier')}</button></div></div>`
       : `<button class="wide" id="npParked">📍 ${L('I parked here (remember my car)', 'Je suis stationné ici (retenir mon auto)')}</button>`}
-      <div class="npMeter"><span class="muted small">${meter ? L('Meter reminder at ', 'Rappel parcomètre à ') + new Date(meter.end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : L('Meter reminder:', 'Rappel parcomètre :')}</span>
+      <div class="npMeter"><span class="muted small">${meter ? L('Meter reminder at ', 'Rappel parcomètre à ') + new Date(meter.end).toLocaleTimeString(L([], 'fr-CA'), { hour: '2-digit', minute: '2-digit' }) : L('Meter reminder:', 'Rappel parcomètre :')}</span>
       ${[30, 60, 120, 180].map(m => `<button class="chip" data-m="${m}">${m < 60 ? m + ' min' : m / 60 + ' h'}</button>`).join('')}${meter ? `<button class="chip" data-m="0">✕</button>` : ''}</div>
       <label class="row"><input type="checkbox" id="npFree" ${T.freeOnly ? 'checked' : ''}> ${L('Free parking only', 'Stationnement gratuit seulement')}</label></div>`;
     $('npParked')?.addEventListener('click', () => { const p = S.pos; if (!p) { toast(L('Turn on location first (target button).', 'Activez d\'abord la localisation (bouton cible).')); return; } store.set('parkedCar', { lng: p.lng, lat: p.lat, t: Date.now() }); carMark(); renderOpts(); toast(L('Car position saved. Find it here later.', 'Position de l\'auto enregistrée.')); });
@@ -461,7 +461,7 @@ function detailLine(it) {
   const t = it.tags || {}, bits = [];
   if (it.kind === 'food') {
     const op = openNow(t.opening_hours); if (op === true) bits.push(`<em class="ok">${L('Open now', 'Ouvert')}</em>`); else if (op === false) bits.push(`<em class="no">${L('Closed', 'Fermé')}</em>`);
-    if (t.cuisine) bits.push(esc(t.cuisine.split(';').slice(0, 2).join(', ').replace(/_/g, ' ')));
+    if (t.cuisine) bits.push(esc(t.cuisine.split(';').slice(0, 2).map(x => gpsKind(x.trim())).join(', ')));
     if (t.drive_through === 'yes') bits.push(L('Drive-thru', 'Service à l\'auto'));
     if (t.amenity === 'fast_food') bits.push(L('Fast food', 'Rapide')); else if (t.amenity === 'cafe') bits.push(L('Café', 'Café'));
   } else if (it.kind === 'park') {
@@ -507,13 +507,13 @@ function render() {
   if (T.cat === 'driver') return;
   const I = visible();
   $('npList').innerHTML = I.map((it, i) => {
-    const pr = price(it), others = it.prices ? Object.entries(it.prices).filter(([k, v]) => k !== T.fuel && v.v != null).map(([k, v]) => `${esc(FUELS[k] ? L(FUELS[k][0], FUELS[k][1]) : v.label)} ${v.v.toFixed(1)}`).join(' · ') : '';
+    const pr = price(it), others = it.prices ? Object.entries(it.prices).filter(([k, v]) => k !== T.fuel && v.v != null).map(([k, v]) => `${esc(FUELS[k] ? L(FUELS[k][0], FUELS[k][1]) : v.label)} ${gpsDec(v.v.toFixed(1))}`).join(' · ') : '';
     const cheap = pr != null && T.min != null && pr <= T.min + 0.05;
     const deal = T.cat === 'gas' && T.sort === 'deal' && i === 0 && pr != null;
     return `<li data-id="${it.id}" class="${it.id === T.sel ? 'sel' : ''}"><div class="npRow"><span class="npBadge" style="--cc:${COLORS[cheap ? 'green' : T.cat]}">${CAT[T.cat].ic}</span>
       <div class="npMain"><b>${esc(it.name)}${deal ? ` <i class="tag">${L('Best deal', 'Meilleur choix')}</i>` : cheap ? ` <i class="tag green">${L('Cheapest', 'Moins cher')}</i>` : ''}</b>
       <small>${detailLine(it)}</small><small class="muted">${where(it)}${others ? ' · ' + others : ''}</small></div>
-      ${T.cat === 'gas' ? `<div class="npPrice ${cheap ? 'green' : ''}">${pr != null ? `${pr.toFixed(1)}<small>¢/L</small>` : '<small>–</small>'}</div>` : ''}</div>
+      ${T.cat === 'gas' ? `<div class="npPrice ${cheap ? 'green' : ''}">${pr != null ? `${gpsDec(pr.toFixed(1))}<small>¢/L</small>` : '<small>–</small>'}</div>` : ''}</div>
       ${it.id === T.sel ? actions(it) : ''}</li>`;
   }).join('');
   for (const li of $('npList').children) li.addEventListener('click', e => { if (e.target.closest('button')) return; select(li.dataset.id, false); });
@@ -559,7 +559,7 @@ let carMk = null;
 function carMark() {
   const c = store.get('parkedCar', null);
   if (!c) { carMk?.remove(); carMk = null; return; }
-  if (!carMk) { const el = document.createElement('div'); el.className = 'carPin'; el.innerHTML = '<span>🚗</span>'; el.title = 'Your car';
+  if (!carMk) { const el = document.createElement('div'); el.className = 'carPin'; el.innerHTML = '<span>🚗</span>'; el.title = L('Your car', 'Votre auto');
     el.addEventListener('click', () => open('park')); carMk = new maplibregl.Marker({ element: el, anchor: 'bottom' }); }
   carMk.setLngLat([c.lng, c.lat]).addTo(map);
 }
@@ -667,16 +667,16 @@ function renderDriver() {
   const st = shiftStats(), trip = shift?.tripOn;
   el.innerHTML = `
   <div class="drvCard ${shift ? 'on' : ''}">
-    ${shift ? `<div class="drvTop"><span class="live"></span><b>${L('On shift', 'En service')}</b><span class="muted">${L('since', 'depuis')} ${new Date(shift.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>
+    ${shift ? `<div class="drvTop"><span class="live"></span><b>${L('On shift', 'En service')}</b><span class="muted">${L('since', 'depuis')} ${new Date(shift.start).toLocaleTimeString(L([], 'fr-CA'), { hour: '2-digit', minute: '2-digit' })}</span></div>
     <div class="drvGrid">
       <div><small>${L('Time', 'Temps')}</small><b>${hm(st.hours)}</b></div>
       <div><small>${L('Trips', 'Courses')}</small><b>${shift.trips.length}</b></div>
-      <div><small>km</small><b>${shift.km.toFixed(1)}</b></div>
+      <div><small>km</small><b>${gpsDec(shift.km.toFixed(1))}</b></div>
       <div><small>${L('Earned', 'Gagné')}</small><b>${money(st.earn)}</b></div>
       <div><small>${L('Fuel (est.)', 'Essence (est.)')}</small><b>−${money(st.fuel)}</b></div>
       <div class="hl"><small>${L('Net / hour', 'Net / heure')}</small><b>${money(st.perH)}</b></div>
     </div>
-    ${trip ? `<div class="drvTrip"><b>${L('Trip in progress', 'Course en cours')}</b> · ${Math.round((Date.now() - trip.t0) / 60e3)} min · ${(shift.km - trip.km0).toFixed(1)} km
+    ${trip ? `<div class="drvTrip"><b>${L('Trip in progress', 'Course en cours')}</b> · ${Math.round((Date.now() - trip.t0) / 60e3)} min · ${gpsDec((shift.km - trip.km0).toFixed(1))} km
       <div class="drvEnd"><label>${L('Fare', 'Tarif')} $<input id="drvFare" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></label><label>${L('Tip', 'Pourboire')} $<input id="drvTip" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></label></div>
       ${seg('drvType', [['ride', L('Ride', 'Course')], ['taxi', 'Taxi'], ['delivery', L('Delivery', 'Livraison')], ['other', L('Other', 'Autre')]], store.get('drvType', 'ride'))}
       <button class="wide" id="drvTripEnd">${L('End trip and save', 'Terminer et enregistrer')}</button></div>`
@@ -733,7 +733,7 @@ async function waitingSpots(h) {
 }
 function shiftHistoryHtml() {
   const hist = store.get('drvHist', []).slice(0, 5); if (!hist.length) return '';
-  return `<ul class="drvHist">${hist.map(s => { const st = shiftStats(s); return `<li><b>${new Date(s.start).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</b> ${hm(st.hours)} · ${s.trips.length} ${L('trips', 'courses')} · ${s.km.toFixed(0)} km · ${money(st.earn)} · <b>${money(st.perH)}/h</b></li>`; }).join('')}</ul>`;
+  return `<ul class="drvHist">${hist.map(s => { const st = shiftStats(s); return `<li><b>${new Date(s.start).toLocaleDateString(L([], 'fr-CA'), { weekday: 'short', month: 'short', day: 'numeric' })}</b> ${hm(st.hours)} · ${s.trips.length} ${L('trips', 'courses')} · ${s.km.toFixed(0)} km · ${money(st.earn)} · <b>${money(st.perH)}/h</b></li>`; }).join('')}</ul>`;
 }
 function csv() {
   const rows = [['shift_start', 'trip_start', 'trip_end', 'minutes', 'km', 'type', 'fare', 'tip', 'shift_km_total']];
