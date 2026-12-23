@@ -1328,7 +1328,7 @@ async function routeTo(dest, quiet, via) {
         // your preferences (My places → Preferences): avoid tolls, highways or ferries (places.js, Valhalla)
         if (window.gpsPlaces?.avoiding()) try { j = stop ? await avoidVia(from, stop, dest) : await gpsPlaces.planAvoid(from, dest); tag = ' · ' + gpsPlaces.avoidText(); } catch {}
         if (!j && !stop && S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest); } catch {}
-        if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); } catch {}
+        if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); const m = j.code === 'Ok' && await stayOnMain(j.routes[0]); if (m) j.routes[0] = m; } catch {}
         return j;
       })();
       // bars on the phone but nothing coming through: with saved streets, stop waiting after 9 s and plan on the device
@@ -1356,6 +1356,41 @@ async function routeTo(dest, quiet, via) {
     if (stop) return routeTo(dest, quiet, false); // no way through the stop from here: at least the way to the destination
     toast((navigator.onLine ? 'No route found: ' : '') + err.message, 5500); }
 }
+/* An exit that only leads back to the same highway (side lanes beside the 40 in Québec, exit 310) can be a second
+   "faster" for the route server. Drivers stay on the main road, so the same route is made again without that exit.
+   Gives a changed copy, or null when there is nothing to change. Closures and traffic still decide (traffic.js). */
+async function stayOnMain(r0, ms = S.nav ? 1800 : 3500) { // under way, a new route must not wait for this
+  if (S.mode !== 'car' || !r0?.legs || !r0.legs.some(l => l.steps.some(s => s.maneuver.type === 'off ramp'))) return null;
+  const r = structuredClone(r0), stop = Date.now() + ms, base = ROUTER('car'), len = c => c.reduce((a, p, i) => a + (i ? gDist(c[i - 1], p) : 0), 0);
+  const get = async u => { const left = stop - Date.now(); if (left < 200) throw 0; const j = await (await fetch(u, { signal: AbortSignal.timeout(left) })).json(); if (j.code !== 'Ok') throw 0; return j; };
+  const cut = (c, m) => { let k = 0, d = 0; while (k < c.length - 1 && d < m) d += gDist(c[k], c[++k]); return k; }; // first point at least m metres along
+  let done = 0, tries = 0;
+  for (const leg of r.legs) for (let i = 1; i < leg.steps.length - 1 && tries < 4; i++) {
+    const st = leg.steps, prev = st[i - 1]; if (st[i].maneuver.type !== 'off ramp' || !prev.name || prev.distance < 40) continue;
+    let j = i, side = 0; do side += st[j++].distance; while (j < st.length - 1 && side <= 5000 && st[j].name !== prev.name);
+    if (side > 5000 || st[j].name !== prev.name || st[j].maneuver.type === 'arrive' || st[j].distance < 40) continue;
+    tries++;
+    try {
+      const way = st.slice(i, j).flatMap(s => s.geometry.coordinates), m = Math.max(1, cut(way, len(way) / 2)), back = [...prev.geometry.coordinates].reverse(), on = st[j].geometry.coordinates;
+      const ia = prev.geometry.coordinates.length - 1 - cut(back, 150), ib = cut(on, 150), A = prev.geometry.coordinates[ia], B = on[ib], b = Math.round(gBrg(way[m - 1], way[m]) + 360) % 360;
+      const near = (await get(`${base.replace('/route/', '/nearest/')}${way[m]}?number=12&bearings=${b},35`)).waypoints.find(w => w.name === prev.name && w.distance < 250); if (!near) continue;
+      const q = (await get(`${base}${A};${near.location};${B}?overview=full&geometries=geojson&steps=true&bearings=;${b},35;`)).routes[0], qs = q.legs.flatMap(l => l.steps);
+      const cutA = len(prev.geometry.coordinates.slice(ia)), cutB = len(on.slice(0, ib + 1)), ta = prev.duration * cutA / (prev.distance || 1), tb = st[j].duration * cutB / (st[j].distance || 1);
+      const time = st.slice(i, j).reduce((a, s) => a + s.duration, 0) + ta + tb;
+      if (qs.some(s => !['depart', 'arrive', 'new name'].includes(s.maneuver.type) || (s.name && s.name !== prev.name)) || q.distance > (side + cutA + cutB) * 1.15 + 100 || q.duration > time + 20) continue;
+      prev.geometry = { type: 'LineString', coordinates: [...prev.geometry.coordinates.slice(0, ia + 1), ...qs.flatMap(s => s.geometry.coordinates), ...on.slice(ib)] };
+      prev.intersections = [...(prev.intersections || []), ...qs.flatMap(s => s.maneuver.type === 'new name' ? s.intersections : (s.intersections || []).slice(1)), ...(st[j].intersections || []).slice(1)];
+      const dd = q.distance - side - cutA - cutB, dt = q.duration - time;
+      prev.distance += side + st[j].distance + dd; prev.duration += st.slice(i, j + 1).reduce((a, s) => a + s.duration, 0) + dt;
+      leg.distance += dd; leg.duration += dt; r.distance += dd; r.duration += dt;
+      st.splice(i, j - i + 1); i--; done++;
+    } catch {}
+  }
+  if (!done) return null;
+  r.geometry = { type: 'LineString', coordinates: r.legs.flatMap(l => l.steps.flatMap(s => s.geometry.coordinates)).filter((p, i, c) => !i || p[0] !== c[i - 1][0] || p[1] !== c[i - 1][1]) };
+  return r;
+}
+window.gpsStayOnMain = stayOnMain;
 /* Ramps say where they go. A ramp has no name of its own in the map, so it borrows the road, number and signs
    ("toward Saguenay / Alma") of the road it leads to. A ramp taken from a city street is a plain turn at a
    junction, not a highway exit: it is told as "Turn right onto Autoroute Laurentienne", without the exit picture. */

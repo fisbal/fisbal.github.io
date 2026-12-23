@@ -255,6 +255,8 @@ async function plan(from, dest) {
     live ? ttBest(a, b).catch(() => null) : null
   ]);
   const cands = j.routes.map(r => ({ r, src: 'osrm' }));
+  // the best route without exits that only lead back to the same highway, judged on traffic and closures like the others
+  try { const m = await window.gpsStayOnMain?.(j.routes[0]); if (m) cands.unshift({ r: m, src: 'osrm', stay: 30 }); } catch {}
   for (const c of cands) c.hits = hits(c.r.geometry.coordinates, feats);
   if (cands.every(c => c.hits.some(h => h.kind === 'closed'))) {
     const closed = [...new Set(cands.flatMap(c => c.hits.filter(h => h.kind === 'closed')))];
@@ -273,7 +275,7 @@ async function plan(from, dest) {
       try { const r = await guided(tb); const c = { r, src: 'tomtom', hits: hits(r.geometry.coordinates, feats) }; await score(c); cands.push(c); } catch {}
     }
   }
-  cands.sort((x, y) => x.time - y.time);
+  cands.sort((x, y) => (x.time - (x.stay || 0)) - (y.time - (y.stay || 0)));
   // drop near-duplicates of a faster route
   const keep = [];
   for (const c of cands) if (!keep.some(k => share(c.r.geometry.coordinates, k.r.geometry.coordinates) > 0.9)) keep.push(c);
