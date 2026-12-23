@@ -1002,7 +1002,7 @@ function hideResults() { $('results').hidden = true; results = []; sel = -1; }
 let photonDown = 0; // when the search server last failed: tried again after 30 s
 async function nominatim(q, c) {
   const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=7&q=${encodeURIComponent(q)}&viewbox=${c.lng - 1},${c.lat + 1},${c.lng + 1},${c.lat - 1}`;
-  const j = await (await fetch(url)).json();
+  const j = await (await fetch(url, { signal: AbortSignal.timeout(6000) })).json();
   results = j.map(f => ({ name: f.name || f.display_name.split(',')[0], addr: f.display_name.split(',').slice(1, 4).join(',').trim(), lng: +f.lon, lat: +f.lat }));
   sel = -1; renderResults();
 }
@@ -1016,17 +1016,21 @@ async function search(submitted) {
   if (mine.length) { results = mine; sel = -1; renderResults(); }
   const offline = async () => { const r = [...mine, ...(await window.gpsOffline?.search(q, c) || [])]; if (r.length) { if ($('q').value.trim() === q) { results = r; sel = -1; renderResults(); } return true; } return false; };
   if (!navigator.onLine) { if (!(await offline())) { results = []; renderResults(); toast('No connection, and no saved area has that name. Download areas in Layers → Offline maps.'); } return; }
-  if (Date.now() - photonDown < 30e3) { if (submitted) { try { await nominatim(q, c); } catch { if (!(await offline())) toast('Search needs a connection'); } } return; }
+  if (Date.now() - photonDown < 30e3) { if (submitted) { try { await nominatim(q, c); } catch { if (!(await offline())) toast('Search needs a connection'); } } else await offline(); return; }
   const lang = (navigator.language || 'en').slice(0, 2);
   const url = `${PHOTON}/api/?q=${encodeURIComponent(q)}&limit=7&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}${['en', 'de', 'fr', 'it'].includes(lang) ? '&lang=' + lang : ''}`;
+  let slow = 0;
   try {
-    const r = await fetch(url, { signal: searchCtl.signal });
-    const j = await r.json();
+    // a weak signal must not leave the search hanging: after 4 s the saved maps answer instead
+    const ctl = searchCtl; slow = setTimeout(() => ctl.abort(new DOMException('slow', 'TimeoutError')), 4000);
+    const r = await fetch(url, { signal: ctl.signal });
+    const j = await r.json(); clearTimeout(slow);
     results = [...mine, ...(j.features || []).map(f => ({ name: f.properties.name || f.properties.street || q, addr: describe(f.properties), lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], extent: f.properties.extent }))];
     sel = -1; renderResults();
   } catch (err) {
+    clearTimeout(slow);
     if (err.name === 'AbortError') return;
-    if (!navigator.onLine || await offline()) return;
+    if (await offline() || !navigator.onLine) return;
     photonDown = Date.now(); toast('Switching to backup search: press Enter to search');
     if (submitted) try { await nominatim(q, c); } catch {}
   }
@@ -1067,6 +1071,7 @@ function pick(r) {
   else map.flyTo({ center: [r.lng, r.lat], zoom: 16.5, pitch: 55, duration: 1500 });
 }
 function showPlace(r) {
+  $('wmAsk')?.remove(); // the Wi-Fi question sat on top of Directions; it comes back later by itself
   S.place = r; S.follow = false; $('btnLocate').classList.remove('follow');
   pin.setLngLat([r.lng, r.lat]).addTo(map);
   $('placeName').textContent = r.name; $('placeAddr').textContent = r.addr || `${r.lat.toFixed(5)}, ${r.lng.toFixed(5)}`;
@@ -1126,19 +1131,27 @@ async function routeTo(dest, quiet) {
   if ((S.mode === 'transit' || S.mode === 'plane') && window.gpsModes) return gpsModes.plan(from, dest, fromLabel, quiet);
   const url = `${ROUTER(S.mode)}${from.lng},${from.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true${moving ? `&bearings=${Math.round(hdg)},60;` : ''}`;
   try {
-    let j = null;
+    let j = null, asked = null, tag = '';
+    const saved = !!window.gpsOffline && !!(gpsOffline.areas().length || window.gpsWorld?.hasStreets?.());
     if (navigator.onLine) {
-      // cars: up to 3 routes timed with live traffic, closures and road works; the fastest wins (traffic.js)
-      // your preferences (My places → Preferences): avoid tolls, highways or ferries (places.js, Valhalla)
-      if (window.gpsPlaces?.avoiding()) try { j = await gpsPlaces.planAvoid(from, dest); fromLabel += ' · ' + gpsPlaces.avoidText(); } catch {}
-      if (!j && S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest); } catch {}
-      if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); } catch {}
+      asked = (async () => {
+        let j = null;
+        // cars: up to 3 routes timed with live traffic, closures and road works; the fastest wins (traffic.js)
+        // your preferences (My places → Preferences): avoid tolls, highways or ferries (places.js, Valhalla)
+        if (window.gpsPlaces?.avoiding()) try { j = await gpsPlaces.planAvoid(from, dest); tag = ' · ' + gpsPlaces.avoidText(); } catch {}
+        if (!j && S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest); } catch {}
+        if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); } catch {}
+        return j;
+      })();
+      // bars on the phone but nothing coming through: with saved streets, stop waiting after 9 s and plan on the device
+      j = await (saved ? Promise.race([asked, new Promise(r => setTimeout(r, 9000))]) : asked) || null;
+      if (j) fromLabel += tag;
     }
     if (!j || j.code !== 'Ok') {
       // no connection (or the route server is down): plan the trip on this device from the saved maps
-      if (!window.gpsOffline || !(gpsOffline.areas().length || window.gpsWorld?.hasStreets?.())) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : 'Directions without internet need saved streets. Open Layers → Offline maps on Wi-Fi first.');
+      if (!saved) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : 'Directions without internet need saved streets. Open Layers → Offline maps on Wi-Fi first.');
       try { j = await gpsOffline.route([from.lng, from.lat], [dest.lng, dest.lat], S.mode, S.mode === 'car' && S.pos && (S.pos.spd || 0) > 2 && S.pos.hdg != null && !isNaN(S.pos.hdg) ? S.pos.hdg : null); fromLabel += ' · planned offline'; }
-      catch (e) { throw new Error(e.message); }
+      catch (e) { j = asked && await asked; if (j?.code !== 'Ok') throw new Error(e.message); fromLabel += tag; } // not on the saved map: a late answer is still welcome
     }
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route');
     const r = j.routes[0];
@@ -1234,7 +1247,7 @@ function renderRoute(fromLabel) {
   $('rDist').textContent = fmtDist(r.distance) + ' · ' + ({ car: 'by car', bike: 'by bike', foot: 'on foot', transit: 'by transit', plane: 'by plane' }[S.mode] || '');
   $('rFrom').textContent = fromLabel;
   $('steps').innerHTML = r.steps.map((s, i) => `<li data-i="${i}"><i>${stepIcon(s)}</i><div>${esc(stepText(s))}<small>${s.distance ? fmtDist(s.distance) : ''}</small></div></li>`).join('');
-  $('placeCard').hidden = true; $('routeCard').hidden = false; $('gpsCard').hidden = true;
+  $('placeCard').hidden = true; $('routeCard').hidden = false; $('gpsCard').hidden = true; $('wmAsk')?.remove();
   window.gpsModes?.routeShown(r);
 }
 $('steps').addEventListener('click', e => {
