@@ -152,7 +152,6 @@ function decorate() {
 // road widths in metres per class: [two-way road, one carriageway of a divided road]. Each class gets its own
 // layers so widths stay zoom-only (exact on the GPU), and divided roads are drawn as two narrower carriageways.
 const ROAD_W = [[['motorway', 'trunk'], 14, 11.5], [['primary'], 13, 7.5], [['secondary'], 11, 7], [['tertiary'], 9.5, 6.5], [['minor', 'raceway', 'busway'], 8, 5], [['service'], 5, 3.5]];
-const RAMP_W = 6; // a one-way ramp or slip road: one lane with narrow shoulders, whatever the class of the road it serves (same in roads3d.js)
 const metres = m => ['interpolate', ['exponential', 2], ['zoom'], 14, m * 0.28, 22, m * 0.28 * 256]; // ground metres → pixels (512 px tiles, ~43° lat)
 const mark = m => ['interpolate', ['exponential', 2], ['zoom'], 14, 0.7, 22, m * 0.28 * 256]; // painted lines: never thinner than ~1 px
 /* Close-to-reality roads for the driving view: asphalt at its real width, kerbs, white edge lines,
@@ -165,15 +164,11 @@ function ensureDriveRoads() {
   const before = (st.layers.find(l => l.type === 'fill-extrusion') || st.layers.find(l => l.type === 'symbol') || {}).id;
   const fade = v => ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, v];
   const add = l => { try { map.addLayer(l, before); } catch (e) { console.warn(e); } };
-  const RAMP = ['all', ['==', ['get', 'oneway'], 1], ['==', ['get', 'ramp'], 1]];
-  const ONE = ['all', ['==', ['get', 'oneway'], 1], ['!=', ['get', 'ramp'], 1]], TWO = ['!=', ['get', 'oneway'], 1];
-  const L = (id, cls, dir, paint, cap) => add({ id, type: 'line', source: src, 'source-layer': 'transportation', minzoom: 12,
-    filter: ['all', ['match', ['get', 'class'], cls, true, false], ['!=', ['get', 'brunnel'], 'tunnel'], dir], layout: { 'line-join': 'round', 'line-cap': cap || 'butt' }, paint });
-  // ramps come first, so the road they join or leave is drawn over their ends; no verge, barrier or yellow line of their
-  // own (those stuck out past the far side of the street as green patches and white spikes)
-  const V = [{ i: 4, cls: ROAD_W.flatMap(r => r[0]), w: RAMP_W, dir: RAMP, two: false, ramp: true }]; ROAD_W.forEach(([cls, w2, w1], i) => { V.push({ i, cls, w: w2, dir: TWO, two: true }); V.push({ i, cls, w: w1, dir: ONE, two: false }); });
-  const key = v => v.ramp ? 'ramp' : `${v.i}-${v.two ? 2 : 1}`;
-  const cap = v => (!v.two || v.w <= 8 ? 'round' : 'butt'); // round ends close the hairline cracks where two pieces of road meet in a bend; wide two-way roads keep flat ends, a round one would poke out past the street they end on
+  const ONE = ['==', ['get', 'oneway'], 1], TWO = ['!=', ['get', 'oneway'], 1];
+  const L = (id, cls, dir, paint) => add({ id, type: 'line', source: src, 'source-layer': 'transportation', minzoom: 12,
+    filter: ['all', ['match', ['get', 'class'], cls, true, false], ['!=', ['get', 'brunnel'], 'tunnel'], dir], layout: { 'line-join': 'round' }, paint });
+  const V = []; ROAD_W.forEach(([cls, w2, w1], i) => { V.push({ i, cls, w: w2, dir: TWO, two: true }); V.push({ i, cls, w: w1, dir: ONE, two: false }); });
+  const key = v => `${v.i}-${v.two ? 2 : 1}`;
   // Painted like a real road and drawn in passes, so crossings stay clean: soft kerb → white edge band → asphalt on top.
   // Because every road's asphalt covers every road's edge band, edge lines stop at junctions instead of cutting across them.
   // Roadside, under everything: concrete sidewalks and footpaths, then a grass verge and gravel edge along highways.
@@ -186,12 +181,12 @@ function ensureDriveRoads() {
     L('drv-gravel-' + key(v), v.cls, v.dir, { 'line-color': N ? '#101626' : '#b9b3a6', 'line-opacity': fade(1), 'line-width': metres(v.w + 3.4) });
   });
   // kerb / paved shoulder: highways keep 1 m of asphalt outside the white edge line, like real paved shoulders
-  V.forEach(v => L('drv-kerb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : v.i === 0 ? '#3f434a' : '#d5d1c8', 'line-opacity': fade(1), 'line-width': metres(v.w + (v.i === 0 ? 2 : 1.2)) }, cap(v)));
+  V.forEach(v => L('drv-kerb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : v.i === 0 ? '#3f434a' : '#d5d1c8', 'line-opacity': fade(1), 'line-width': metres(v.w + (v.i === 0 ? 2 : 1.2)) }));
   const band = w => ['interpolate', ['exponential', 2], ['zoom'], 14, w * 0.28 + 1.1, 22, (w + 0.5) * 0.28 * 256];
   // curb face: a thin shadow line where the kerb drops to the road, so curbs read as raised
-  V.filter(v => v.i > 0).forEach(v => L('drv-curb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : '#9c978c', 'line-opacity': fade(1), 'line-width': metres(v.w + 0.35) }, cap(v)));
-  V.forEach(v => L('drv-edge-' + key(v), v.cls, v.dir, { 'line-color': N ? '#4fd8ff' : '#f7f7f3', 'line-opacity': fade(N ? 0.8 : 1), 'line-width': band(v.w - 0.9) }, cap(v)));
-  V.forEach(v => L('drv-asphalt-' + key(v), v.cls, v.dir, { 'line-color': N ? '#161d2e' : v.i === 0 ? '#3f434a' : '#474c54', 'line-opacity': fade(1), 'line-width': metres(v.w - 0.9) }, cap(v)));
+  V.filter(v => v.i > 0).forEach(v => L('drv-curb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : '#9c978c', 'line-opacity': fade(1), 'line-width': metres(v.w + 0.35) }));
+  V.forEach(v => L('drv-edge-' + key(v), v.cls, v.dir, { 'line-color': N ? '#4fd8ff' : '#f7f7f3', 'line-opacity': fade(N ? 0.8 : 1), 'line-width': band(v.w - 0.9) }));
+  V.forEach(v => L('drv-asphalt-' + key(v), v.cls, v.dir, { 'line-color': N ? '#161d2e' : v.i === 0 ? '#3f434a' : '#474c54', 'line-opacity': fade(1), 'line-width': metres(v.w - 0.9) }));
   // divided highways: concrete median barrier along the left edge (light top, shadowed side)
   V.filter(v => v.i === 0 && !v.two).forEach(v => {
     L('drv-barrier-s-' + key(v), v.cls, v.dir, { 'line-color': N ? '#22304f' : '#8e8b85', 'line-opacity': fade(1), 'line-width': metres(0.7), 'line-offset': metres(-(v.w / 2 + 0.75)) });
@@ -201,7 +196,7 @@ function ensureDriveRoads() {
   const dash = { 'line-color': N ? 'rgba(160,220,255,.8)' : '#f1f0ea', 'line-opacity': fade(0.82), 'line-width': mark(0.12), 'line-dasharray': [25, 50] };
   V.forEach(v => {
     const k = key(v);
-    const lanes = v.ramp ? 1 : Math.max(1, Math.round(v.w / 3.5)); // lanes across this road (or carriageway)
+    const lanes = Math.max(1, Math.round(v.w / 3.5)); // lanes across this road (or carriageway)
     if (v.two) {
       if (v.i <= 3) L('drv-centre-' + k, v.cls, v.dir, { 'line-color': N ? '#ff9a2e' : '#f2c230', 'line-opacity': fade(1), 'line-width': mark(0.12), 'line-gap-width': mark(0.2) });
       else if (v.i === 4) L('drv-centre-' + k, v.cls, v.dir, { ...dash, 'line-color': N ? '#ff9a2e' : '#f2c230', 'line-dasharray': [25, 40] }); // broken yellow: passing allowed
@@ -671,9 +666,8 @@ const LANE_OFF = 1.8;
    map's own road class and one-way flag (same road widths as the 3D roads): the right half of a two-way street,
    the middle of a one-lane one-way street, the right lane of a wide one-way carriageway. */
 const LANE_W = { motorway: [14, 11.5], trunk: [14, 11.5], primary: [13, 7.5], secondary: [11, 7], tertiary: [9.5, 6.5], minor: [8, 5], service: [5, 3.5] };
-function laneFor(cls, oneway, ramp) {
+function laneFor(cls, oneway) {
   const w = LANE_W[cls]; if (!w) return LANE_OFF;
-  if (oneway && ramp) return 0; // one lane: its middle
   if (oneway) return w[1] >= 7 ? w[1] / 2 - 1.75 : 0;
   return w[0] >= 12 ? w[0] / 2 - 1.9 : w[0] / 4;
 }
@@ -730,7 +724,7 @@ function laneUpdate(force) {
   for (const f of fs) {
     const pr = f.properties; if (!LANE_W[pr.class]) continue;
     const g = f.geometry, Ls = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
-    const off = laneFor(pr.class, pr.oneway === 1 || pr.oneway === -1, pr.ramp === 1);
+    const off = laneFor(pr.class, pr.oneway === 1 || pr.oneway === -1);
     for (const l of Ls) for (let j = 0; j + 1 < l.length; j++) {
       const a = l[j], b = l[j + 1];
       if (Math.max(a[0], b[0]) < mnx - pad || Math.min(a[0], b[0]) > mxx + pad || Math.max(a[1], b[1]) < mny - pad || Math.min(a[1], b[1]) > mxy + pad) continue;
@@ -845,7 +839,7 @@ function snapPos() {
   const fs = map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]]).filter(f => f.sourceLayer === 'transportation' && /LineString/.test(f.geometry.type) && !/path|track|rail|ferry|pier|bridleway|cycleway|footway/.test(f.properties.class || ''));
   let best = { d: Infinity };
   for (const f of fs) for (const line of f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates) {
-    const m = nearestOn(line, me); m.off = laneFor(f.properties.class, f.properties.oneway === 1 || f.properties.oneway === -1, f.properties.ramp === 1);
+    const m = nearestOn(line, me); m.off = laneFor(f.properties.class, f.properties.oneway === 1 || f.properties.oneway === -1);
     const turn = S.heading == null ? 0 : Math.abs(((m.brg - S.heading) % 180 + 270) % 180 - 90); // 0 = same line of travel
     if (turn < 40 && m.d < best.d) best = m;
   }

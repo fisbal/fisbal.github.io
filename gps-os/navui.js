@@ -473,10 +473,7 @@ async function loadTrees(L, req) {
       feats.push({ type: 'Feature', properties: { part: 'c', h: 2.2 + (h - 2.2) * 0.82, b: 2.2 + (h - 2.2) * 0.25, s: shade * 0.8 + 0.1 }, geometry: { type: 'Polygon', coordinates: oct(p, w) } });
       feats.push({ type: 'Feature', properties: { part: 'c', h, b: 2.2 + (h - 2.2) * 0.7, s: Math.min(1, shade + 0.25) }, geometry: { type: 'Polygon', coordinates: oct(p, w * 0.55) } });
     }
-    const map = window.gpsMap, L0 = map.getStyle().layers;
-    // above the roads: the first symbol layer of the map style (one-way arrows) sits UNDER the road layers, and trees put
-    // there had the flat road painted across them
-    const before = (L0.find(l => l.type === 'fill-extrusion' && l['source-layer'] === 'building') || L0.find((l, i) => l.type === 'symbol' && !L0.slice(i).some(m => m['source-layer'] === 'transportation' && m.type === 'line')))?.id;
+    const map = window.gpsMap, before = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
     setLayerData('trees', feats, () => [[{ id: 'trees', type: 'fill-extrusion', source: 'trees', minzoom: 14,
       paint: { 'fill-extrusion-color': ['case', ['==', ['get', 'part'], 't'], '#6b4f3a', ['interpolate', ['linear'], ['get', 's'], 0, '#4f7d3a', 1, '#7aa35a']],
         'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 0.95 } }, before]]);
