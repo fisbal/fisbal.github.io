@@ -19,6 +19,10 @@
     <uses-permission android:name="${mbNotifyPerm}" />
     <!-- Apps that download on Wi-Fi only (GPS OS): lets the page see Wi-Fi, mobile data or no signal. No prompt. -->
     <uses-permission android:name="${mbNetPerm}" />
+    <!-- Apps that keep running out of sight (apps.json android.background, e.g. Table Games OS, whose host phone runs
+         the game table): a foreground service while the page asks for it (KeepAliveService.java). No prompt. -->
+    <uses-permission android:name="${mbFgPerm1}" />
+    <uses-permission android:name="${mbFgPerm2}" />
 
     <!-- Android 11+: lets apps with a narrator (VoiceBridge.java) reach the phone's text-to-speech engine. -->
     <queries>
@@ -48,6 +52,15 @@
             </intent-filter>
         </activity>
         <receiver android:name=".UpdateReceiver" android:exported="false" />
+        <service
+            android:name=".KeepAliveService"
+            android:enabled="${mbFgEnabled}"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a live multiplayer game table running for the other players while the host briefly uses another app" />
+        </service>
         <!-- Photos taken with the camera for a page's <input capture> (ProDFos scanner's "Photo rapide"). -->
         <provider
             android:name="androidx.core.content.FileProvider"

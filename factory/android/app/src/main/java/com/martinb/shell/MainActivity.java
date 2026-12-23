@@ -80,6 +80,9 @@ public class MainActivity extends Activity {
     private boolean watch = false;
     // Apps that use the device position (mb-config.json location:true, e.g. GPS OS). Off for every other app.
     private boolean location = false;
+    private boolean background = false; // apps.json android.background: keep running out of sight while the page asks (MBKeepAlive)
+    private volatile boolean keepAlive = false;
+    private volatile String keepTitle = null, keepText = null;
     private boolean keepOn = false; // keepScreenOn: the screen never sleeps while the app is in front (GPS on the road)
     private GeolocationPermissions.Callback geoCallback;
     private String geoOrigin;
@@ -107,6 +110,7 @@ public class MainActivity extends Activity {
         watch = cfg.optBoolean("watch", false);
         location = cfg.optBoolean("location", false);
         keepOn = cfg.optBoolean("keepScreenOn", false);
+        background = cfg.optBoolean("background", false);
         if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         LinearLayout root = new LinearLayout(this);
@@ -176,6 +180,8 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         // Leaving the app: a downloaded update installs quietly (Android 12+, after the first confirmed update).
+        // Not while the page keeps running out of sight: installing closes the app (it would end a game table).
+        if (background && keepAlive) return;
         if (updater != null && updater.hasUpdate() && !isChangingConfigurations() && updater.canInstallSilently()) updater.install();
     }
 
@@ -288,6 +294,7 @@ public class MainActivity extends Activity {
         }
         // Apps that talk to a smartwatch only (mb-config.json watch:true): a live card the watch copies (WatchBridge.java).
         if (local && watch) web.addJavascriptInterface(new WatchBridge(this), "MBWatch");
+        if (local && background) web.addJavascriptInterface(new KeepAliveBridge(), "MBKeepAlive");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -439,6 +446,17 @@ public class MainActivity extends Activity {
             "document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[download]');if(!a)return;var h=a.href||'';" +
             "if(h.indexOf('blob:')===0||h.indexOf('data:')===0){e.preventDefault();window.__mbSave(h,a.getAttribute('download'))}},true)})();";
 
+    /** Page side: MBKeepAlive.set(true, "Title", "Text") while it must keep running out of sight, set(false) after. */
+    private final class KeepAliveBridge {
+        @JavascriptInterface
+        public void set(boolean on, String title, String text) {
+            keepAlive = on;
+            keepTitle = title;
+            keepText = text;
+            if (!on) KeepAliveService.stop(MainActivity.this);
+        }
+    }
+
     private final class Bridge {
         @JavascriptInterface
         public void save(String name, String mime, String base64) {
@@ -560,12 +578,19 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if (voiceBridge != null) voiceBridge.stop();
+        if (background && keepAlive) {
+            // The page keeps running (game table, live links); a foreground service keeps Android from freezing it.
+            // Started here, while the app is still visible, which Android allows.
+            KeepAliveService.start(this, keepTitle != null ? keepTitle : appName, keepText != null ? keepText : "");
+            return;
+        }
         if (web != null) { web.onPause(); web.pauseTimers(); }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (background) KeepAliveService.stop(this);
         if (web != null) { web.resumeTimers(); web.onResume(); relayoutWeb(); }
         // set again on every return to the app, on the window and on the page view itself, so nothing can drop it
         if (keepOn) { getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); if (web != null) web.setKeepScreenOn(true); }
@@ -602,6 +627,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (background) KeepAliveService.stop(this);
         if (voiceBridge != null) { voiceBridge.shutdown(); voiceBridge = null; }
         if (web != null) { web.destroy(); web = null; }
         super.onDestroy();
