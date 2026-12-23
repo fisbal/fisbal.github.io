@@ -230,9 +230,9 @@ function create(map) {
   return {
     layer, st, setKind,
     setSpeed(v) { st.speed = v || 0; },
-    setPose(lng, lat, hdg) {
+    setPose(lng, lat, hdg, exact) { // exact: already smooth (the driving camera), so no easing and no extra pictures
       if (st.visible && st.lng != null && Math.abs(lng - st.lng) + Math.abs(lat - st.lat) < 1e-7 && (hdg == null || Math.abs(((hdg - st.hdg + 540) % 360) - 180) < 0.05)) return; // same spot: no new picture
-      st.lng = lng; st.lat = lat; if (hdg != null) st.hdg = hdg; st.visible = true; map.triggerRepaint(); },
+      st.lng = lng; st.lat = lat; if (hdg != null) st.hdg = hdg; st.visible = true; if (exact) Object.assign(st.shown, { lng: st.lng, lat: st.lat, hdg: st.hdg }); map.triggerRepaint(); },
     hide() { st.visible = false; map.triggerRepaint(); }
   };
 }
