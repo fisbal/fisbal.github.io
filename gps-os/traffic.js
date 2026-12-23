@@ -206,7 +206,10 @@ function mergeLegs(r) { // one leg, one depart and one arrive, so via points nev
 async function osrm(pts, extra = '') {
   // moving car: start the way it drives (no route that begins with a U-turn behind you)
   const b = window.gpsStartBrg, brg = b != null ? '&bearings=' + [Math.round(b) + ',60'].concat(Array(pts.length - 1).fill('')).join(';') : '';
-  const j = await (await fetch(`${OSRM}${pts.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(';')}?${OSRM_Q}${extra}${brg}`)).json();
+  // standing still: the way you were facing, on a road within 30 m; no such road = any direction
+  const near = b != null && window.gpsStartNear ? '&radiuses=' + ['30'].concat(Array(pts.length - 1).fill('unlimited')).join(';') : '';
+  const ask = async q => (await fetch(`${OSRM}${pts.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(';')}?${OSRM_Q}${extra}${q}`)).json();
+  let j = await ask(brg + near); if (j.code !== 'Ok' && near) j = await ask('');
   if (j.code !== 'Ok') throw new Error(j.message || j.code);
   return j;
 }
@@ -451,6 +454,7 @@ async function recheck() {
       const ahead = lineLen(curTT.pts.slice(0, s.a + 1)); if (ahead > 4000) continue;
       sawJam.add(s.a + ':' + Math.round(s.delay / 60)); say(w('jam')(Math.round(s.delay / 60))); break;
     }
+    window.gpsSetStart?.(); // the way you drive now, not when the trip was planned
     const res = await plan({ lng: me[0], lat: me[1] }, r.dest);
     const best = res.routes[0], gain = cur - best.duration;
     const different = share(best.geometry.coordinates, rest) < 0.9;

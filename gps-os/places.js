@@ -112,7 +112,8 @@ async function planAvoid(from, dest) {
   if (P.prefs.avoidTolls) { o.use_tolls = 0; o.exclude_tolls = true; }
   if (P.prefs.avoidHighways) o.use_highways = 0;
   if (P.prefs.avoidFerries) { o.use_ferry = 0; o.exclude_ferries = true; }
-  const body = { locations: [{ lon: from.lng, lat: from.lat }, { lon: dest.lng, lat: dest.lat }], costing: 'auto', costing_options: { auto: o }, format: 'osrm', shape_format: 'geojson',
+  const h = window.gpsStartBrg, way = h != null ? { heading: Math.round(h) % 360, heading_tolerance: 60 } : {}; // start the way you drive
+  const body = { locations: [{ lon: from.lng, lat: from.lat, ...way }, { lon: dest.lng, lat: dest.lat }], costing: 'auto', costing_options: { auto: o }, format: 'osrm', shape_format: 'geojson',
     directions_options: { units: 'kilometers', language: fr() ? 'fr-FR' : 'en-US' } };
   const j = await (await fetch(VALHALLA + '?json=' + encodeURIComponent(JSON.stringify(body)))).json();
   if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'no route');
