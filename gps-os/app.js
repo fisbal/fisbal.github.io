@@ -510,8 +510,8 @@ $('vehGrid').addEventListener('click', e => {
 function carLights() { car3d?.setDark?.(S.style === 'neon' || window.gpsWeather?.isDay?.() === false); }
 setInterval(carLights, 30e3);
 map.on('style.load', () => setTimeout(carLights, 0));
-/* Turn signal: which way the car is about to turn, '' when it is not. On from about 5 seconds before the turn (30 m in
-   town, up to 200 m on a highway), kept on while waiting at the light, off once the car is 12 m into the new road. */
+/* Turn signal: which way the car is about to turn, '' when it is not. On from 10 seconds before the turn at the speed you
+   drive (about 140 m at 50 km/h, 280 m at 100 km/h), kept on while waiting at the light, off once the car is 12 m into the new road. */
 function signalSide(s) {
   const m = s?.maneuver, mod = m?.modifier || '', side = /left/.test(mod) ? 'left' : /right/.test(mod) ? 'right' : '', near = s?.driving_side === 'left' ? 'left' : 'right';
   if (!m || s.stop) return '';
@@ -531,7 +531,7 @@ function carSignal(at) { // at = { pt, i }: the car's place on the route line, o
   for (let k = Math.max(1, S.stepIdx - 1); k <= S.stepIdx + 1 && k < R.steps.length; k++) {
     if (T[k] == null || me > T[k] + 12) continue;
     // once on for a turn it stays on, also while slowing down and waiting in line for the light
-    if (T[k] - me > (R.signalFor === k ? 250 : Math.max(30, Math.min(200, v * 5)))) return '';
+    if (T[k] - me > (R.signalFor === k ? 450 : Math.max(40, Math.min(400, v * 10)))) return '';
     const side = signalSide(R.steps[k]); if (side) { R.signalFor = k; return side; }
   }
   return '';
