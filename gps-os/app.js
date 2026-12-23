@@ -1394,7 +1394,22 @@ window.gpsStayOnMain = stayOnMain;
 /* Ramps say where they go. A ramp has no name of its own in the map, so it borrows the road, number and signs
    ("toward Saguenay / Alma") of the road it leads to. A ramp taken from a city street is a plain turn at a
    junction, not a highway exit: it is told as "Turn right onto Autoroute Laurentienne", without the exit picture. */
+/* A highway that only changes its name (Henri-IV becomes Robert-Cliche, still the 73) asks nothing of the driver: the
+   card shows the next real exit instead. The names are kept for the "road you are on" label. */
+function joinNames(steps) {
+  const refs = s => String(s.ref || '').split(/\s*;\s*/).filter(Boolean), out = [];
+  for (const s of steps) {
+    const p = out[out.length - 1], m = s.maneuver, L = s.intersections?.[0]?.lanes;
+    const same = p && m.type === 'new name' && /^(straight|slight left|slight right|)$/.test(m.modifier || '') && !s.exits && !p.stop && !(L?.some(l => l.valid) && L.some(l => !l.valid))
+      && (refs(s).some(x => refs(p).includes(x)) || (!s.name && !p.name && !!s.destinations && s.destinations === p.destinations));
+    if (!same) { out.push(s); continue; }
+    out[out.length - 1] = { ...p, distance: p.distance + s.distance, duration: p.duration + s.duration, geometry: { type: 'LineString', coordinates: [...p.geometry.coordinates, ...s.geometry.coordinates] },
+      intersections: [...(p.intersections || []), ...(s.intersections || [])], parts: [...(p.parts || []).map(q => ({ ...q, left: q.left + s.distance })), { name: s.name, ref: s.ref, left: s.distance }] };
+  }
+  return out;
+}
 function enrichSteps(steps) {
+  if (S.mode === 'car') steps = joinNames(steps);
   const hwy = st => !!st?.intersections?.some(x => (x.classes || []).some(c => c === 'motorway'));
   for (let i = 1; i < steps.length - 1; i++) {
     const s = steps[i], nx = steps[i + 1], t = s.maneuver.type;

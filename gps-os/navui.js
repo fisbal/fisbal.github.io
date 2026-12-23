@@ -53,7 +53,11 @@ function maneuverSVG(s) {
     const a = (ANG[m] ?? 0) * Math.PI / 180, ex = 32 + Math.sin(a) * 26, ey = 30 - Math.cos(a) * 26;
     return `<svg viewBox="0 0 64 64"><circle cx="32" cy="30" r="11" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="6"/><path d="M32 60 V41 M${(32 + Math.sin(a) * 11).toFixed(1)} ${(30 - Math.cos(a) * 11).toFixed(1)} L${ex.toFixed(1)} ${ey.toFixed(1)}" stroke="#fff" stroke-width="7" stroke-linecap="round" fill="none"/><path d="${head(ex, ey, a, 9)}" fill="#fff"/></svg>`;
   }
-  return arrowSVG(m === 'straight' && (t === 'merge' || t === 'on ramp') ? 'slight right' : m, { w: 8, h: 11 });
+  if (t === 'merge') { // two roads becoming one: ours comes in from the side, the highway goes straight up
+    const f = /right/.test(m) ? 'translate(64 0) scale(-1 1)' : '', w = 'fill="none" stroke-linecap="round" stroke-linejoin="round"';
+    return `<svg viewBox="0 0 64 64" aria-hidden="true"><g transform="${f}"><path d="M25 59 V34" ${w} stroke="rgba(255,255,255,.4)" stroke-width="7"/><path d="M47 59 V51 C47 40 25 40 25 28 V18" ${w} stroke="#fff" stroke-width="8"/><path d="${head(25, 16, 0, 11)}" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></g></svg>`;
+  }
+  return arrowSVG(m === 'straight' && t === 'on ramp' ? 'slight right' : m, { w: 8, h: 11 });
 }
 
 /* ---------- lanes ---------- */
@@ -93,6 +97,7 @@ function jvWanted(s, dist) {
   const t = s.maneuver.type, big = ['off ramp', 'fork', 'on ramp', 'merge'].includes(t) || s.exits;
   const L = lanesFor(s), choice = L && L.some(l => !l.valid) && L.some(l => l.valid);
   // like the junction views drivers know: highways only (exits, forks, ramps, merges); city turns get the lane row
+  if (t === 'merge') return false; // joining a highway is not a choice: the picture showed an exit that is not there
   if (big && !s.cityFork && !s.cityRamp) return dist < 1200 && dist > 15; // highway picture only on highways
   if (choice && /motorway|trunk|expressway|highway|parkway|autoroute/i.test((s.name || '') + ' ' + (s.ref || '') + ' ' + (s.destinations || ''))) return dist < 600 && dist > 10;
   return false;
@@ -117,7 +122,10 @@ function drawJV(ts) {
   g.fillStyle = gr; g.fillRect(0, hz, W, H - hz);
   // lanes and which of them branch away
   const L = JV.lanes || [{ dirs: ['straight'], valid: true }, { dirs: ['straight'], valid: true }, { dirs: ['straight'], valid: true }];
-  const n = L.length, mod = s.maneuver.modifier || 'straight', side = /left/.test(mod) ? -1 : /right/.test(mod) ? 1 : 0, t = s.maneuver.type;
+  const n = L.length, mod = s.maneuver.modifier || 'straight', t = s.maneuver.type;
+  // staying on the same highway where another road leaves it is not an exit: our lanes go straight on
+  const all = window.gpsS?.route?.steps || [], before = all[all.indexOf(s) - 1], stay = t === 'fork' && !!s.name && s.name === before?.name;
+  const side = stay ? 0 : /left/.test(mod) ? -1 : /right/.test(mod) ? 1 : 0;
   const split = side !== 0;
   const branch = L.map(l => split && l.valid && (l.dirs.some(d => (side < 0 ? /left/ : /right/).test(d)) || (l.dirs.length === 1 && L.filter(x => x.valid).length < n)));
   if (split && !branch.some(Boolean)) branch[side > 0 ? n - 1 : 0] = true;
@@ -198,7 +206,8 @@ function drawJV(ts) {
     const refs = String(s.ref || '').split(';').map(x => x.trim()).filter(Boolean);
     if (dest.length || refs.length) signs.push({ lines: dest.length ? dest : [refs.join(' / ')], arrow: side, shield: refs.length && dest.length ? refs[0] : '' });
     g.font = '700 13px Figtree, system-ui, sans-serif';
-    const ws = signs.map(sg => sg.big ? 74 : Math.min(W * 0.62, 34 + Math.max(...sg.lines.map(x => g.measureText(x).width)) + (sg.shield ? 30 : 0)));
+    const numW = x => { const f0 = g.font; g.font = '800 22px Figtree, system-ui, sans-serif'; const w = g.measureText(x).width; g.font = f0; return w; };
+    const ws = signs.map(sg => sg.big ? Math.max(74, numW(sg.num) + 42) : Math.min(W * 0.62, 42 + Math.max(...sg.lines.map(x => g.measureText(x).width)) + (sg.shield ? 30 : 0)));
     const total = ws.reduce((a, b) => a + b, 0) + 8 * (signs.length - 1), sy = 12, sh = 54;
     let sx = side > 0 ? W - total - 14 : side < 0 ? 14 : (W - total) / 2;
     g.fillStyle = N ? '#2a3a6a' : '#8d939c'; g.fillRect(sx - 6, sy + sh, 4, hz - sy - sh); g.fillRect(sx + total + 2, sy + sh, 4, hz - sy - sh);
@@ -563,7 +572,7 @@ function update(dist) {
   // the last 10 seconds before the turn: the arrow and the card flash, so you can't miss the moment to turn
   $('hudTop').classList.toggle('flash', secs != null && secs <= 10 && d > 5 && s.maneuver.type !== 'arrive' && !/straight/.test(s.maneuver.modifier || 'straight'));
   if (final) { $('hudCount').querySelector('b').textContent = Math.max(1, Math.round(secs)) + ' s'; $('hudCount').querySelector('i').style.width = (Math.max(0, Math.min(1, secs / 60)) * 100).toFixed(1) + '%'; }
-  const road = s.name || s.ref || (s.destinations ? s.destinations.split(',')[0] : '') || ({ arrive: tr('dest', 'Your destination'), 'off ramp': tr('takeExit', 'Take the exit'), fork: (window.gpsI18n ? gpsI18n.t('keep')(gpsI18n.t('side')[(s.maneuver.modifier || '').includes('left') ? 'left' : 'right']) : 'Keep ' + ((s.maneuver.modifier || '').includes('left') ? 'left' : 'right')), 'on ramp': tr('takeRamp', 'Take the ramp') }[s.maneuver.type] || (window.gpsI18n ? gpsI18n.stepText(s) : 'Continue'));
+  const road = s.name || (s.destinations ? s.destinations.split(',')[0] : '') || String(s.ref || '').replace(/\s*;\s*/g, ' / ') || ({ arrive: tr('dest', 'Your destination'), 'off ramp': tr('takeExit', 'Take the exit'), fork: (window.gpsI18n ? gpsI18n.t('keep')(gpsI18n.t('side')[(s.maneuver.modifier || '').includes('left') ? 'left' : 'right']) : 'Keep ' + ((s.maneuver.modifier || '').includes('left') ? 'left' : 'right')), 'on ramp': tr('takeRamp', 'Take the ramp') }[s.maneuver.type] || (window.gpsI18n ? gpsI18n.stepText(s) : 'Continue'));
   $('hudRoad').textContent = road;
   const toward = s.destinations && s.name ? tr('toward', 'toward') + ' ' + s.destinations.replace(/,\s*/g, ' / ') : s.destinations && !s.name && s.destinations.split(',').length > 1 ? s.destinations.split(',').slice(1).join(' / ').trim() : '';
   $('hudToward').textContent = toward; $('hudToward').hidden = !toward;
@@ -582,7 +591,7 @@ function update(dist) {
   // callout at the maneuver for exits and forks
   if (['off ramp', 'fork', 'on ramp'].includes(s.maneuver.type) || ex) { calloutEl.textContent = ex ? 'Exit ' + ex : (s.destinations || s.name || 'Exit').split(',')[0]; callout.setLngLat(s.maneuver.location).addTo(map); } else callout.remove();
   // road chip: the road you are on
-  const on = prev.name || prev.ref || '';
+  const at = (prev.parts || []).filter(p => d <= p.left).pop() || prev, on = at.name || String(at.ref || '').replace(/\s*;\s*/g, ' / ');
   $('hudRoadChip').textContent = on; $('hudRoadChip').hidden = !on;
   // remaining time and distance
   let remD = d, remT = prev.distance ? prev.duration * Math.min(1, d / prev.distance) : 0;
