@@ -698,3 +698,8 @@ html.lite .me s,html.lite .wxBig,html.lite .wxNow::after{animation:none}
   body #hudEta span{font-size:12px}
   body #hudRoadChip{display:none}
 }
+/* looking around during a trip: the way back to the car takes the place of the street name */
+#hudBack{display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(94px + var(--safe-b));align-items:center;gap:8px;background:var(--blue);color:#fff;font-weight:800;font-size:16px;padding:0 20px 0 16px;height:48px;border-radius:999px;box-shadow:var(--shadow);white-space:nowrap}
+#hudBack svg{width:20px;height:20px;fill:currentColor}
+#hud.looking #hudBack{display:flex}#hud.looking #hudRoadChip{visibility:hidden}
+@media (orientation:landscape) and (max-height:500px) and (min-width:560px){#hudBack{left:calc((100vw + var(--lw) + 100px)/2);bottom:calc(8px + var(--safe-b));height:44px}}

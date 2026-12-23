@@ -560,20 +560,31 @@ function start() {
   $('hudMute').classList.toggle('off', !window.gpsS?.voice);
   update();
 }
-function stop() { clearAlerts(); routeRef = null; $('hud').hidden = true; document.body.classList.remove('hudOn'); showJV(null); callout.remove(); overview = false; }
+function stop() { clearAlerts(); routeRef = null; $('hud').hidden = true; document.body.classList.remove('hudOn'); showJV(null); callout.remove(); overview = false; $('hudOverview').classList.remove('active'); $('hud').classList.remove('looking'); }
 
 let overview = false;
 $('hudOverview').addEventListener('click', () => {
   const S = window.gpsS; if (!S?.route) return;
-  overview = !overview; S.follow = !overview; $('hudOverview').classList.toggle('active', overview);
+  const on = !overview; window.gpsFollow(!on); overview = on; $('hudOverview').classList.toggle('active', on);
   if (overview) {
     const c = S.route.geometry.coordinates, b = c.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(c[0], c[0]));
-    map.fitBounds(b, { padding: window.gpsSide?.() ? { top: 50, bottom: 50, left: gpsSide() + 40, right: 90 } : { top: $('hudTop').offsetHeight + 30, bottom: 130, left: 40, right: 40 }, pitch: 0, bearing: 0, duration: 1200 });
+    // fitBounds adds the driving camera's spacing to this one, so take it off first
+    const want = window.gpsSide?.() ? { top: 50, bottom: 50, left: gpsSide() + 40, right: 90 } : { top: $('hudTop').offsetHeight + 30, bottom: 130, left: 40, right: 84 }, has = map.getPadding();
+    for (const s in want) want[s] = Math.max(0, want[s] - (has[s] || 0));
+    map.fitBounds(b, { padding: want, pitch: 0, bearing: 0, duration: 1200 });
   }
 });
 $('hudMute').addEventListener('click', () => { const S = window.gpsS; if (!S) return; S.voice = !S.voice; $('hudMute').classList.toggle('off', !S.voice); const o = $('optVoice'); if (o) o.checked = S.voice; try { localStorage.setItem('gpsos.voice', JSON.stringify(S.voice)); } catch {} try { speechSynthesis.cancel(); window.MBVoice?.stop(); } catch {} });
 $('hudEnd').addEventListener('click', () => window.gpsEndRoute?.());
-$('hudTop').addEventListener('click', () => { const S = window.gpsS; if (overview && S) { overview = false; S.follow = true; $('hudOverview').classList.remove('active'); } });
+$('hudTop').addEventListener('click', () => { if (overview) window.gpsFollow(true); });
+// the map was moved by hand (or the whole route is shown): offer the way back to the car, in place of the street name
+const RECENTER = { en: 'Re-center', fr: 'Recentrer', es: 'Centrar', pt: 'Centralizar', it: 'Ricentra', de: 'Zentrieren', zh: '回到车辆', ar: 'توسيط' };
+$('hudBack').addEventListener('click', () => { window.gpsFollow(true); });
+addEventListener('gps-follow', e => {
+  if (e.detail) { overview = false; $('hudOverview').classList.remove('active'); }
+  const l = String(window.gpsI18n?.lang || 'en').slice(0, 2); $('hudBackT').textContent = RECENTER[l] || RECENTER.en;
+  $('hud').classList.toggle('looking', !e.detail);
+});
 
 window.gpsHud = { start, stop, update, alerts: () => AL.list, paint: () => PAINT, topPad: () => ($('hud').hidden ? 260 : $('hudTop').offsetHeight + 60), arrowSVG, maneuverSVG };
 }

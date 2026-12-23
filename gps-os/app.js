@@ -843,7 +843,7 @@ SIDE.addEventListener('change', () => setTimeout(() => {
 }, 250));
 $('gpsHead').addEventListener('click', () => { if (SIDE.matches) document.body.classList.toggle('posOpen'); });
 function followCam() {
-  if (!S.pos) return;
+  if (!S.pos || LOOK.held) return;
   if (S.nav && S.mode === 'car' && S.heading != null) {
     GL.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)) - sideZoom();
     return;
@@ -930,18 +930,54 @@ function glide(now) {
     GL.ring = ring;
   }
   if (car3d && use3d()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg);
-  if (S.follow) {
+  if (S.follow && !LOOK.held) {
     GL.z = GL.z == null ? map.getZoom() : GL.z + (GL.zoom - GL.z) * (1 - Math.exp(-dt / 1.2));
     // chase camera: locked behind the car (heading up), or north up when chosen with the compass button
     const tp = S.northUp ? 35 : 60; GL.p = GL.p == null ? tp : GL.p + (tp - GL.p) * (1 - Math.exp(-dt / 0.6));
     const pad = drivePad(); pad.top = Math.round(pad.top * (S.northUp ? 0.45 : 1)); // from the screen as it is now, never a stored value (see the resize note above)
     const brg = S.northUp ? 0 : GL.hdg, q = GL.sent, room = [pad.top, pad.left, pad.right, innerWidth, innerHeight].join();
     // standing still, nothing moves on screen: let the map (and the phone) rest instead of drawing the same picture again
-    if (!q || gDist(q.at, GL.disp) > 0.02 || Math.abs(((brg - q.brg + 540) % 360) - 180) > 0.05 || Math.abs(q.z - GL.z) > 0.001 || Math.abs(q.p - GL.p) > 0.05 || q.room !== room) {
+    if (LOOK.back || !q || gDist(q.at, GL.disp) > 0.02 || Math.abs(((brg - q.brg + 540) % 360) - 180) > 0.05 || Math.abs(q.z - GL.z) > 0.001 || Math.abs(q.p - GL.p) > 0.05 || q.room !== room) {
       GL.sent = { at: GL.disp.slice(), brg, z: GL.z, p: GL.p, room };
-      map.jumpTo({ center: GL.disp, bearing: brg, pitch: GL.p, zoom: GL.z, padding: pad });
+      const cam = { center: GL.disp, bearing: brg, pitch: GL.p, zoom: GL.z, padding: pad };
+      map.jumpTo(LOOK.back ? lookBack(cam, now) : cam);
     }
   } else GL.sent = null;
+}
+/* Look around during a trip: the driving camera moves the map every frame, which cancels a finger's drag before it
+   starts. So the camera rests while a finger or the mouse is down, and a real drag, pinch or wheel lets the map go free.
+   "Re-center" (or the blue button) brings it back, and so do 20 s without a touch once the car is moving. */
+var LOOK = { held: false, back: null, at: 0, free: false };
+window.gpsFollow = setFollow;
+function setFollow(on) {
+  if (on && !S.follow && S.nav && S.mode === 'car') { // glide back to the car instead of jumping
+    const c = map.getCenter();
+    LOOK.back = { t: performance.now(), c: [c.lng, c.lat], z: map.getZoom(), b: map.getBearing(), p: map.getPitch(), pad: map.getPadding() };
+    GL.z = GL.p = null;
+  }
+  if (!on) LOOK.back = null;
+  LOOK.free = false; GL.sent = null;
+  LOOK.at = Date.now(); S.follow = on; $('btnLocate').classList.toggle('follow', on);
+  dispatchEvent(new CustomEvent('gps-follow', { detail: on }));
+}
+function lookBack(cam, now) {
+  const B = LOOK.back, k = Math.min(1, (now - B.t) / 700), f = k * k * (3 - 2 * k), mix = (a, b) => a + (b - a) * f;
+  if (k >= 1 || gDist(B.c, cam.center) > 5000) { LOOK.back = null; return cam; }
+  return { center: [mix(B.c[0], cam.center[0]), mix(B.c[1], cam.center[1])], zoom: mix(B.z, cam.zoom), pitch: mix(B.p, cam.pitch),
+    bearing: B.b + (((cam.bearing - B.b + 540) % 360) - 180) * f, padding: Object.fromEntries(Object.entries(cam.padding).map(([s, v]) => [s, Math.round(mix(B.pad[s] || 0, v))])) };
+}
+function lookAround() { LOOK.at = Date.now(); if (S.nav && S.follow) { setFollow(false); LOOK.free = true; } } // free: by hand, not the whole-route view
+{
+  const box = map.getCanvasContainer(), down = new Map();
+  box.addEventListener('pointerdown', e => { down.set(e.pointerId, [e.clientX, e.clientY]); LOOK.held = true; LOOK.at = Date.now(); }, true);
+  addEventListener('pointermove', e => { const d = down.get(e.pointerId); if (d && Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 6) lookAround(); }, true);
+  const up = e => { if (down.delete(e.pointerId)) { LOOK.held = down.size > 0; LOOK.at = Date.now(); GL.sent = null; } };
+  addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+  addEventListener('blur', () => { down.clear(); LOOK.held = false; });
+  box.addEventListener('wheel', lookAround, { capture: true, passive: true });
+  map.on('zoomstart', e => { if (e.originalEvent) lookAround(); }); // double tap, + and - keys
+  map.on('movestart', e => { if (e.originalEvent) lookAround(); });
+  setInterval(() => { if (LOOK.free && S.nav && !S.follow && !LOOK.held && (S.pos?.spd || 0) > 3 && Date.now() - LOOK.at > 20000) setFollow(true); }, 1000);
 }
 requestAnimationFrame(glide);
 function updateHeadingMarker() {
@@ -1019,13 +1055,14 @@ function startCompass() {
 
 $('btnLocate').addEventListener('click', () => {
   if (!S.pos) { startLocation(); return; }
+  if (S.nav) { setFollow(true); followCam(); return; }
   S.follow = true; $('btnLocate').classList.add('follow');
   map.flyTo({ center: [S.pos.lng, S.pos.lat], zoom: Math.max(map.getZoom(), 16), duration: 1000 });
 });
 map.on('dragstart', () => { if (S.follow && !S.nav) { S.follow = false; $('btnLocate').classList.remove('follow'); } });
 $('btnNorth').addEventListener('click', () => {
   // while driving the compass switches the camera between heading up (behind the car) and north up
-  if (S.nav && S.mode === 'car') { S.northUp = !S.northUp; store.set('northUp', S.northUp); S.follow = true; $('btnLocate').classList.add('follow');
+  if (S.nav && S.mode === 'car') { S.northUp = !S.northUp; store.set('northUp', S.northUp); setFollow(true);
     toast(S.northUp ? 'North up' : 'Heading up: the map turns with the car', 1800); return; }
   map.easeTo({ bearing: 0, duration: 600 });
 });
@@ -1147,6 +1184,7 @@ function closePlace() { S.place = null; pin.remove(); $('placeCard').hidden = tr
 
 /* pick any point: right-click on PC, long-press on touch */
 async function pointPicked(lngLat) {
+  if (S.nav) return; // the place card is hidden during a trip: a long touch there only looks around
   const r = { name: 'Dropped pin', addr: '', lng: lngLat.lng, lat: lngLat.lat };
   showPlace(r);
   try {
