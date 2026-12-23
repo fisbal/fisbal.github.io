@@ -18,14 +18,22 @@ async function allow() {
   if (Notification.permission === 'granted') return true;
   try { return (await Notification.requestPermission()) === 'granted'; } catch { return false; }
 }
-async function show(title, text, alert) {
+async function show(title, text, alert, a) {
   if (!W.on || !title) return;
   W.shown = true;
-  if (window.MBWatch) { try { MBWatch.show(title, text || '', !!alert); } catch {} return; }
+  if (window.MBWatch) {
+    try {
+      // the newer Android app draws the arrow big as a picture; an older one gets the arrow as a line of text
+      const png = a && typeof MBWatch.showTurn === 'function' ? picFor(a) : '';
+      if (png) MBWatch.showTurn(title, text || '', !!alert, png); else MBWatch.show(title, withArrow(a, text || ''), !!alert);
+    } catch {}
+    return;
+  }
+  text = withArrow(a, text || '');
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   try {
     const reg = await navigator.serviceWorker.getRegistration();
-    if (reg) await reg.showNotification(title, { body: text || '', tag: 'gpsos-live', renotify: !!alert, silent: !alert, vibrate: alert ? [220, 120, 220] : undefined, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' });
+    if (reg) await reg.showNotification(title, { body: text || '', tag: 'gpsos-live', renotify: !!alert, silent: !alert, vibrate: alert ? [220, 120, 220] : undefined, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', image: a ? picFor(a) || undefined : undefined });
   } catch {}
 }
 async function clear() {
@@ -49,6 +57,30 @@ function arrow() {
   if (d === 'right') return '➡️';
   return st ? '⬆️' : '';
 }
+// a big drawn arrow for watches that show pictures (Android app with MBWatch.showTurn): thick orange arrow, 320 px
+const PIC = {};
+function picFor(a) {
+  if (!a) return '';
+  if (PIC[a]) return PIC[a];
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 320; const g = c.getContext('2d');
+    g.translate(160, 160); g.scale(0.72, 0.72); g.translate(-160, -160); // everything well inside the round screen
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = g.fillStyle = '#ff8a1f'; g.lineWidth = 46;
+    const head = (x, y, ang) => { // arrowhead pointing along ang (radians, 0 = up)
+      g.save(); g.translate(x, y); g.rotate(ang); g.beginPath(); g.moveTo(0, -62); g.lineTo(58, 8); g.lineTo(-58, 8); g.closePath(); g.fill(); g.restore(); };
+    const turn = deg => { // stem up from the bottom, then a bend of `deg` degrees (+ right, - left)
+      const r = deg * Math.PI / 180, bx = 160, by = Math.abs(deg) > 100 ? 110 : 170, L = Math.abs(deg) > 100 ? 110 : 92, ex = bx + Math.sin(r) * L, ey = by - Math.cos(r) * L;
+      g.beginPath(); g.moveTo(160, 300); g.lineTo(bx, by); g.lineTo(ex, ey); g.stroke(); head(ex + Math.sin(r) * 18, ey - Math.cos(r) * 18, r); };
+    if (a === '🏁') { g.lineWidth = 30; g.beginPath(); g.arc(160, 130, 70, 0, 7); g.stroke(); g.beginPath(); g.arc(160, 130, 24, 0, 7); g.fill();
+      g.beginPath(); g.moveTo(160, 200); g.lineTo(160, 300); g.stroke(); }
+    else if (a === '🔄') { // in from the bottom, around the circle to the right (counter-clockwise, as driven here), out at the top
+      g.globalAlpha = 0.45; g.lineWidth = 22; g.beginPath(); g.arc(160, 150, 66, 0, 7); g.stroke(); g.globalAlpha = 1;
+      g.lineWidth = 34; g.beginPath(); g.moveTo(160, 300); g.lineTo(160, 216); g.arc(160, 150, 66, Math.PI / 2, -Math.PI / 2, true); g.lineTo(160, 40); g.stroke(); head(160, 22, 0); }
+    else if (a === '↩️') { g.beginPath(); g.moveTo(210, 300); g.lineTo(210, 140); g.arc(155, 140, 55, 0, Math.PI, true); g.lineTo(100, 190); g.stroke(); head(100, 220, Math.PI); }
+    else turn({ '⬅️': -90, '➡️': 90, '↖️': -45, '↗️': 45, '↙️': -135, '↘️': 135 }[a] || 0);
+    return (PIC[a] = c.toDataURL('image/png'));
+  } catch { return ''; }
+}
 function live() {
   const dist = txt('hudDist'), road = txt('hudRoad'), a = arrow();
   const title = [dist, road].filter(Boolean).join(' · ') || 'GPS OS';
@@ -61,7 +93,7 @@ const withArrow = (a, rest) => (a ? a + (rest ? '\n' + rest : '') : rest);
 function alert(spoken) {
   if (!W.on) return;
   const l = S.nav ? live() : { title: 'GPS OS', more: '' };
-  show(S.nav ? l.title : 'GPS OS', withArrow(S.nav ? l.a : '', spoken + (l.more ? '\n' + l.more : '')), true);
+  show(S.nav ? l.title : 'GPS OS', spoken + (l.more ? '\n' + l.more : ''), true, S.nav ? l.a : '');
   W.title = l.title + (l.a || ''); W.t = Date.now();
 }
 // quiet live updates: the distance counts down on the wrist
@@ -70,7 +102,7 @@ setInterval(() => {
   if (!S.nav) { if (W.shown && !W.keep) clear(); return; }
   const l = live();
   if (txt('hudRoad') === 'Start') return; // the card before the first fix
-  if (l.title + l.a !== W.title && Date.now() - W.t > 3000) { W.title = l.title + l.a; W.t = Date.now(); show(l.title, withArrow(l.a, l.more), false); }
+  if (l.title + l.a !== W.title && Date.now() - W.t > 3000) { W.title = l.title + l.a; W.t = Date.now(); show(l.title, l.more, false, l.a); }
 }, 2000);
 async function setOn(v) {
   if (v && !(await allow())) {
