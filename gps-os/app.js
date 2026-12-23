@@ -481,8 +481,10 @@ function drawMe() {
   meEl.innerHTML = '<s></s><s></s>' + flat;
   meEl.classList.toggle('veh', !flat.startsWith('<b>'));
   if (car3d && car3d.st.kind !== kind3d()) car3d.setKind(kind3d());
-  sync3d();
+  sync3d(); window.gpsCarRing?.();
 }
+// with a 3D car the circle is drawn on the road under it (car3d.js), so the one of the flat marker, which covers the car, is hidden
+window.gpsCarRing = () => meEl.classList.toggle('under', !!(use3d() && car3d.st.car && !car3d.st.car.userData.person));
 window.gpsDrawMe = () => { drawMe(); updateHeadingMarker(); };
 function sync3d() {
   if (!car3d) return;
