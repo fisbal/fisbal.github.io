@@ -851,9 +851,12 @@ function ENGINE() {
     const c = map.getCenter(), d = c.distanceTo(origin);
     if (d > 180) schedule(300);
   });
-  map.on('sourcedata', e => { if (e.sourceId !== SRC && e.isSourceLoaded && e.tile && wanted()) schedule(700); });
+  // only new map tiles (streets, live traffic) call for a rebuild. The app's own small layers (position, route,
+  // weather) refresh every second, and rebuilding all the roads for each of them never let the phone rest.
+  map.on('sourcedata', e => { if (e.sourceId !== SRC && e.isSourceLoaded && e.tile && map.getSource(e.sourceId)?.type === 'vector' && wanted()) schedule(700); });
   map.on('style.load', () => { origin = null; on = false; busy = false; pending = null; lastRun = 0; window.gpsRoadLift = 0; schedule(400); });
   map.on('zoomend', () => schedule(200));
+  let topSrc = null, topFull = false; // nothing on a bridge and nothing drawn: leave the map alone
   // the stretches of the route that run on a bridge, redrawn above the bridge deck (once a second while a route is up)
   setInterval(() => {
     const src = map.getSource('route-top'), R = window.gpsS && window.gpsS.route; if (!src) return;
@@ -877,7 +880,8 @@ function ENGINE() {
         }
       }
     }
-    src.setData({ type: 'FeatureCollection', features: feats });
+    if (feats.length || src !== topSrc || topFull) src.setData({ type: 'FeatureCollection', features: feats });
+    topSrc = src; topFull = feats.length > 0;
   }, 1000);
   // while your car passes under a bridge the bridge turns partly see-through, so the car stays in view
   const seeThrough = v => { for (const id of BRIDGE_IDS) if (map.getLayer(id)) try { map.setPaintProperty(id, 'fill-extrusion-opacity', v ? 0.8 : 1); } catch {} };

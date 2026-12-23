@@ -206,7 +206,13 @@ function create(map) {
     renderer.resetState();
     renderer.clearDepth(); // your vehicle always stays visible, even beside tall buildings
     renderer.render(scene, camera);
-    map.triggerRepaint();
+    // Ask for another frame only while the vehicle is still moving on screen. Redrawing the whole map all the time,
+    // even parked, kept the phone's graphics chip at full load: hot, then slow.
+    clearTimeout(st.wake);
+    const left = Math.abs(st.lng - s.lng) + Math.abs(st.lat - s.lat), turn = Math.abs(((st.hdg - s.hdg + 540) % 360) - 180);
+    if (left > 2e-7 || turn > 0.2 || Math.abs(deck - s.lift) > 0.01 || (P.person && st.speed >= 0.4)) map.triggerRepaint();
+    else if (P.person) st.wake = setTimeout(() => map.triggerRepaint(), 80); // standing still: a calm idle move
+    else if (st.flashing) st.wake = setTimeout(() => map.triggerRepaint(), 350 - (now % 350) + 5); // police lights
   }
   async function setKind(kind) {
     st.kind = KINDS[kind] ? kind : 'sport';
@@ -215,7 +221,7 @@ function create(map) {
     if (ticket !== want) return;
     const next = dress(base, st.kind);
     if (scene) { if (car) scene.remove(car); scene.add(next); }
-    car = next; st.car = car;
+    car = next; st.car = car; st.flashing = false; car.traverse(o => { if (o.userData.flash != null) st.flashing = true; });
     map.triggerRepaint();
   }
   return {
