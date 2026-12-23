@@ -1408,7 +1408,7 @@ async function routeTo(dest, quiet, via) {
         // your preferences (My places → Preferences): avoid tolls, highways or ferries (places.js, Valhalla)
         if (window.gpsPlaces?.avoiding()) try { j = stop ? await avoidVia(from, stop, dest) : await gpsPlaces.planAvoid(from, dest); tag = ' · ' + gpsPlaces.avoidText(); } catch {}
         if (!j && !stop && S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest); } catch {}
-        if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); const m = j.code === 'Ok' && await stayOnMain(j.routes[0]); if (m) j.routes[0] = m; } catch {}
+        if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); const m = j.code === 'Ok' && await stayOnMain(j.routes[0]); if (m) j.routes[0] = m; if (j.code === 'Ok' && S.mode === 'car') j.routes.forEach(r => window.gpsTraffic?.openRoad(r)); } catch {}
         return j;
       })();
       // bars on the phone but nothing coming through: with saved streets, stop waiting after 9 s and plan on the device
@@ -1760,6 +1760,13 @@ function turnPassed(R, k) {
   const on = R.cum[S.routeIdx] + gDist(R.geometry.coordinates[S.routeIdx], S.snapPt) - at;
   return on >= 3 && on < 150;
 }
+/* Metres left to turn k along the road. The straight line (d) cuts every bend, so a long highway looked shorter than it is. */
+window.gpsToTurn = (R, k, d) => {
+  const p = R.steps[k]?.maneuver?.location; if (d == null) d = p && S.pos ? hav([S.pos.lng, S.pos.lat], p) : 0;
+  if (S.mode !== 'car' || R.trip || !S.snapped || !S.snapPt || S.routeIdx == null || S.aside) return d;
+  const at = (R.turnAt || (R.turnAt = turnsAt(R)))[k]; if (at == null) return d;
+  return Math.max(d, at - R.cum[S.routeIdx] - gDist(R.geometry.coordinates[S.routeIdx], S.snapPt));
+};
 function navTick() {
   const r = S.route; if (!r) return;
   const me = [S.pos.lng, S.pos.lat];
