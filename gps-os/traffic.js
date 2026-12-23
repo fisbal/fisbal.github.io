@@ -151,6 +151,26 @@ setInterval(() => {
   if (keys.length > 40000) for (const k of keys) if (learn[k][1] < 2) delete learn[k];
   store.set('learn', learn);
 }, 30000);
+/* The route server counts every road at 80% of its speed limit (its "speed_reduction"). Right in town, too slow in the open:
+   100 km/h highways are counted at 80, so Québec to Rimouski came out 40 minutes too long. Open-road steps get the limit back. */
+function openRoad(r) {
+  if (!r || r._open || !r.legs) return r; r._open = true;
+  let cut = 0;
+  for (const l of r.legs) {
+    let c = 0;
+    for (const s of l.steps || []) if (s.duration > 0 && s.distance / s.duration >= 17) { c += s.duration * 0.2; s.duration *= 0.8; }
+    const a = l.annotation; if (a?.duration) a.duration = a.duration.map((t, i) => t > 0 && a.distance[i] / t >= 17 ? t * 0.8 : t);
+    l.duration -= c; cut += c;
+  }
+  r.duration -= cut; return r;
+}
+/* Time left on the way being driven: the steps still ahead, the same sum the trip bar shows (navui.js). */
+function timeLeft(r) {
+  const i = Math.max(1, S.stepIdx || 1), p = r.steps[i - 1], d = window.gpsToTurn?.(r, i);
+  let t = p?.distance ? p.duration * (d == null ? 1 : Math.min(1, d / p.distance)) : 0;
+  for (let k = i; k < r.steps.length; k++) t += r.steps[k].duration;
+  return t;
+}
 function keylessTime(r) { // OSRM time, with your learned speeds where you have driven before
   const d = new Date(), pts = r.geometry?.coordinates || []; let t = r.duration, any = 0, j = 0;
   for (const leg of r.legs || []) {
@@ -257,6 +277,7 @@ async function plan(from, dest) {
   const cands = j.routes.map(r => ({ r, src: 'osrm' }));
   // the best route without exits that only lead back to the same highway, judged on traffic and closures like the others
   try { const m = await window.gpsStayOnMain?.(j.routes[0]); if (m) cands.unshift({ r: m, src: 'osrm', stay: 30 }); } catch {}
+  for (const c of cands) openRoad(c.r); // after gpsStayOnMain, which compares the server's own times
   for (const c of cands) c.hits = hits(c.r.geometry.coordinates, feats);
   if (cands.every(c => c.hits.some(h => h.kind === 'closed'))) {
     const closed = [...new Set(cands.flatMap(c => c.hits.filter(h => h.kind === 'closed')))];
@@ -272,7 +293,7 @@ async function plan(from, dest) {
   if (tb) {
     const best = Math.min(...cands.map(c => c.time));
     if (tb.time < best - Math.max(60, best * 0.04) && !cands.some(c => share(tb.pts, c.r.geometry.coordinates) > 0.92)) {
-      try { const r = await guided(tb); const c = { r, src: 'tomtom', hits: hits(r.geometry.coordinates, feats) }; await score(c); cands.push(c); } catch {}
+      try { const r = openRoad(await guided(tb)); const c = { r, src: 'tomtom', hits: hits(r.geometry.coordinates, feats) }; await score(c); cands.push(c); } catch {}
     }
   }
   cands.sort((x, y) => (x.time - (x.stay || 0)) - (y.time - (y.stay || 0)));
@@ -445,12 +466,15 @@ async function recheck() {
   try {
     const me = [pos.lng, pos.lat], c = r.geometry.coordinates, i = nearestIdx(c, me), rest = [me, ...c.slice(i + 1)];
     if (rest.length < 3 || lineLen(rest) < 1500) return;
-    const restBase = r.duration * (lineLen(rest) / Math.max(1, r.distance));
+    const restBase = timeLeft(r);
     const live = !!cfg.key && cfg.keyOk !== false;
     const feats = inBox(me, QC_BOX) ? await loadQC().catch(() => []) : [];
     const blocked = hits(rest, feats).filter(h => h.kind === 'closed' && !sawClosed.has(h.id));
     let cur = restBase, curTT = null;
     if (live) { try { curTT = await ttScore(rest); cur = curTT.time; setTraffic(trafficFeatures({ tt: curTT, hits: hits(rest, feats) })); } catch {} }
+    // same road, new traffic: the time left becomes the live time. The factor must come from the steps it is applied to:
+    // measured any other way it is applied again at every check and the arrival time runs away (45 min for 24 km, 2026-12-23)
+    if (curTT && restBase > 0 && S.route === r) { const k = cur / restBase; for (const s of r.steps.slice(Math.max(0, (S.stepIdx || 1) - 1))) s.duration *= k; r.duration += cur - restBase; }
     // heavy traffic ahead (live): say it once
     if (curTT) for (const s of curTT.secs) if ((s.cat === 'jam' || s.cat === 'closed') && s.delay >= 120 && !sawJam.has(s.a + ':' + Math.round(s.delay / 60))) {
       const ahead = lineLen(curTT.pts.slice(0, s.a + 1)); if (ahead > 4000) continue;
@@ -468,8 +492,6 @@ async function recheck() {
       ask({ opts, cur, closed: blocked.length ? blocked[0] : null, why: reason(curTT, rest, feats, blocked), res });
       return;
     }
-    // same road, new traffic: keep the ETA honest
-    if (curTT && restBase > 0) { const k = cur / restBase; if (Math.abs(k - 1) > 0.05) { for (const s of r.steps.slice(Math.max(0, (S.stepIdx || 1) - 1))) s.duration *= k; r.duration = r.duration - restBase + cur; } }
   } catch {} finally { checking = false; }
 }
 // why the current way is worse: the first problem ahead
@@ -586,5 +608,5 @@ css.textContent = `#altBox{display:flex;flex-direction:column;gap:6px;margin:8px
 .tqPop b{display:block;margin-bottom:4px}.tqPop p{margin:0 0 6px;white-space:pre-line;font-size:13px}.tqPop small{color:#667}`;
 document.head.appendChild(css);
 
-window.gpsTraffic = { plan, show, loadQC, _ask: ask, get live() { return !!cfg.key && cfg.keyOk !== false; } };
+window.gpsTraffic = { plan, openRoad, show, loadQC, _ask: ask, get live() { return !!cfg.key && cfg.keyOk !== false; } };
 })();

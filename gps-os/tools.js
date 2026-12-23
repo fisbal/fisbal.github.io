@@ -546,6 +546,7 @@ async function addStop(it) {
   try {
     const j = await (await fetch(`${ROUTER}${p.lng},${p.lat};${it.lng},${it.lat};${d.lng},${d.lat}?overview=full&geometries=geojson&steps=true`)).json();
     if (j.code !== 'Ok') throw 0;
+    window.gpsTraffic?.openRoad(j.routes[0]);
     window.gpsMarkStop?.(j.routes[0], { lng: it.lng, lat: it.lat, name: it.name }); S.backup = null; window.gpsTraffic?.show(null); // kept when the route is made again (app.js)
     window.gpsUseRoute?.(j.routes[0], true); close();
     const extra = Math.max(0, Math.round((j.routes[0].duration - (S.route?.duration || 0)) / 60));

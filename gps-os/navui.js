@@ -594,12 +594,14 @@ function update(dist) {
   const at = (prev.parts || []).filter(p => d <= p.left).pop() || prev, on = at.name || String(at.ref || '').replace(/\s*;\s*/g, ' / ');
   $('hudRoadChip').textContent = on; $('hudRoadChip').hidden = !on;
   // remaining time and distance
-  let remD = d, remT = prev.distance ? prev.duration * Math.min(1, d / prev.distance) : 0;
+  const toTurn = window.gpsToTurn?.(r, i, d) ?? d; // along the road, not in a straight line
+  let remD = toTurn, remT = prev.distance ? prev.duration * Math.min(1, toTurn / prev.distance) : 0;
   for (let k = i; k < r.steps.length; k++) { remD += r.steps[k].distance; remT += r.steps[k].duration; }
   const arr = new Date(Date.now() + remT * 1000);
   $('hudArr').textContent = arr.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, m => m.trim().toLowerCase());
-  $('hudMin').textContent = remT >= 3600 ? `${Math.floor(remT / 3600)}:${String(Math.round(remT % 3600 / 60)).padStart(2, '0')}` : Math.max(1, Math.round(remT / 60));
-  $('hudMinU').textContent = remT >= 3600 ? 'hr' : 'min';
+  const mins = Math.max(1, Math.round(remT / 60)); // rounded first, so it never reads 1:60
+  $('hudMin').textContent = mins >= 60 ? `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}` : mins;
+  $('hudMinU').textContent = mins >= 60 ? 'hr' : 'min';
   $('hudKm').textContent = remD >= 10000 ? Math.round(remD / 1000) : (remD / 1000).toFixed(1);
   if (S.pos) { lookupLimit(S.pos.lat, S.pos.lng); drawSpeed(); }
   if (r !== routeRef) { routeRef = r; loadAlerts(); }
