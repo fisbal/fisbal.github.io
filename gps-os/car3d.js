@@ -31,7 +31,7 @@ const BASE = new URL('.', import.meta.url).href;
 const v3 = () => new THREE.Vector3();
 
 /* ---------- loading ---------- */
-const draco = new DRACOLoader().setDecoderPath('https://unpkg.com/three@0.187.0/examples/jsm/libs/draco/gltf/');
+const draco = new DRACOLoader().setDecoderPath(BASE + 'three/addons/draco/');
 const loader = new GLTFLoader().setDRACOLoader(draco);
 const cache = {};
 function loadModel(name) {

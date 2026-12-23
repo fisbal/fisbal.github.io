@@ -171,7 +171,8 @@ body.nav #plChips,body.hudOn #plChips,body.nearOn #plChips,body.safeOn #plChips,
 #plSmart{display:flex;align-items:center;gap:10px;margin-top:8px;padding:8px 8px 8px 10px;border-radius:18px;background:var(--panel);box-shadow:var(--shadow);backdrop-filter:blur(8px);max-width:calc(100vw - 84px);animation:plIn .35s ease-out}
 #plSmart .plMain b{font-size:15px}
 #plSmart .plMain small{-webkit-line-clamp:1}
-#plSmart .x{width:32px;height:32px;border-radius:50%;font-size:20px;color:var(--muted)}
+#plSmart .x{flex:none;width:44px;height:44px;border-radius:50%;font-size:26px;line-height:1;font-weight:700;color:inherit;background:light-dark(#e6eaf0,#2b3444)}
+@media (max-width:759px){#plSmart{position:fixed;z-index:8;left:12px;right:12px;bottom:calc(20px + var(--safe-b));margin:0;max-width:none;padding:12px}#plSmart .go{height:44px;padding:0 20px;font-size:16px}#plSmart .plMain b{font-size:17px}}
 @media (min-width:760px){body:not(.nav):not(.hudOn) #sheet{top:calc(130px + var(--safe-t));max-height:calc(100vh - 160px)}body.plSmartOn:not(.nav):not(.hudOn) #sheet{top:calc(194px + var(--safe-t));max-height:calc(100vh - 224px)}}
 @keyframes plIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 .plMark{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:17px;cursor:pointer;background:linear-gradient(160deg,color-mix(in srgb,var(--cc) 70%,#fff),var(--cc));border:2.5px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.35)}
@@ -442,9 +443,14 @@ async function logVisit(at, since) {
 
 /* ---------- smart start: "Going home? 18 min" ---------- */
 let smartDone = false;
-const smart = document.createElement('div'); smart.id = 'plSmart'; smart.hidden = true; top.appendChild(smart);
+const smart = document.createElement('div'); smart.id = 'plSmart'; smart.hidden = true;
+// phones: at the bottom, by the thumb, clear of the round buttons and the search; wide screens: under the search box
+const seatSmart = () => { const p = innerWidth < 760 ? document.body : top; if (smart.parentNode !== p) p.appendChild(smart); };
+seatSmart(); addEventListener('resize', seatSmart);
+// only when parked: a car still rolling, a trip or a place on screen, or another question on the map all wait
+const parked = () => (S.pos?.spd || 0) < 1 && !S.nav && !S.route && !S.place && !document.getElementById('wmAsk');
 async function suggest() {
-  if (smartDone || !P.prefs.smart || !S.pos || S.nav || S.route) return;
+  if (smartDone || !P.prefs.smart || !S.pos || !parked()) return;
   smartDone = true;
   const m = me(), d = new Date(), h = d.getHours(), weekday = d.getDay() % 6 !== 0, far = p => p && hav(m, ll(p)) > 500;
   const H = home(), W = one('work'), Sc = one('school');
@@ -461,16 +467,24 @@ async function suggest() {
     const j = await (await fetch(`${OSRM(mode)}${m[0]},${m[1]};${t.lng},${t.lat}?overview=false`)).json();
     if (j.code === 'Ok') eta = `${fmtT(j.routes[0].duration)} · ${fmtD(j.routes[0].distance)}`;
   } catch {}
-  if (S.nav || S.route) return;
+  if (!parked()) { smartDone = false; return; }
   smart.innerHTML = `<span class="plBadge" style="--cc:${KIND[t.kind].c}">${KIND[t.kind].i}</span><div class="plMain"><b>${ask}</b><small>${esc(eta || sub(t))}</small></div><div class="plBtns"><button class="go">${L('Go', 'Aller')}</button></div><button class="x" aria-label="Dismiss">&times;</button>`;
   smart.hidden = false; document.body.classList.add('plSmartOn');
   const hide = () => { smart.hidden = true; document.body.classList.remove('plSmartOn'); };
   smart.querySelector('.go').onclick = () => { hide(); go(t); };
   smart.querySelector('.x').onclick = hide;
-  setTimeout(hide, 30000);
+  // × closes it; it also makes way for a chosen trip or place, and when the car drives off
+  const iv = setInterval(() => { if (smart.hidden || !parked()) { clearInterval(iv); hide(); } }, 400);
 }
-const waitFix = setInterval(() => { if (S.pos) { clearInterval(waitFix); setTimeout(suggest, 2500); } }, 1000);
-setTimeout(() => clearInterval(waitFix), 120000);
+// asked once each time you come back to the app parked (a red light is not parked: stopped for 5 s at opening, 60 s after driving)
+let stillFrom = 0, drove = false, awayAt = 0;
+setInterval(() => {
+  if (!S.pos) return; const now = Date.now();
+  if (!parked()) { if ((S.pos.spd || 0) >= 1) drove = true; stillFrom = 0; return; }
+  stillFrom ||= now; if (now - stillFrom >= (drove ? 60e3 : 4e3)) suggest();
+}, 1000);
+document.addEventListener('visibilitychange', () => { const now = Date.now();
+  if (document.hidden) awayAt = now; else if (awayAt && now - awayAt > 20 * 60e3) { smartDone = false; stillFrom = 0; drove = false; } });
 
 renderChips(); drawMarks();
 window.gpsPlaces = { went, match, avoiding, avoidText, planAvoid, open: openPanel, close: closePanel, home, all };

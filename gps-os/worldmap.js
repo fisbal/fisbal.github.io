@@ -244,7 +244,7 @@ const loadNames = () => names ||= (async () => {
 })();
 const BIG = { continent: 0, country: 0, state: 5, province: 5, city: 10, town: 45, village: 80 };
 async function search(q, c) {
-  const words = fold(q).split(/\s+/).filter(Boolean), hits = []; if (!words.length) return [];
+  const words = fold(q).split(/[\s,-]+/).filter(Boolean), hits = []; if (!words.length) return [];
   for (const f of await loadNames()) {
     if (!words.every(w => f.k.includes(w))) continue;
     const d = km([c.lng, c.lat], [f.x, f.y]), whole = f.k.split(' | ').some(n => n === words.join(' ')), first = f.k.split(' | ').some(n => n.startsWith(words[0]));
@@ -252,7 +252,7 @@ async function search(q, c) {
     const far = d < 150 ? d / 3 : 50 + Math.log10(d / 150) * 30;
     hits.push([f, far + (whole ? 0 : 25) + (first ? 0 : 50) + (f.l === 'place' ? (BIG[f.c] ?? 90) + Math.min(20, f.r || 20) : d < 60 ? 20 : 120)]);
   }
-  return hits.sort((a, b) => a[1] - b[1]).slice(0, 7).map(([f]) => ({ name: f.n, addr: `${f.l === 'transportation_name' ? L('Street', 'Rue') : f.c.replace(/_/g, ' ')} · ${L('saved map', 'carte enregistrée')}`, lng: f.x, lat: f.y, offline: true }));
+  return hits.sort((a, b) => a[1] - b[1]).slice(0, 7).map(([f]) => ({ name: f.n, addr: `${f.l === 'transportation_name' ? L('Street', 'Rue') : f.c.replace(/_/g, ' ')} · ${L('saved map', 'carte enregistrée')}`, lng: f.x, lat: f.y, offline: true, street: f.l === 'transportation_name' }));
 }
 async function nearest(ll) {
   let best = null, bd = .15; for (const f of await loadNames()) { if (Math.abs(f.y - ll.lat) > .01) continue; const d = km([ll.lng, ll.lat], [f.x, f.y]); if (d < bd) { bd = d; best = f; } } return best;
@@ -321,7 +321,7 @@ $('btnLayers')?.addEventListener('click', labels);
 /* ---- phones that hide whether this is Wi-Fi: one question on the map, not again for 3 days after "Later" ---- */
 function askCard() {
   let c = $('wmAsk'); const need = [...roadIds()].filter(i => !reg[i]).length, stale = Object.keys(reg).filter(old).length;
-  const show = note === 'ask' && !S.nav && !S.route && (need || stale) && Date.now() > store.get('worldLater', 0);
+  const show = note === 'ask' && !S.nav && !S.route && !S.place && !document.body.classList.contains('plSmartOn') && (need || stale) && Date.now() > store.get('worldLater', 0);
   if (!show) { c?.remove(); return; } if (c) return;
   c = document.createElement('div'); c.id = 'wmAsk'; c.className = 'card'; c.setAttribute('role', 'dialog');
   c.innerHTML = `<b></b><p class="small"></p><div class="btnrow"><button type="button" class="primary"></button><button type="button" class="ghost"></button></div>`;

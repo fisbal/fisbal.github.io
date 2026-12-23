@@ -101,7 +101,90 @@ const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase
 const dist = (a, b) => { const k = Math.cos(a.lat * Math.PI / 180); return Math.hypot((a.lng - b.x) * k, a.lat - b.y) * 111.32; };
 const LABEL = { transportation_name: 'Street', place: 'Place', water_name: 'Water', aerodrome_label: 'Airport', mountain_peak: 'Peak', park: 'Park' };
 async function search(q, c) {
-  const words = fold(q).split(/\s+/).filter(Boolean), hits = [];
+  const [at, plain] = await Promise.all([address(q, c).catch(() => []), byName(q, c)]);
+  return [...at, ...plain.filter(r => !at.some(a => a.name === r.name))].slice(0, 9);
+}
+/* "872 rue Philippe-Paradis, Québec" with no connection: the saved map knows streets by name and house numbers as bare
+   points, so find the street first, then its number beside it. A number the map does not have is placed between its
+   neighbours on the same side of the street, and says so. */
+const ABBR = { av: 'avenue', ave: 'avenue', boul: 'boulevard', blvd: 'boulevard', bd: 'boulevard', bl: 'boulevard', ch: 'chemin', rte: 'route', rd: 'road', dr: 'drive', ln: 'lane', hwy: 'highway', ste: 'sainte' };
+const flat = s => fold(String(s)).replace(/[-\u2019'.,\s]+/g, ' ').trim();
+const metres = (a, b) => { const k = Math.cos(a[1] * Math.PI / 180) * 111320; return Math.hypot((b[0] - a[0]) * k, (b[1] - a[1]) * 110540); };
+function toLine(p, L) { // [metres, metres along the line]
+  const k = Math.cos(p[1] * Math.PI / 180) * 111320; let best = [1e9, 0], run = 0;
+  for (let i = 1; i < L.length; i++) {
+    const ax = (L[i - 1][0] - p[0]) * k, ay = (L[i - 1][1] - p[1]) * 110540, dx = (L[i][0] - L[i - 1][0]) * k, dy = (L[i][1] - L[i - 1][1]) * 110540, len = Math.hypot(dx, dy);
+    const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (len * len))) : 0, d = Math.hypot(ax + t * dx, ay + t * dy);
+    if (d < best[0]) best = [d, run + t * len]; run += len;
+  }
+  return best;
+}
+const streetTiles = new Map();
+async function streetTile(x, y) { // { roads: [[name, line]], nums: [[lng, lat, number]] } of one saved street tile
+  const k = x + '/' + y; if (streetTiles.has(k)) return streetTiles.get(k);
+  let b = await self.GPSPK?.tile(14, x, y);
+  if (!b) { const r = await caches.match(`https://tiles.openfreemap.org/planet/_/14/${x}/${y}.pbf`); if (r) b = new Uint8Array(await r.arrayBuffer()); }
+  const out = { roads: [], nums: [] }; if (!b?.length) return out;
+  const r = pbf(b);
+  const pt = (gx, gy, ext) => [(x + gx / ext) / 16384 * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + gy / ext) / 16384))) * 180 / Math.PI];
+  r.fields(r.end, (f, w) => {
+    if (f !== 3 || w !== 2) return;
+    const [ls, le] = r.bytes(); r.pos = ls; let name = '', ext = 4096; const keys = [], vals = [], feats = [];
+    r.fields(le, f2 => {
+      if (f2 === 1) name = r.str(); else if (f2 === 3) keys.push(r.str()); else if (f2 === 5) ext = r.varint(); else if (f2 === 2) feats.push(r.bytes());
+      else if (f2 === 4) { const [vs, ve] = r.bytes(); r.pos = vs; let v = null; r.fields(ve, f3 => { if (f3 === 1) v = r.str(); else if (f3 >= 4 && f3 <= 6) v = r.varint(); }); vals.push(v); r.pos = ve; }
+    });
+    if (name === 'housenumber' || name === 'transportation_name') for (const [fs, fe] of feats) {
+      r.pos = fs; const tags = {}, lines = [];
+      r.fields(fe, f4 => {
+        if (f4 === 2) { const [s, e] = r.bytes(); r.pos = s; while (r.pos < e) { const kk = r.varint(), v = r.varint(); tags[keys[kk]] = vals[v]; } }
+        else if (f4 === 4) { const [s, e] = r.bytes(); r.pos = s; let gx = 0, gy = 0; const zz = n => (n >>> 1) ^ -(n & 1);
+          while (r.pos < e) { const cmd = r.varint(), id = cmd & 7; if (id === 7) continue; for (let i = 0; i < cmd >> 3; i++) { gx += zz(r.varint()); gy += zz(r.varint()); if (id === 1) lines.push([]); lines[lines.length - 1].push(pt(gx, gy, ext)); } } }
+      });
+      if (name === 'housenumber') { if (tags.housenumber && lines[0]) out.nums.push([...lines[0][0], String(tags.housenumber)]); }
+      else { const n = tags['name:latin'] || tags.name; if (n) for (const L of lines) if (L.length > 1) out.roads.push([flat(n), L]); }
+    }
+    r.pos = le;
+  });
+  streetTiles.set(k, out); if (streetTiles.size > 40) streetTiles.delete(streetTiles.keys().next().value);
+  return out;
+}
+async function address(q, c) {
+  const m = String(q).trim().match(/^(\d{1,6}(?: ?[a-df-z](?= ))?)[ ,]+(\S.*)$/i); if (!m) return [];
+  const num = m[1].replace(/\s/g, '').toUpperCase(), n0 = parseInt(num, 10);
+  // the street, without the city typed after it: "rue philippe paradis québec" → drop words from the end until one fits
+  const w = flat(m[2].split(',')[0]).split(' ').map(x => ABBR[x] || x); let streets = [];
+  for (let k = w.length; k >= Math.max(1, w.length - 3) && !streets.length; k--) {
+    if (k < w.length && k === 1 && w[0].length < 5) break; // never fall back to just "rue"
+    streets = (await byName(w.slice(0, k).join(' '), c)).filter(r => r.street);
+  }
+  const out = [];
+  for (const s of streets.slice(0, 3)) {
+    const me = flat(s.name), tx = lon2x(s.lng, 14), ty = lat2y(s.lat, 14), T = [];
+    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) T.push([tx + dx, ty + dy]);
+    const got = await Promise.all(T.map(([x, y]) => streetTile(x, y))), own = [], other = [], nums = [];
+    for (const g of got) { for (const [n, L] of g.roads) (n === me ? own : other).push(L); nums.push(...g.nums); }
+    if (!own.length) { out.push(s); continue; }
+    const mine = []; // the numbers that stand on this street, and not closer to another one
+    for (const p of nums) {
+      let d = 1e9; for (const L of own) d = Math.min(d, toLine(p, L)[0]);
+      if (d > 90 || other.some(L => Math.abs(L[0][1] - p[1]) < .02 && toLine(p, L)[0] < d - 4)) continue;
+      mine.push([...p, d]);
+    }
+    const base = { offline: true, extent: null }, exact = mine.filter(p => p[2].replace(/\s/g, '').toUpperCase() === num).sort((a, b) => a[3] - b[3])[0];
+    if (exact) { out.push({ ...base, name: `${exact[2]} ${s.name}`, addr: s.addr, lng: exact[0], lat: exact[1] }); continue; }
+    const side = mine.map(p => [parseInt(p[2], 10), p]).filter(e => e[0] % 2 === n0 % 2).sort((a, b) => a[0] - b[0]);
+    const lo = side.filter(e => e[0] <= n0).pop(), hi = side.find(e => e[0] > n0), near = !lo ? hi : !hi ? lo : n0 - lo[0] <= hi[0] - n0 ? lo : hi;
+    if (lo && hi && metres(lo[1], hi[1]) < 500) {
+      const t = (n0 - lo[0]) / (hi[0] - lo[0]);
+      out.push({ ...base, name: `${num} ${s.name}`, addr: `Estimated, between ${lo[1][2]} and ${hi[1][2]} · ${s.addr}`, lng: lo[1][0] + (hi[1][0] - lo[1][0]) * t, lat: lo[1][1] + (hi[1][1] - lo[1][1]) * t });
+    } else if (near && Math.abs(near[0] - n0) <= 40) out.push({ ...base, name: `${num} ${s.name}`, addr: `Estimated, near number ${near[1][2]} · ${s.addr}`, lng: near[1][0], lat: near[1][1] });
+    else out.push({ ...s, addr: `Number ${num} is not on the saved map: this is the street · ${s.addr}` });
+  }
+  return out;
+}
+async function byName(q, c) {
+  const words = fold(q).split(/[\s,-]+/).filter(Boolean), hits = [];
   for (const a of areas()) for (const f of await loadIndex(a.id)) {
     const n = fold(f.n); if (!words.every(w => n.includes(w))) continue;
     const d = dist(c, f), starts = n.startsWith(words[0]) ? 0 : 1;
@@ -111,7 +194,7 @@ async function search(q, c) {
   const seen = new Set(), out = [];
   for (const { f, a } of hits) {
     const k = f.n + '|' + (f.l === 'poi' ? f.c : f.l); if (seen.has(k)) continue; seen.add(k);
-    out.push({ name: f.n, addr: `${LABEL[f.l] || (f.c ? f.c.replace(/_/g, ' ') : 'Place')} · saved offline (${a.name})`, lng: f.x, lat: f.y, offline: true });
+    out.push({ name: f.n, addr: `${LABEL[f.l] || (f.c ? f.c.replace(/_/g, ' ') : 'Place')} · saved offline (${a.name})`, lng: f.x, lat: f.y, offline: true, street: f.l === 'transportation_name' });
     if (out.length >= 7) break;
   }
   // the built-in world map, saved countries and the streets around you
