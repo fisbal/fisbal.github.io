@@ -1604,6 +1604,24 @@ function useBackup(me) {
   }
   return false;
 }
+/* How far along the route each turn is (metres), found in order so loops can't mix them up; null = not on the line. */
+function turnsAt(R) {
+  const c = R.geometry.coordinates, cum = R.cum || (R.cum = c.reduce((a, p, i) => (a.push(i ? a[i - 1] + gDist(c[i - 1], p) : 0), a), [])); let from = 0;
+  return R.steps.map((s, k) => {
+    const p = s.maneuver?.location; if (!p) return null;
+    const near = k ? cum[from] + (R.steps[k - 1].distance || 0) * 1.3 + 200 : 2000; let bi = from, bd = 1e9;
+    for (let i = from; i < c.length && cum[i] <= near; i++) { const d = gDist(c[i], p); if (d < bd) { bd = d; bi = i; } }
+    if (bd > 25) return null; from = bi; return cum[bi];
+  });
+}
+/* Has the car gone past this turn? true / false, or null when it can't be told (then the distance decides, as before).
+   Waiting at the light 20-35 m before a turn is not past it, however weak the GPS fix is. */
+function turnPassed(R, k) {
+  if (S.mode !== 'car' || R.trip || !S.snapped || !S.snapPt || S.routeIdx == null || S.wrong || S.aside || R.steps[k]?.maneuver?.type === 'arrive') return null;
+  const at = (R.turnAt || (R.turnAt = turnsAt(R)))[k]; if (at == null) return null;
+  const on = R.cum[S.routeIdx] + gDist(R.geometry.coordinates[S.routeIdx], S.snapPt) - at;
+  return on >= 3 && on < 150;
+}
 function navTick() {
   const r = S.route; if (!r) return;
   const me = [S.pos.lng, S.pos.lat];
@@ -1613,7 +1631,7 @@ function navTick() {
   const step = r.steps[S.stepIdx];
   if (step) {
     const d = hav(me, step.maneuver.location);
-    const hit = window.gpsModes?.reached?.(step, d);
+    const hit = window.gpsModes?.reached?.(step, d) ?? turnPassed(r, S.stepIdx);
     if (hit ?? d < Math.max(S.mode === 'plane' && step.flight ? 3000 : S.mode === 'foot' ? 10 : 20, Math.min(S.pos.acc || 0, 35))) { // a poor fix (parking lot, garage) must not skip the next turn
       S.stepIdx = Math.min(S.stepIdx + 1, r.steps.length - 1); showStep(); return; }
     // Time to the turn: live speed, or the road's own average speed from the route when slow or unknown.
