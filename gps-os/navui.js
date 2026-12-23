@@ -17,7 +17,7 @@ async function ovp(q) {
   for (let n = 0; n < OVP.length; n++) {
     const i = (ovpFirst + n) % OVP.length;
     try { const r = await fetch(OVP[i], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout?.(25000) }); // a stuck server must not block the next question
-      if (r.ok) { ovpFirst = i; return r; } } catch {}
+      if (r.ok && !/html/.test(r.headers.get('Content-Type') || '')) { ovpFirst = i; return r; } } catch {} // a busy server can answer "OK" with an error page
   }
   throw new Error('overpass unavailable');
 }
@@ -335,8 +335,8 @@ function along(c, p) { // index + fraction of the closest point on the route
 /* Road paint at junctions, sized from the Quebec MTQ Pavement Marking Technical Manual (2019):
    stop line 600 mm wide across the approach lanes; crosswalk bars white where there are lights or a
    Stop sign and yellow where there are none; drawn flat on the road, under the route. */
-const PAINT = [];
-function paintMark(c, e) {
+const PAINT = [], STOPLINES = [];
+function paintMark(c, e, into = PAINT) {
   const p = [e.lon, e.lat], m = along(c, p); if (m.d > 18 || m.i >= c.length - 1) return;
   const a = c[m.i], b = c[m.i + 1], lat0 = a[1], kx = Math.cos(lat0 * Math.PI / 180) * 111320, ky = 110540;
   let ux = (b[0] - a[0]) * kx, uy = (b[1] - a[1]) * ky; const L = Math.hypot(ux, uy); if (!L) return; ux /= L; uy /= L;
@@ -357,7 +357,7 @@ function paintMark(c, e) {
   } else { // traffic_signals or stop: stop line across our side of the road, just before the junction
     const f = hw === 'stop' ? -2 : -9;
     if (hw === 'traffic_signals' && !SIG.some(q => hav(q, o) < 25)) { SIG.push(o); signalHead(P, f); }
-    PAINT.push({ type: 'Feature', properties: { c: 'w' }, geometry: { type: 'Polygon', coordinates: rect(f - 0.6, f, 0.15, 3.2) } });
+    into.push({ type: 'Feature', properties: { c: 'w' }, geometry: { type: 'Polygon', coordinates: rect(f - 0.6, f, 0.15, 3.2) } });
   }
 }
 /* Real traffic lights (OSM highway=traffic_signals): a pole on the right kerb with a mast arm over our lane
@@ -381,14 +381,20 @@ function flushLights() {
 }
 function flushPaint() {
   const map = window.gpsMap; if (!map) return;
-  const data = { type: 'FeatureCollection', features: PAINT.slice() };
+  const data = { type: 'FeatureCollection', features: PAINT.concat(STOPLINES) };
   if (map.getSource('roadpaint')) { map.getSource('roadpaint').setData(data); return; }
-  if (!PAINT.length) return;
+  if (!data.features.length) return;
   map.addSource('roadpaint', { type: 'geojson', data });
   const before = (map.getStyle().layers.find(l => l.id === 'drv-route-kerb') ? map.getStyle().layers.find(l => l.type === 'fill-extrusion' || l.id === 'route-glow') : null)?.id;
   map.addLayer({ id: 'roadpaint', type: 'fill', source: 'roadpaint', minzoom: 14,
     paint: { 'fill-color': ['match', ['get', 'c'], 'y', '#f2c230', '#f7f7f3'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.95], 'fill-antialias': true } }, before);
 }
+// stop lines come with the stop signs that face us (signs.js), so a sign and its line always agree
+window.addEventListener('gps-stops', e => {
+  const c = window.gpsS?.route?.geometry.coordinates; STOPLINES.length = 0;
+  if (c) for (const s of e.detail) paintMark(c, { lon: s.p[0], lat: s.p[1], tags: { highway: 'stop' } }, STOPLINES);
+  flushPaint();
+});
 window.addEventListener('gps-lane', () => { if (window.gpsS?.nav) drawArrows(); });
 /* ---------- realistic street: lane arrows before turns + real trees along the route ---------- */
 function ptAt(c, cum, dist) { // point + bearing at a distance along the route
@@ -492,13 +498,13 @@ async function loadAlerts() {
   c.forEach((q, i) => { if (cum[i] >= next || i === c.length - 1) { pts.push(q[1].toFixed(5), q[0].toFixed(5)); next = cum[i] + step; } });
   const L = pts.join(',');
   drawArrows(); loadTrees(L, req);
-  const q = `[out:json][timeout:25];(node(around:30,${L})[highway=speed_camera];node(around:30,${L})[enforcement];node(around:22,${L})[railway=level_crossing];node(around:18,${L})[traffic_calming];node(around:30,${L})[hazard];way(around:60,${L})[amenity=school];node(around:20,${L})[highway~"^(traffic_signals|stop|crossing)$"];);out center tags 3000;`;
+  const q = `[out:json][timeout:25];(node(around:30,${L})[highway=speed_camera];node(around:30,${L})[enforcement];node(around:22,${L})[railway=level_crossing];node(around:18,${L})[traffic_calming];node(around:30,${L})[hazard];way(around:60,${L})[amenity=school];node(around:20,${L})[highway~"^(traffic_signals|crossing)$"];);out center tags 3000;`;
   try {
     const j = await (await ovp(q)).json();
     if (req !== AL.req) return;
     const seen = new Set();
     for (const e of j.elements || []) {
-      if (e.type === 'node' && /^(traffic_signals|stop|crossing)$/.test(e.tags?.highway || '')) { paintMark(c, e); if (e.tags.highway === 'crossing') continue; }
+      if (e.type === 'node' && /^(traffic_signals|crossing)$/.test(e.tags?.highway || '')) { paintMark(c, e); if (e.tags.highway === 'crossing') continue; }
       const k = kindOf(e.tags || {}); if (!k) continue;
       const ll = e.type === 'node' ? [e.lon, e.lat] : e.center ? [e.center.lon, e.center.lat] : null; if (!ll) continue;
       const m = along(c, ll); if (m.d > (k === 'school' ? 90 : 35)) continue;
@@ -666,20 +672,39 @@ window.gpsHud = { limitOf, lookupLimit, SPD, start, stop, update, alerts: () => 
   const flush = () => map.getSource('tlights')?.setData({ type: 'FeatureCollection', features: junctions().map(p => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })) });
   const tile = (lng, lat, z) => { const n = 2 ** z, r = lat * Math.PI / 180; return [Math.floor((lng + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n)]; };
   const bounds = (x, y, z) => { const n = 2 ** z, lon = v => v / n * 360 - 180, lat = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI; return [lat(y + 1), lon(x), lat(y), lon(x + 1)]; };
+  // squares already seen are kept on the device: instant next time, and there without a signal
+  const KEEP = 'gpsos-signs', url = k => 'https://gpsos.local/signs/1/' + k, MONTH = 30 * 864e5;
+  function use(k, d, save) {
+    let n = 0; for (const [id, p] of d.lights) if (!pts.has(id)) { pts.set(id, p); n++; }
+    if (n) flush();
+    if (save) caches.open(KEEP).then(async c => {
+      await c.put(url(k), new Response(JSON.stringify({ at: Date.now(), ...d })));
+      const all = await c.keys(); if (all.length > 1500) for (const r of all.slice(0, all.length - 1500)) await c.delete(r);
+    }).catch(() => {});
+  }
+  const had = new Set();
+  async function saved(k) { // true = fresh enough, no need to ask again
+    if (had.has(k)) return false; had.add(k);
+    try { const r = await (await caches.open(KEEP)).match(url(k)); if (!r) return false;
+      const d = await r.json(); use(k, d); window.gpsStops?.put(d.stops); return Date.now() - d.at < MONTH; } catch { return false; }
+  }
   async function load() {
-    if (map.getZoom() < 14.5 || !navigator.onLine || busy) return;
+    if (map.getZoom() < 14.5 || busy) return;
     const c = map.getCenter(), b = map.getBounds(), want = [];
     for (const p of [[c.lng, c.lat], [b.getWest(), b.getNorth()], [b.getEast(), b.getNorth()], [b.getWest(), b.getSouth()], [b.getEast(), b.getSouth()]]) {
       const [x, y] = tile(p[0], p[1], 14), k = x + '/' + y; if (!done.has(k) && !want.includes(k)) want.push(k);
     }
-    for (const k of want.slice(0, 3)) {
+    busy++; try { for (const k of want) if (await saved(k)) done.add(k); } finally { busy--; }
+    if (!navigator.onLine) return;
+    for (const k of want.filter(k => !done.has(k)).slice(0, 3)) {
       done.add(k); busy++;
       const [x, y] = k.split('/').map(Number), bb = bounds(x, y, 14).map(v => v.toFixed(5)).join(',');
       try {
-        const q = `[out:json][timeout:20];node[highway=traffic_signals](${bb});out 2000;`;
+        // traffic lights, plus stop signs with the roads they stand on (to know which way each sign faces)
+        const q = `[out:json][timeout:20];node[highway=traffic_signals](${bb});out 2000;node[highway=stop](${bb})->.s;.s out 2000;way(bn.s)[highway];out body geom;`;
         const j = await (await window.gpsOverpass(q)).json();
-        for (const e of j.elements || []) pts.set(e.id, [e.lon, e.lat]);
-        flush();
+        const lights = (j.elements || []).filter(e => e.type === 'node' && e.tags?.highway === 'traffic_signals').map(e => [e.id, [e.lon, e.lat]]);
+        use(k, { lights, stops: window.gpsStops?.add(j.elements || []) || [] }, true);
       } catch { done.delete(k); } finally { busy--; }
     }
   }
