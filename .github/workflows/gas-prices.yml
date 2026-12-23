@@ -1,0 +1,44 @@
+name: GPS OS gas prices copy
+
+# Keeps a copy of the official Québec gas prices (Régie de l'énergie, public data) on the branch "gas-prices",
+# for phones that can't open regieessencequebec.ca (gps-os/tools.js, REGIE2). The branch always holds one single
+# commit, so the repository does not grow, and main is never touched.
+
+on:
+  schedule:
+    - cron: "12,42 * * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/gas-prices.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gas-prices
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download and check
+        run: |
+          mkdir out && cd out
+          curl -fsSL --retry 3 --max-time 60 -o f https://regieessencequebec.ca/stations.geojson.gz
+          if gzip -t f 2>/dev/null; then mv f stations.geojson.gz; else gzip -9c f > stations.geojson.gz && rm f; fi
+          gzip -dc stations.geojson.gz | jq -e '(.features | length) > 500' 
+          gzip -dc stations.geojson.gz | jq -c '.metadata, .features[0].properties'
+      - name: Publish on the gas-prices branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          git init -q -b gas-prices
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add stations.geojson.gz
+          git commit -qm "Official Québec gas prices"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gas-prices

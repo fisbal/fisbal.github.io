@@ -183,7 +183,7 @@ body.hudOn #layerMenu{top:calc(var(--hudTop,170px) + 24px + var(--safe-t))}
 #hudLine{display:flex;align-items:center;gap:8px}
 #hudDist{font-size:30px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
 .exitChip{font-size:13px;font-weight:800;padding:3px 8px;border-radius:7px;background:#0d7a43;color:#fff;border:1.5px solid #fff;white-space:nowrap}
-#hudRoad{font-size:19px;font-weight:700;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hudRoad{font-size:19px;font-weight:700;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 #hudToward{font-size:13.5px;color:#b8c4d6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hudLanes{display:flex;justify-content:center;gap:2px;margin:10px -14px -12px;padding:6px 10px 8px;background:rgba(0,0,0,.28);border-top:1px solid rgba(255,255,255,.08)}
 #hudLanes i{width:40px;height:40px;display:grid;place-items:center;border-left:1px dashed rgba(255,255,255,.25)}
@@ -585,6 +585,16 @@ body.hudOn #wxRoadAlert{top:calc(var(--hudTop,170px) + 16px + var(--safe-t))}
 /* slower devices (perf.js): blurring what is behind each panel redraws the map under it every time */
 html.lite *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html.lite .me s,html.lite .wxBig,html.lite .wxNow::after{animation:none}
+
+/* a panel opened while driving (upright phone) sits between the turn card and the trip bar: arrival time and End stay in reach */
+@media (max-width:759px) and (orientation:portrait){
+  body.hudOn{--panTop:calc(var(--hudTop,170px) + 26px + var(--safe-t))}
+  body.hudOn.thenOn{--panTop:calc(var(--hudTop,170px) + 62px + var(--safe-t))}
+  body.hudOn #nearPanel,body.hudOn #wxPanel,body.hudOn #safePanel,body.hudOn #plPanel{bottom:calc(88px + var(--safe-b));max-height:max(230px,min(64vh,calc(100vh - var(--panTop) - 88px - var(--safe-b))))}
+}
+/* the title and the close button stay while the list scrolls */
+#nearPanel .npHead{position:sticky;top:-12px;z-index:2;margin:-12px -14px 8px;padding:12px 14px 6px;background:light-dark(#fff,#141820)}
+body.neon #nearPanel .npHead{background:#080c1a}
 
 /* ---------- phone turned sideways ----------
    The screen is wide but only about 300 px tall, so everything that is stacked upright sits side by side here:
