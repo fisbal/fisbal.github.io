@@ -624,6 +624,7 @@ function onPos(p) {
   const first = !S.pos, spot = spotFor(c), at = spot || { lng: c.longitude, lat: c.latitude };
   S.fix = p;
   S.raw = { lng: at.lng, lat: at.lat };
+  trackCourse(c);
   S.pos = { lng: at.lng, lat: at.lat, acc: spot ? SPOT_ACC : c.accuracy, pinned: !!spot, alt: c.altitude, altAcc: c.altitudeAccuracy, spd: c.speed, hdg: c.heading, t: p.timestamp };
   S.fixAt = performance.now();
   if (c.heading != null && !Number.isNaN(c.heading) && (c.speed || 0) > 1) { S.heading = c.heading; S.movedOnce = true; }
@@ -644,7 +645,8 @@ function onPos(p) {
 }
 /* Map matching: keep the car on the road. While navigating it locks onto the route line (and the
    route is drawn from the car onward); when driving without a route it locks onto the nearest road. */
-function nearestOn(coords, p, from = 0, to = coords.length - 1) {
+// hdg (optional): the way you travel. Where the route uses the same street both ways, the part going your way wins.
+function nearestOn(coords, p, from = 0, to = coords.length - 1, hdg = null) {
   const k = Math.cos(p[1] * Math.PI / 180) * 111320, ky = 110540;
   let best = { d: Infinity };
   for (let i = Math.max(0, from); i < Math.min(coords.length - 1, to); i++) {
@@ -652,7 +654,8 @@ function nearestOn(coords, p, from = 0, to = coords.length - 1) {
     const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
     let t = L ? -(ax * dx + ay * dy) / L : 0; t = Math.max(0, Math.min(1, t));
     const d = Math.hypot(ax + t * dx, ay + t * dy);
-    if (d < best.d) best = { d, i, t, pt: [coords[i][0] + t * (coords[i + 1][0] - coords[i][0]), coords[i][1] + t * (coords[i + 1][1] - coords[i][1])], brg: (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360 };
+    const brg = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360, cost = hdg != null && L && apart(brg, hdg) > 120 ? d + 40 : d;
+    if (cost < (best.cost ?? Infinity)) best = { cost, d, i, t, pt: [coords[i][0] + t * (coords[i + 1][0] - coords[i][0]), coords[i][1] + t * (coords[i + 1][1] - coords[i][1])], brg: (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360 };
   }
   return best;
 }
@@ -787,20 +790,48 @@ function routeFrom(pt, i) { const R = S.route; if (!R.lane || R.lane.length !== 
   for (; lo < R.thin.length; lo++) if (R.thin[lo] > j) out.push(l[R.thin[lo]]);
   return out; }
 setInterval(() => { if (S.route && S.mode === 'car') laneUpdate(); }, 2500);
+/* The way the car really travels, from the GPS itself and never from the route. It is kept while standing still
+   (up to 30 min) and does not flip when backing up: turning right round needs 2 fixes at more than 3 m/s, or 25 m. */
+const apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+const COURSE = { h: null, t: 0, n: 0, m: 0, at: 0 };
+function trackCourse(c) {
+  const v = c.speed || 0, h = c.heading, now = Date.now(), dt = Math.min(2, (now - COURSE.at) / 1000); COURSE.at = now;
+  if (h == null || Number.isNaN(h) || v < 1.5) return;
+  if (COURSE.h != null && now - COURSE.t < 18e5 && apart(h, COURSE.h) <= 100) COURSE.n = COURSE.m = 0;
+  else { COURSE.n++; COURSE.m += v * dt; if (COURSE.n < 2 || COURSE.m < (v > 3 ? 6 : 25)) return; COURSE.n = COURSE.m = 0; }
+  COURSE.h = h; COURSE.t = now;
+}
+const course = () => ((S.mode === 'car' || S.mode === 'bike') && COURSE.h != null && Date.now() - COURSE.t < 18e5 ? COURSE.h : null);
+// a new route starts the way you drive, also when you just stopped (then only on a road within 30 m of you)
+function startBrg() {
+  const h = S.pos?.hdg, moving = S.mode !== 'plane' && S.mode !== 'transit' && !!S.pos && (S.pos.spd || 0) > 3 && h != null && !isNaN(h);
+  window.gpsStartBrg = moving ? h : course(); window.gpsStartNear = !moving && window.gpsStartBrg != null;
+  return moving;
+}
+window.gpsSetStart = startBrg;
 function snapPos() {
   S.snapped = false;
   const me = [S.pos.lng, S.pos.lat], tol = Math.max(35, Math.min(80, (S.pos.acc || 10) * 1.6));
   if (S.nav && S.route) {
-    const c = S.route.geometry.coordinates;
+    const c = S.route.geometry.coordinates, cs = course();
     // search near the last match first so loops and overpasses don't make the car jump
-    let m = S.routeIdx != null ? nearestOn(c, me, S.routeIdx - 5, S.routeIdx + 60) : { d: Infinity };
-    if (m.d > tol) m = nearestOn(c, me);
+    let m = S.routeIdx != null ? nearestOn(c, me, S.routeIdx - 5, S.routeIdx + 60, cs) : { d: Infinity };
+    if (m.d > tol) m = nearestOn(c, me, 0, c.length - 1, cs);
     if (m.d <= tol) {
       S.routeIdx = m.i; S.snapped = true; S.snapPt = m.pt;
-      if ((S.pos.spd || 0) > 0.5 || S.heading == null || m.d < 15) S.heading = m.brg;
-      const lp = keepRight(m.pt, m.brg, laneOff(m.i)); S.pos.lng = lp[0]; S.pos.lat = lp[1];
+      // driving against the route: the car faces the way it really goes, on its own side of the road, until the
+      // new route comes (navTick). It used to be turned to face the route, so it rolled backwards on the screen.
+      const opp = cs != null && apart(m.brg, cs) > 120; S.wrongN = opp ? (S.wrongN || 0) + 1 : 0;
+      S.wrong = opp && (S.wrongN > 1 || (S.pos.spd || 0) < 1.5);
+      // driving straight past a turn: the car keeps to its real way instead of turning into the street it did not take
+      S.asideN = !opp && cs != null && (S.pos.spd || 0) > 3 && apart(m.brg, cs) > 40 ? (S.asideN || 0) + 1 : 0;
+      S.aside = S.asideN > 1; if (S.aside) { S.heading = cs; return; }
+      const b = S.wrong ? (m.brg + 180) % 360 : m.brg;
+      if ((S.pos.spd || 0) > 0.5 || S.heading == null || m.d < 15) S.heading = b;
+      const lp = keepRight(m.pt, b, laneOff(m.i)); S.pos.lng = lp[0]; S.pos.lat = lp[1];
       if (!gliding()) setRouteData({ type: 'LineString', coordinates: routeFrom(lp, m.i) }); // the gliding car trims the route itself
     }
+    else S.wrong = S.aside = false;
     return;
   }
   if (S.mode !== 'car' || (S.pos.spd || 0) < 3) return;
@@ -874,6 +905,10 @@ function gBrg(a, b) { const k = Math.cos(a[1] * Math.PI / 180); return (Math.ata
 function predicted(now) {
   const v = S.pos.spd || 0, dt = Math.min(1.5, Math.max(0, (now - (S.fixAt || now)) / 1000));
   if (!S.snapped || !S.snapPt || !S.route || v < 0.7) return { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: S.snapped && S.snapPt ? S.snapPt : null, i: S.routeIdx };
+  if (S.wrong || S.aside) { // against or past the route: roll on the way the car faces, not along the route
+    const a = S.heading * Math.PI / 180, k = Math.cos(S.pos.lat * Math.PI / 180) * 111320;
+    return { pt: [S.pos.lng + Math.sin(a) * v * dt / k, S.pos.lat + Math.cos(a) * v * dt / 110540], brg: S.heading, on: null, i: S.routeIdx };
+  }
   const c = S.route.geometry.coordinates; let i = S.routeIdx, p = S.snapPt, left = v * dt, brg = S.heading;
   while (i < c.length - 1 && left > 0) {
     const q = c[i + 1], d = gDist(p, q); if (d > 0.3) brg = gBrg(p, q);
@@ -895,6 +930,7 @@ function routeBrg(now) {
     const m = S.snapped && S.routeIdx != null ? { i: S.routeIdx, pt: S.snapPt || me, d: 0 } : nearestOn(c, me);
     if (m.d > 25) b = gBrg(me, m.pt);
     else { let j = m.i + 1; while (j < c.length - 1 && gDist(m.pt, c[j]) < 15) j++; b = gBrg(m.pt, c[Math.min(j, c.length - 1)]); } }
+  const cs = course(); if (cs != null && b != null && apart(b, cs) > 120) b = (b + 180) % 360; // the route starts behind the car
   GL.rb = b; GL.rbAt = now; return b;
 }
 function glide(now) {
@@ -911,7 +947,9 @@ function glide(now) {
   // and never faster than 75°/s. Standing still (or before the first move) they face along the route instead.
   const v = S.pos.spd || 0;
   let want = null;
-  if (v >= 1.5 && pr.brg != null) { want = pr.look ?? pr.brg; GL.hdgOk = true; }
+  if (v >= 1.5 && pr.brg != null) { want = pr.look ?? pr.brg; GL.hdgOk = true;
+    // never turned more than 45° away from the way the GPS says you move: driving past a turn must not swing the car into it
+    const cs = v > 3 ? course() : null, e = cs == null ? 0 : ((want - cs + 540) % 360) - 180; if (Math.abs(e) > 45) want = (cs + Math.sign(e) * 45 + 360) % 360; }
   else if (!GL.hdgOk) want = routeBrg(now); // not moved yet: face the way the route goes
   if (want != null) { const d = ((want - GL.hdg + 540) % 360) - 180, step = d * (1 - Math.exp(-dt / 0.35)), lim = 90 * dt;
     GL.hdg = (GL.hdg + Math.max(-lim, Math.min(lim, step)) + 360) % 360; }
@@ -1224,8 +1262,7 @@ async function routeTo(dest, quiet) {
   if (!dest) return;
   let from = S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, fromLabel = 'From your location';
   // a new route while driving starts where the car will be when it arrives (~3 s ahead), facing the way it drives
-  const hdg = S.pos?.hdg, moving = S.mode !== 'plane' && S.mode !== 'transit' && from && (S.pos.spd || 0) > 3 && hdg != null && !isNaN(hdg);
-  window.gpsStartBrg = moving ? hdg : null;
+  const hdg = S.pos?.hdg, moving = startBrg();
   if (moving && S.nav) { const ahead = Math.min(60, S.pos.spd * 3), r = hdg * Math.PI / 180, k = Math.cos(from.lat * Math.PI / 180) * 111320; from = { lng: from.lng + Math.sin(r) * ahead / k, lat: from.lat + Math.cos(r) * ahead / 110540 }; }
   if (!from) { const c = map.getCenter(); from = { lng: c.lng, lat: c.lat }; fromLabel = 'From the map centre (turn on location to route from you)'; }
   window.gpsModes?.clear();
@@ -1252,7 +1289,7 @@ async function routeTo(dest, quiet) {
     if (!j || j.code !== 'Ok') {
       // no connection (or the route server is down): plan the trip on this device from the saved maps
       if (!saved) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : 'Directions without internet need saved streets. Open Layers → Offline maps on Wi-Fi first.');
-      try { j = await gpsOffline.route([from.lng, from.lat], [dest.lng, dest.lat], S.mode, S.mode === 'car' && S.pos && (S.pos.spd || 0) > 2 && S.pos.hdg != null && !isNaN(S.pos.hdg) ? S.pos.hdg : null); fromLabel += ' · planned offline'; }
+      try { j = await gpsOffline.route([from.lng, from.lat], [dest.lng, dest.lat], S.mode, S.mode === 'car' && S.pos && (S.pos.spd || 0) > 2 && S.pos.hdg != null && !isNaN(S.pos.hdg) ? S.pos.hdg : S.mode === 'car' ? course() : null); fromLabel += ' · planned offline'; }
       catch (e) { j = asked && await asked; if (j?.code !== 'Ok') throw new Error(e.message); fromLabel += tag; } // not on the saved map: a late answer is still welcome
     }
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route');
@@ -1288,7 +1325,7 @@ function enrichSteps(steps) {
 function useRoute(r, from, dest) {
   // draw the route from the car itself, even when the GPS puts you a few metres off the road
   if (from && !r.trip && hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
-  S.routeIdx = null;
+  S.routeIdx = null; S.wrong = S.aside = false; S.wrongN = S.asideN = 0;
   if (!r.trip && !r.geometry.smooth) { r.geometry = { type: 'LineString', coordinates: smoothRoute(r.geometry.coordinates), smooth: true }; }
   S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: enrichSteps(r.legs.flatMap(l => l.steps)), dest, traffic: r.traffic };
   laneGeom();
@@ -1530,11 +1567,16 @@ function navTick() {
     const c = r.geometry.coordinates, i = Math.max(0, Math.min(c.length - 2, S.routeIdx ?? 0)), rb = gBrg(c[i], c[i + 1]);
     return Math.abs(((S.pos.hdg - rb + 540) % 360) - 180) > 50; })();
   S.offCount = off > Math.max(S.mode === 'car' ? 25 : MD[2], S.pos.acc * 1.3) ? S.offCount + 1 + (away ? 1 : 0) : away ? S.offCount + 1 : 0;
+  // going the opposite way on the route's own street: never "off" the route, so it asks for a new one here
+  // (again after 5 s, 10 s, 20 s... if there is no other way than turning round)
+  const against = S.wrong && (S.pos.spd || 0) > 1.5; if (against) S.offCount = 2; else if (!S.wrong) S.wrongTry = 0;
+  const wait = against ? Math.min(60000, 5000 * 2 ** (S.wrongTry || 0)) : S.mode === 'transit' ? 60000 : 5000;
   window.gpsModes?.tick(me);
   const nearEnd = hav(me, [r.dest.lng, r.dest.lat]) < 200 && !((S.pos.spd || 0) > 3); // looking for a spot by the destination: no new route
   planMissed();
   if (S.offCount >= 2 && !nearEnd && useBackup(me)) return;
-  if (S.offCount >= 2 && !nearEnd && Date.now() - S.lastReroute > (S.mode === 'transit' ? 60000 : 5000)) {
+  if (S.offCount >= 2 && !nearEnd && Date.now() - S.lastReroute > wait) {
+    if (against) S.wrongTry = (S.wrongTry || 0) + 1;
     S.lastReroute = Date.now(); S.offCount = 0; { const t = window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t); }
     routeTo(r.dest, true).then(() => { if (S.route) { S.stepIdx = 1; S.spoken = {}; showStep(); } });
   }
