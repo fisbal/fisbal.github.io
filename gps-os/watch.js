@@ -34,8 +34,7 @@ async function clear() {
   try { const reg = await navigator.serviceWorker.getRegistration(); (await reg?.getNotifications({ tag: 'gpsos-live' }) || []).forEach(n => n.close()); } catch {}
 }
 const txt = id => ($(id) && !$(id).hidden ? $(id).textContent.trim() : '');
-// the turn as a big colour arrow at the very start of the title: a watch shows it before any text, so the
-// direction is read at a glance (watches show emoji in colour; a drawn picture would need the Android shell)
+// the turn as a colour arrow: a watch shows it before the words, so the direction is read at a glance (watches show emoji in colour; a drawn picture would need the Android shell)
 function arrow() {
   const st = S.route?.steps?.[Math.min(S.stepIdx ?? 1, (S.route?.steps?.length || 1) - 1)], m = st?.maneuver || {};
   const t = m.type || '', d = m.modifier || '';
@@ -52,16 +51,18 @@ function arrow() {
 }
 function live() {
   const dist = txt('hudDist'), road = txt('hudRoad'), a = arrow();
-  const title = ((a ? a + ' ' : '') + [dist, road].filter(Boolean).join(' · ')).trim() || 'GPS OS';
+  const title = [dist, road].filter(Boolean).join(' · ') || 'GPS OS';
   const more = [txt('hudToward'), txt('hudArr') && `ETA ${txt('hudArr')}`, txt('hudKm') && `${txt('hudKm')} km`].filter(Boolean).join(' · ');
-  return { title, more };
+  return { title, more, a };
 }
+// the arrow stands alone on the first line of the message, so the watch shows it centred in the middle of its screen
+const withArrow = (a, rest) => (a ? a + (rest ? '\n' + rest : '') : rest);
 // a spoken alert while navigating = a buzz on the watch with the same words
 function alert(spoken) {
   if (!W.on) return;
   const l = S.nav ? live() : { title: 'GPS OS', more: '' };
-  show(S.nav ? l.title : 'GPS OS', spoken + (l.more ? '\n' + l.more : ''), true);
-  W.title = l.title; W.t = Date.now();
+  show(S.nav ? l.title : 'GPS OS', withArrow(S.nav ? l.a : '', spoken + (l.more ? '\n' + l.more : '')), true);
+  W.title = l.title + (l.a || ''); W.t = Date.now();
 }
 // quiet live updates: the distance counts down on the wrist
 setInterval(() => {
@@ -69,7 +70,7 @@ setInterval(() => {
   if (!S.nav) { if (W.shown && !W.keep) clear(); return; }
   const l = live();
   if (txt('hudRoad') === 'Start') return; // the card before the first fix
-  if (l.title !== W.title && Date.now() - W.t > 3000) { W.title = l.title; W.t = Date.now(); show(l.title, l.more, false); }
+  if (l.title + l.a !== W.title && Date.now() - W.t > 3000) { W.title = l.title + l.a; W.t = Date.now(); show(l.title, withArrow(l.a, l.more), false); }
 }, 2000);
 async function setOn(v) {
   if (v && !(await allow())) {
