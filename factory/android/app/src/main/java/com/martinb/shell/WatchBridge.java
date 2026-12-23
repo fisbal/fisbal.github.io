@@ -7,7 +7,10 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Build;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 
 import androidx.core.app.NotificationCompat;
@@ -21,6 +24,7 @@ import androidx.core.app.NotificationManagerCompat;
  *
  *   MBWatch.allow()                         asks for the notification permission (Android 13+); true if granted
  *   MBWatch.show(title, text, alert)        one card, updated in place; alert=true makes the phone and watch buzz
+ *   MBWatch.showTurn(title, text, alert, png)  the same card with a picture (a big turn arrow, PNG as a data URL)
  *   MBWatch.clear()                         removes the card
  */
 final class WatchBridge {
@@ -59,6 +63,21 @@ final class WatchBridge {
 
     @JavascriptInterface
     public void show(String title, String text, boolean alert) {
+        post(title, text, alert, null);
+    }
+
+    @JavascriptInterface
+    public void showTurn(String title, String text, boolean alert, String png) {
+        Bitmap pic = null;
+        try {
+            String b64 = png == null ? "" : png.substring(png.indexOf(',') + 1);
+            byte[] raw = Base64.decode(b64, Base64.DEFAULT);
+            pic = BitmapFactory.decodeByteArray(raw, 0, raw.length);
+        } catch (Exception ignored) { }
+        post(title, text, alert, pic);
+    }
+
+    private void post(String title, String text, boolean alert, Bitmap pic) {
         if (!granted()) return;
         Intent open = new Intent(act, act.getClass()).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         PendingIntent tap = PendingIntent.getActivity(act, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -66,13 +85,16 @@ final class WatchBridge {
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
                 .setContentTitle(title == null ? "" : title)
                 .setContentText(text == null ? "" : text)
-                .setStyle(new NotificationCompat.BigTextStyle().bigText(text == null ? "" : text))
+                .setStyle(pic != null
+                        ? new NotificationCompat.BigPictureStyle().bigPicture(pic).setBigContentTitle(title == null ? "" : title).setSummaryText(text == null ? "" : text)
+                        : new NotificationCompat.BigTextStyle().bigText(text == null ? "" : text))
                 .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
                 .setPriority(alert ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_LOW)
                 .setOnlyAlertOnce(!alert)
                 .setSilent(!alert)
                 .setAutoCancel(false)
                 .setContentIntent(tap);
+        if (pic != null) b.setLargeIcon(pic);
         if (alert) b.setVibrate(new long[]{0, 220, 120, 220});
         try {
             NotificationManagerCompat.from(act).notify(ID, b.build());
