@@ -110,7 +110,7 @@ function build(tiles, mode) {
   const edgeNode = new Map();
   const bnode = (x, y, vert) => {
     const along = vert ? y : x, fixed = vert ? x : y;
-    for (const d of [0, -1, 1, -2, 2]) { const k = (vert ? 'v' : 'h') + fixed + ':' + (along + d); const i = edgeNode.get(k); if (i !== undefined) return i; }
+    for (const d of [0, -1, 1, -2, 2, -3, 3, -4, 4]) { const k = (vert ? 'v' : 'h') + fixed + ':' + (along + d); const i = edgeNode.get(k); if (i !== undefined) return i; }
     const i = node(x, y); edgeNode.set((vert ? 'v' : 'h') + fixed + ':' + along, i); return i;
   };
   for (const t of tiles) {
@@ -129,12 +129,24 @@ function build(tiles, mode) {
             let a = pi, segStart = null;
             if (!pin && ins) segStart = cut(prev, [x, y]);
             else if (pin && !ins) { const c = cut([x, y], prev); add(a, bnode(c[0], c[1], c[2]), v, ow, cls); pin = false; prev = [x, y]; continue; }
-            else if (!pin && !ins) { prev = [x, y]; continue; }
+            else if (!pin && !ins) { const c = across(prev, [x, y]); if (c) add(bnode(...c[0]), bnode(...c[1]), v, ow, cls); prev = [x, y]; continue; }
             if (segStart) a = bnode(segStart[0], segStart[1], segStart[2]);
             const b = node(x, y); add(a, b, v, ow, cls); pi = b;
           } else if (ins) pi = node(x, y);
           prev = [x, y]; pin = ins;
         }
+      }
+      // a piece that only clips a corner of this tile: both ends lie outside, the middle runs through it
+      function across(p, q) {
+        const dx = q[0] - p[0], dy = q[1] - p[1]; let t0 = 0, t1 = 1, v0 = true, v1 = true;
+        for (const [d, lo, hi, vert] of [[dx, x0 - p[0], x1 - p[0], true], [dy, y0 - p[1], y1 - p[1], false]]) {
+          if (!d) { if (lo > 0 || hi < 0) return null; continue; }
+          const a = Math.min(lo / d, hi / d), b = Math.max(lo / d, hi / d);
+          if (a > t0) { t0 = a; v0 = vert; } if (b < t1) { t1 = b; v1 = vert; }
+        }
+        if (t0 >= t1 || t0 <= 0 || t1 >= 1) return null;
+        const at = (t, vert) => { let x = Math.round(p[0] + dx * t), y = Math.round(p[1] + dy * t); if (vert) x = Math.abs(x - x0) < Math.abs(x - x1) ? x0 : x1; else y = Math.abs(y - y0) < Math.abs(y - y1) ? y0 : y1; return [x, y, vert]; };
+        return [at(t0, v0), at(t1, v1)];
       }
       function cut(out, inn) {
         // point where the segment from outside to inside crosses the tile edge
@@ -155,6 +167,39 @@ function build(tiles, mode) {
     if (ow !== 1) adj[b].push(a, w, d, cls);
   }
   function metres(a, b) { return hav(ll(a), ll(b)); }
+  stitch();
+  /* The map drops points it can draw without, often the very point where a side street or a ramp meets the main road:
+     the street then ends on the road (within about a metre) without being joined to it. Join every such loose end. */
+  function stitch() {
+    const N = X.length, one = new Int32Array(N).fill(-1), C = 64, grid = new Map(), E = [], cuts = new Map(), R = 3;
+    const see = (a, b) => { one[a] = one[a] === -1 || one[a] === b ? b : -2; };
+    for (let a = 0; a < N; a++) for (let i = 0; i < adj[a].length; i += 4) { see(a, adj[a][i]); see(adj[a][i], a); }
+    const loose = new Set(); // grid squares with a loose end in or beside them: the only ones worth listing roads for
+    for (let a = 0; a < N; a++) if (one[a] >= 0) { const kx = Math.floor(X[a] / C), ky = Math.floor(Y[a] / C); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) loose.add((kx + i) * 4194304 + ky + j); }
+    for (let a = 0; a < N; a++) for (let i = 0; i < adj[a].length; i += 4) {
+      const b = adj[a][i]; if (a > b && adj[b].some((v, k) => k % 4 === 0 && v === a)) continue; // the same piece, other way
+      const id = E.push([a, b]) - 1, dx = X[b] - X[a], dy = Y[b] - Y[a], n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / C)); let last = -1;
+      for (let k = 0; k <= n; k++) { const q = Math.floor((X[a] + dx * k / n) / C) * 4194304 + Math.floor((Y[a] + dy * k / n) / C); if (q === last || !loose.has(q)) continue; last = q; const c = grid.get(q); if (c) c.push(id); else grid.set(q, [id]); }
+    }
+    for (let a = 0; a < N; a++) {
+      if (one[a] < 0) continue; const kx = Math.floor(X[a] / C), ky = Math.floor(Y[a] / C); let best = R + .01, at = null;
+      for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const id of grid.get((kx + i) * 4194304 + ky + j) || []) {
+        const [p, q] = E[id]; if (p === a || q === a) continue;
+        const dx = X[q] - X[p], dy = Y[q] - Y[p], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((X[a] - X[p]) * dx + (Y[a] - Y[p]) * dy) / l)) : 0, d = Math.hypot(X[a] - X[p] - t * dx, Y[a] - Y[p] - t * dy);
+        if (d < best) { best = d; at = [id, t]; }
+      }
+      if (at) { const c = cuts.get(at[0]); if (c) c.push([at[1], a]); else cuts.set(at[0], [[at[1], a]]); }
+    }
+    for (const [id, c] of cuts) {
+      const [p, q] = E[id]; c.sort((m, n) => m[0] - n[0]);
+      const chain = [p, ...c.map(e => e[1]), q], T = [0, ...c.map(e => e[0]), 1];
+      for (const [from, to, seq, tt] of [[p, q, chain, T], [q, p, chain.slice().reverse(), T.map(t => 1 - t).reverse()]]) {
+        const e = adj[from]; let i = 0; while (i < e.length && e[i] !== to) i += 4; if (i >= e.length) continue;
+        const [, w, d, cls] = e.splice(i, 4);
+        for (let k = 1; k < seq.length; k++) { const f = tt[k] - tt[k - 1]; adj[seq[k - 1]].push(seq[k], w * f, d * f, cls); }
+      }
+    }
+  }
   // connected pieces of the network: trips start and end on the main network, not on an isolated path
   const comp = new Int32Array(X.length).fill(-1), size = []; const undirected = Array.from({ length: X.length }, () => []);
   for (let a = 0; a < adj.length; a++) for (let i = 0; i < adj[a].length; i += 4) { undirected[a].push(adj[a][i]); undirected[adj[a][i]].push(a); }
@@ -201,7 +246,7 @@ function snap(g, p, asStart, hdg) {
 
 /* ---------- A* ---------- */
 function astar(g, s, t, vmax) {
-  const N = g.X.length, G = new Float64Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), done = new Uint8Array(N);
+  const N = g.X.length, G = new Float64Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), done = new Uint8Array(N), kind = new Uint8Array(N); // kind of road each point is reached by: 1 highway, 2 its ramps, 3 service road
   const goal = g.ll(t), hcache = new Float64Array(N).fill(-1);
   const h = i => hcache[i] >= 0 ? hcache[i] : (hcache[i] = hav(g.ll(i), goal) / (vmax / 3.6));
   const heap = [[h(s), s]]; G[s] = 0;
@@ -211,7 +256,13 @@ function astar(g, s, t, vmax) {
     const [, u] = pop(); if (done[u]) continue; done[u] = 1;
     if (u === t) break;
     const e = g.adj[u];
-    for (let i = 0; i < e.length; i += 4) { const v = e[i], ng = G[u] + e[i + 1]; if (ng < G[v]) { G[v] = ng; from[v] = u; push([ng + h(v), v]); } }
+    const p = from[u], px = p < 0 ? 0 : g.X[u] - g.X[p], py = p < 0 ? 0 : g.Y[u] - g.Y[p], pl = Math.hypot(px, py);
+    for (let i = 0; i < e.length; i += 4) { const v = e[i], c = e[i + 3], K = c === 'motorway' ? 1 : c === 'motorway_ramp' ? 2 : c === 'service' ? 3 : 0, was = kind[u]; let ng = G[u] + e[i + 1];
+      // never turn back on a highway, onto the exit or ramp of the other direction (two-way highways share those points)
+      if (pl > 35 && (K === 1 || K === 2 || was === 1 || was === 2)) { const vx = g.X[v] - g.X[u], vy = g.Y[v] - g.Y[u], vl = Math.hypot(vx, vy); if (vl > 35 && px * vx + py * vy < -.64 * pl * vl) ng += 7200; }
+      // nor through the gaps in the median kept for police and snow ploughs
+      if ((was === 1 && K === 3) || (was === 3 && K === 1)) ng += 7200;
+      if (ng < G[v]) { G[v] = ng; from[v] = u; kind[v] = K; push([ng + h(v), v]); } }
   }
   if (G[t] === Infinity) return null;
   const path = []; for (let u = t; u !== -1; u = from[u]) path.push(u);
@@ -248,7 +299,7 @@ function describe(g, path, mode) {
   for (let i = 1; i < runs.length; i++) if (runs[i].len < 25 && i < runs.length - 1) for (const e of runs[i].list) e.name = runs[i - 1].list[0].name;
   if (edges.length > 1 && !edges[0].name) edges[0].name = edges[1].name;
   if (edges.length > 1 && !edges[edges.length - 1].name) edges[edges.length - 1].name = edges[edges.length - 2].name;
-  for (let i = 1; i < edges.length; i++) if (edges[i].deg > 2) edges[i].w += JUNCTION[mode];
+  for (let i = 1; i < edges.length; i++) if (edges[i].deg > 2 && !/^motorway/.test(edges[i].cls)) edges[i].w += JUNCTION[mode];
   const steps = []; let cur = null;
   const start = (i, type, mod) => {
     cur = { maneuver: { type, modifier: mod, location: coords[i], bearing_after: Math.round(bearing(coords[i], coords[Math.min(i + 1, coords.length - 1)])) }, name: edges[i]?.name || '', distance: 0, duration: 0, geometry: { type: 'LineString', coordinates: [coords[i]] }, mode: { car: 'driving', bike: 'cycling', foot: 'walking' }[mode] };
@@ -304,7 +355,8 @@ function describe(g, path, mode) {
     if (m) {
       const t = m.turn, A = Math.abs(t), mod = A < 12 ? 'straight' : modifier(A < 22 ? Math.sign(t) * 22 : t);
       if (m.type === 'named') start(i, A < 12 ? 'new name' : A < 40 ? 'continue' : 'turn', mod);
-      else start(i, m.type, m.type === 'turn' ? mod : modifier(t));
+      // an exit that loops right round within a few metres is still an exit, never a U-turn
+      else start(i, m.type, m.type === 'turn' ? mod : m.type === 'on ramp' && A > 125 ? 'slight right' : modifier(t));
       if (m.name) cur.name = m.name;
     }
     cur.distance += edges[i].d; cur.duration += edges[i].w; cur.geometry.coordinates.push(coords[i + 1]);
@@ -330,34 +382,76 @@ function describe(g, path, mode) {
 
 /* ---------- entry ---------- */
 const tileCache = new Map();
+async function getTile(x, y) {
+  const k = x + '/' + y;
+  if (!tileCache.has(k)) {
+    const b = await self.GPSPK?.tile(Z, x, y) || await caches.match(TILE(x, y)).then(r => r && r.arrayBuffer());
+    tileCache.set(k, b ? decodeTile(b, x, y) : null);
+  }
+  return tileCache.get(k);
+}
+/* Long trips (Québec to Rimouski is over 10,000 map squares in a box): read only a band along the way the trip was
+   planned with internet. Every street near the car, the destination and the way back to the planned road; only the
+   bigger roads in between. */
+const MAJOR = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
+async function loadBand(from, to, line) {
+  const at = p => line.reduce((m, q, i) => { const d = hav(p, q); return d < m[0] ? [d, i] : m; }, [Infinity, 0])[1];
+  const i = at(from), j = at(to), mid = i <= j ? line.slice(i, j + 1) : line.slice(j, i + 1).reverse();
+  const pts = [from, ...mid, to], want = new Map();
+  const mark = (p, full, r = full ? 2 : 1) => {
+    const [wx, wy] = toWorld(p), cx = Math.floor(wx / EXT), cy = Math.floor(wy / EXT);
+    for (let x = cx - r; x <= cx + r; x++) for (let y = cy - r; y <= cy + r; y++) { const k = x + '/' + y; want.set(k, want.get(k) || full); }
+  };
+  for (let n = 1; n < pts.length; n++) {
+    const a = pts[n - 1], b = pts[n], steps = Math.max(1, Math.ceil(hav(a, b) / 800)), join = n === 1 || n === pts.length - 1;
+    for (let s = 0; s <= steps; s++) { const p = [a[0] + (b[0] - a[0]) * s / steps, a[1] + (b[1] - a[1]) * s / steps]; mark(p, join || hav(p, from) < 6000 || hav(p, to) < 6000); }
+  }
+  // the next exit to turn around can be far past the start, on the planned road or on another highway taken by mistake
+  mark(from, false, 5);
+  for (const [k, d] of [[i, -1], [i, 1]]) for (let n = k, run = 0; line[n] && run < 20000; n += d) { mark(line[n], false); if (line[n + d]) run += hav(line[n], line[n + d]); }
+  if (want.size > 4000) throw new Error('That trip is too long to plan offline.');
+  const out = []; let missing = 0;
+  for (const [k, full] of want) {
+    const [x, y] = k.split('/').map(Number), t = await getTile(x, y);
+    if (!t) { missing++; continue; }
+    out.push({ x, y, roads: full ? t.roads : t.roads.filter(f => MAJOR.has(f.tags.class)), names: full ? t.names : t.names.filter(f => MAJOR.has(f.tags.class)) });
+  }
+  return { tiles: out, missing };
+}
+const boxSize = (from, to, pad) => { const a = toWorld(from), b = toWorld(to); return (Math.abs(a[0] - b[0]) / EXT + 2 * pad + 1) * (Math.abs(a[1] - b[1]) / EXT + 2 * pad + 1); };
 async function loadTiles(from, to, pad) {
   const lo = toWorld([Math.min(from[0], to[0]), Math.max(from[1], to[1])]), hi = toWorld([Math.max(from[0], to[0]), Math.min(from[1], to[1])]);
   const m = pad * EXT;
   const tx0 = Math.floor((lo[0] - m) / EXT), tx1 = Math.floor((hi[0] + m) / EXT), ty0 = Math.floor((lo[1] - m) / EXT), ty1 = Math.floor((hi[1] + m) / EXT);
-  if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 900) throw new Error('That trip is too long to plan offline. Try a closer destination.');
+  if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 900) throw new Error('That trip is too long to plan offline. Plan it once with internet first.');
   const out = []; let missing = 0;
   for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) {
-    const k = x + '/' + y;
-    if (!tileCache.has(k)) {
-      const b = await self.GPSPK?.tile(Z, x, y) || await caches.match(TILE(x, y)).then(r => r && r.arrayBuffer());
-      tileCache.set(k, b ? decodeTile(b, x, y) : null);
-    }
-    const t = tileCache.get(k);
+    const t = await getTile(x, y);
     if (t) out.push({ x, y, roads: t.roads, names: t.names }); else missing++;
   }
   return { tiles: out, missing };
 }
-onmessage = async ({ data: { id, from, to, mode, hdg } }) => {
+onmessage = async ({ data: { id, from, to, mode, hdg, line } }) => {
   try {
     const straight = hav(from, to);
     const pad = Math.max(1, Math.min(4, Math.ceil(straight * 0.25 / 2400)));
-    const { tiles, missing } = await loadTiles(from, to, pad);
-    if (!tiles.length) throw new Error('This trip is outside your saved offline areas.');
-    const g = build(tiles, mode);
-    const s = snap(g, from, true, hdg), t = snap(g, to, false);
-    if (!s || !t || s.off > 400 || t.off > 400) throw new Error('No saved road near ' + (!s || s.off > 400 ? 'your start' : 'the destination') + '. Save that area for offline first.');
-    const path = astar(g, s.n, t.n, mode === 'car' ? 100 : mode === 'bike' ? 18 : 4.8);
-    if (!path) throw new Error(missing ? 'Part of this trip is outside your saved offline areas.' : 'No route found in your saved map.');
+    const far = boxSize(from, to, pad) > 850, tries = [];
+    if (!far || !(line?.length > 1)) tries.push(() => loadTiles(from, to, pad));
+    if (line?.length > 1) tries.push(() => loadBand(from, to, line)); // a long trip, or the next exit is outside the box
+    let g, path = null, err = null;
+    for (const load of tries) {
+      try {
+        const { tiles, missing } = await load();
+        if (!tiles.length) throw new Error('This trip is outside your saved offline areas.');
+        g = build(tiles, mode);
+        const s = snap(g, from, true, hdg), t = snap(g, to, false);
+        if (!s || !t || s.off > 400 || t.off > 400) throw new Error('No saved road near ' + (!s || s.off > 400 ? 'your start' : 'the destination') + '. Save that area for offline first.');
+        path = astar(g, s.n, t.n, mode === 'car' ? 100 : mode === 'bike' ? 18 : 4.8);
+        if (!path) throw new Error(missing ? 'Part of this trip is outside your saved offline areas.' : 'No route found in your saved map.');
+        break;
+      } catch (e) { err ||= e; }
+    }
+    if (!path) throw err;
     postMessage({ id, ok: true, result: describe(g, path, mode) });
   } catch (e) { postMessage({ id, ok: false, error: e.message }); }
 };

@@ -405,7 +405,7 @@ map.on('moveend', () => { viewT ||= setTimeout(() => { viewT = 0;
 }, 2000); });
 map.on('rotate', () => { const b = map.getBearing(); $('needle').style.transform = `rotate(${-b}deg)`;
   const c = $('cardinal'); if (c) c.textContent = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((b % 360) + 360) % 360 / 45) % 8]; });
-map.on('error', e => { if (e && e.error && /Failed to fetch|NetworkError/i.test(String(e.error.message))) toast('Offline: showing saved map areas only'); });
+map.on('error', e => { if (e && e.error && /Failed to fetch|NetworkError/i.test(String(e.error.message))) window.gpsWorld?.gapWarn?.(); }); // silent while the saved map covers the road
 
 function setStyle(name) {
   S.style = name; store.set('style', name);
@@ -1310,6 +1310,7 @@ function renderRoute(fromLabel) {
   $('steps').innerHTML = r.steps.map((s, i) => `<li data-i="${i}"><i>${stepIcon(s)}</i><div>${esc(stepText(s))}<small>${s.distance ? fmtDist(s.distance) : ''}</small></div></li>`).join('');
   $('placeCard').hidden = true; $('routeCard').hidden = false; $('gpsCard').hidden = true; $('wmAsk')?.remove();
   window.gpsModes?.routeShown(r);
+  window.gpsWorld?.tripShown?.(r);
 }
 $('steps').addEventListener('click', e => {
   const li = e.target.closest('li[data-i]'); if (!li || S.nav) return;
