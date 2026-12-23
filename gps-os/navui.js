@@ -7,7 +7,7 @@
 const $ = id => document.getElementById(id);
 const map = window.gpsMap;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.max(0, Math.round(m / 10) * 10) + ' m';
+const fmtDist = m => m >= 1000 ? gpsDec((m / 1000).toFixed(m >= 10000 ? 0 : 1)) + ' km' : Math.max(0, Math.round(m / 10) * 10) + ' m';
 const night = () => document.body.classList.contains('neon');
 const tr = (k, en) => (window.gpsI18n ? gpsI18n.t(k) : en);
 // OpenStreetMap Overpass: the main server first, then free public mirrors when it is busy (it often answers 429/504 at rush hour)
@@ -202,7 +202,7 @@ function drawJV(ts) {
   const dest = (s.destinations || '').split(/[,;]/).map(x => x.trim()).filter(Boolean).slice(0, 2);
   if (s.exits || dest.length || s.ref) {
     const signs = [];
-    if (s.exits) signs.push({ big: 'EXIT', num: String(s.exits).split(';')[0], arrow: side });
+    if (s.exits) signs.push({ big: gpsL('EXIT', 'SORTIE'), num: String(s.exits).split(';')[0], arrow: side });
     const refs = String(s.ref || '').split(';').map(x => x.trim()).filter(Boolean);
     if (dest.length || refs.length) signs.push({ lines: dest.length ? dest : [refs.join(' / ')], arrow: side, shield: refs.length && dest.length ? refs[0] : '' });
     g.font = '700 13px Figtree, system-ui, sans-serif';
@@ -216,7 +216,7 @@ function drawJV(ts) {
       g.fillStyle = '#0d7a43'; rr(g, sx, sy, w, sh, 7); g.fill();
       g.strokeStyle = '#fff'; g.lineWidth = 1.6; rr(g, sx + 3, sy + 3, w - 6, sh - 6, 5); g.stroke();
       g.fillStyle = '#fff'; g.textBaseline = 'middle';
-      if (sg.big) { g.font = '800 11px Figtree, system-ui, sans-serif'; g.fillText('EXIT', sx + 10, sy + 16); g.font = '800 22px Figtree, system-ui, sans-serif'; g.fillText(sg.num, sx + 10, sy + 36); signArrow(g, sx + w - 18, sy + 30, sg.arrow); }
+      if (sg.big) { g.font = '800 11px Figtree, system-ui, sans-serif'; g.fillText(sg.big, sx + 10, sy + 16); g.font = '800 22px Figtree, system-ui, sans-serif'; g.fillText(sg.num, sx + 10, sy + 36); signArrow(g, sx + w - 18, sy + 30, sg.arrow); }
       else {
         let tx = sx + 10;
         if (sg.shield) { g.fillStyle = '#fff'; rr(g, tx, sy + 12, 24, 18, 4); g.fill(); g.fillStyle = '#0d7a43'; g.font = '800 10px Figtree, system-ui, sans-serif'; g.fillText(sg.shield.slice(0, 4), tx + 3, sy + 21); tx += 30; g.fillStyle = '#fff'; }
@@ -524,11 +524,11 @@ async function loadAlerts() {
     flushPaint();
     AL.list.sort((a, b) => a.at - b.at);
     for (const a of AL.list.slice(0, 250)) {
-      const el = document.createElement('div'); el.className = 'roadAlert ' + a.k; el.innerHTML = KIND[a.k].svg; el.title = KIND[a.k].label;
+      const el = document.createElement('div'); el.className = 'roadAlert ' + a.k; el.innerHTML = KIND[a.k].svg; el.title = gpsI18n.alert(a.k)[0];
       AL.markers.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(a.ll).addTo(map));
     }
     const n = AL.list.filter(a => a.k === 'camera' || a.k === 'redlight').length;
-    if (n && window.gpsToast) window.gpsToast(`${n} camera${n > 1 ? 's' : ''} on this route`);
+    if (n && window.gpsToast) window.gpsToast(gpsL(`${n} camera${n > 1 ? 's' : ''} on this route`, `${n} ${n > 1 ? 'caméras' : 'caméra'} sur ce trajet`));
   } catch { /* alerts are a bonus: no network, no alerts */ }
 }
 function clearAlerts() { PAINT.length = 0; SIG.length = 0; LIGHT.length = 0; flushPaint(); setLayerData('lights', [], () => []); setLayerData('trees', [], () => []); setLayerData('lanearrows', [], () => []); AL.markers.forEach(m => m.remove()); AL.markers = []; AL.list = []; AL.said = {}; $('hudAlert').hidden = true; }
@@ -564,7 +564,7 @@ function update(dist) {
   const i = Math.min(S.stepIdx, r.steps.length - 1), s = r.steps[i], prev = r.steps[i - 1] || s;
   const d = dist != null ? dist : prev.distance || 0;
   $('hudArrow').innerHTML = maneuverSVG(s);
-  $('hudDist').textContent = s.maneuver.type === 'arrive' && d < 30 ? 'Now' : fmtDist(d);
+  $('hudDist').textContent = s.maneuver.type === 'arrive' && d < 30 ? gpsL('Now', 'Ici') : fmtDist(d);
   // last minute: live countdown every second with a shrinking bar, so the driver sees exactly when to turn
   const secs = S.toStep && S.toStep.d === dist ? S.toStep.secs : null, final = secs != null && secs <= 60 && d > 15;
   const sk = S.toStep && S.toStep.d === dist && d < 800 ? S.toStep.skip : ''; $('hudSkip').hidden = !sk; $('hudSkip').textContent = sk ? '⚠ ' + sk : '';
@@ -577,7 +577,7 @@ function update(dist) {
   const toward = s.destinations && s.name ? tr('toward', 'toward') + ' ' + s.destinations.replace(/,\s*/g, ' / ') : s.destinations && !s.name && s.destinations.split(',').length > 1 ? s.destinations.split(',').slice(1).join(' / ').trim() : '';
   $('hudToward').textContent = toward; $('hudToward').hidden = !toward;
   const ex = s.exits ? String(s.exits).split(';')[0] : '';
-  $('hudExit').textContent = ex ? 'Exit ' + ex : String(s.ref || '').split(';').map(x => x.trim()).filter(Boolean).join(' / '); $('hudExit').hidden = !(ex || (s.ref && s.name));
+  $('hudExit').textContent = ex ? gpsL('Exit ', 'Sortie ') + ex : String(s.ref || '').split(';').map(x => x.trim()).filter(Boolean).join(' / '); $('hudExit').hidden = !(ex || (s.ref && s.name));
   // lanes
   const L = lanesFor(s), showL = L && d < (['off ramp', 'fork'].includes(s.maneuver.type) || s.exits ? 2500 : 1500);
   $('hudLanes').hidden = !showL; if (showL) $('hudLanes').innerHTML = lanesHTML(L, s);
@@ -589,7 +589,7 @@ function update(dist) {
   // junction view
   showJV(jvWanted(s, d) ? s : null, i);
   // callout at the maneuver for exits and forks
-  if (['off ramp', 'fork', 'on ramp'].includes(s.maneuver.type) || ex) { calloutEl.textContent = ex ? 'Exit ' + ex : (s.destinations || s.name || 'Exit').split(',')[0]; callout.setLngLat(s.maneuver.location).addTo(map); } else callout.remove();
+  if (['off ramp', 'fork', 'on ramp'].includes(s.maneuver.type) || ex) { calloutEl.textContent = ex ? gpsL('Exit ', 'Sortie ') + ex : (s.destinations || s.name || gpsL('Exit', 'Sortie')).split(',')[0]; callout.setLngLat(s.maneuver.location).addTo(map); } else callout.remove();
   // road chip: the road you are on
   const at = (prev.parts || []).filter(p => d <= p.left).pop() || prev, on = at.name || String(at.ref || '').replace(/\s*;\s*/g, ' / ');
   $('hudRoadChip').textContent = on; $('hudRoadChip').hidden = !on;
@@ -598,11 +598,11 @@ function update(dist) {
   let remD = toTurn, remT = prev.distance ? prev.duration * Math.min(1, toTurn / prev.distance) : 0;
   for (let k = i; k < r.steps.length; k++) { remD += r.steps[k].distance; remT += r.steps[k].duration; }
   const arr = new Date(Date.now() + remT * 1000);
-  $('hudArr').textContent = arr.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, m => m.trim().toLowerCase());
+  $('hudArr').textContent = arr.toLocaleTimeString(gpsL([], 'fr-CA'), { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, m => m.trim().toLowerCase());
   const mins = Math.max(1, Math.round(remT / 60)); // rounded first, so it never reads 1:60
   $('hudMin').textContent = mins >= 60 ? `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}` : mins;
-  $('hudMinU').textContent = mins >= 60 ? 'hr' : 'min';
-  $('hudKm').textContent = remD >= 10000 ? Math.round(remD / 1000) : (remD / 1000).toFixed(1);
+  $('hudMinU').textContent = mins >= 60 ? gpsL('hr', 'h') : 'min';
+  $('hudKm').textContent = remD >= 10000 ? Math.round(remD / 1000) : gpsDec((remD / 1000).toFixed(1));
   if (S.pos) { lookupLimit(S.pos.lat, S.pos.lng); drawSpeed(); }
   if (r !== routeRef) { routeRef = r; loadAlerts(); }
   checkAlerts();

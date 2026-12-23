@@ -110,7 +110,7 @@ const map = window.gpsMap, S = window.gpsS || {}; if (!map) return;
 const $ = id => document.getElementById(id);
 const fr = () => /^fr/.test(window.gpsI18n?.lang || document.documentElement.lang || '');
 const L = (en, f) => (fr() ? f : en);
-const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + L(' GB', ' Go') : Math.max(0, Math.round(n / 1e6)) + L(' MB', ' Mo');
+const mb = n => n >= 1e9 ? gpsDec((n / 1e9).toFixed(1)) + L(' GB', ' Go') : Math.max(0, Math.round(n / 1e6)) + L(' MB', ' Mo');
 const cfg = Object.assign({ lands: ['CA', 'US'], streets: 1000, cell: false }, store.get('world', {}));
 const saveCfg = () => store.set('world', cfg);
 const box = $('worldBox');
@@ -331,7 +331,7 @@ async function search(q, c) {
     const far = d < 150 ? d / 3 : 50 + Math.log10(d / 150) * 30;
     hits.push([f, far + (whole ? 0 : 25) + (first ? 0 : 50) + (f.l === 'place' ? (BIG[f.c] ?? 90) + Math.min(20, f.r || 20) : d < 60 ? 20 : 120)]);
   }
-  return hits.sort((a, b) => a[1] - b[1]).slice(0, 7).map(([f]) => ({ name: f.n, addr: `${f.l === 'transportation_name' ? L('Street', 'Rue') : f.c.replace(/_/g, ' ')} · ${L('saved map', 'carte enregistrée')}`, lng: f.x, lat: f.y, offline: true, street: f.l === 'transportation_name' }));
+  return hits.sort((a, b) => a[1] - b[1]).slice(0, 7).map(([f]) => ({ name: f.n, addr: `${f.l === 'transportation_name' ? L('Street', 'Rue') : gpsKind(f.c)} · ${L('saved map', 'carte enregistrée')}`, lng: f.x, lat: f.y, offline: true, street: f.l === 'transportation_name' }));
 }
 async function nearest(ll) {
   let best = null, bd = .15; for (const f of await loadNames()) { if (Math.abs(f.y - ll.lat) > .01) continue; const d = km([ll.lng, ll.lat], [f.x, f.y]); if (d < bd) { bd = d; best = f; } } return best;

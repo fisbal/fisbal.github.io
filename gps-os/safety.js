@@ -136,7 +136,7 @@ function aim(t) { B.target = t; ensureBeeline(); beeline(); drawTrail(); }
 function ensureBeeline() {
   if (B.el) return;
   B.el = document.createElement('div'); B.el.id = 'beeline'; B.el.hidden = true;
-  B.el.innerHTML = `<div class="blArrow"><svg viewBox="0 0 64 64"><path d="M32 4 52 56 32 45 12 56Z" fill="#fff" stroke="#e11d2e" stroke-width="3" stroke-linejoin="round"/></svg></div><div class="blTxt"><b id="blDist"></b><span id="blName"></span><small id="blHint"></small></div><button id="blClose" aria-label="Close">&times;</button>`;
+  B.el.innerHTML = `<div class="blArrow"><svg viewBox="0 0 64 64"><path d="M32 4 52 56 32 45 12 56Z" fill="#fff" stroke="#e11d2e" stroke-width="3" stroke-linejoin="round"/></svg></div><div class="blTxt"><b id="blDist"></b><span id="blName"></span><small id="blHint"></small></div><button id="blClose" aria-label="${L('Close', 'Fermer')}">&times;</button>`;
   document.body.appendChild(B.el);
   $('blClose').addEventListener('click', () => { B.target = null; B.el.hidden = true; drawTrail(); });
 }
@@ -177,10 +177,10 @@ setInterval(() => { if (S.pos && navigator.onLine && (S.mode === 'foot' || U.ope
 
 /* ---------- panel ---------- */
 const U = { open: false, addr: '', addrAt: null };
-const panel = document.createElement('section'); panel.id = 'safePanel'; panel.className = 'card'; panel.hidden = true; panel.setAttribute('aria-label', 'Lost? Get help');
+const panel = document.createElement('section'); panel.id = 'safePanel'; panel.className = 'card'; panel.hidden = true; panel.setAttribute('aria-label', L('Lost? Get help', 'Perdu ? Aide'));
 document.body.appendChild(panel);
 const fab = document.createElement('button'); fab.id = 'btnSafe'; fab.className = 'fab'; fab.title = L('Lost? Get help', 'Perdu ? Aide');
-fab.setAttribute('aria-label', 'Lost? Get help: exact position, SOS, take me back');
+fab.setAttribute('aria-label', L('Lost? Get help: exact position, SOS, take me back', 'Perdu ? Aide : position exacte, SOS, me ramener'));
 fab.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M5.6 5.6l3.6 3.6M18.4 5.6l-3.6 3.6M5.6 18.4l3.6-3.6M18.4 18.4l-3.6-3.6" stroke="#e11d2e" stroke-width="2.6" stroke-linecap="round"/></svg>';
 $('tools').insertBefore(fab, $('btnLocate'));
 fab.addEventListener('click', () => (U.open ? close() : open()));
@@ -203,7 +203,7 @@ function message() {
 }
 function render() {
   const c = store.get('sosContact', '');
-  panel.innerHTML = `<div class="npHead"><b>${L('Lost? Get help', 'Perdu ? Aide')}</b><button id="sfClose" class="npIcon" aria-label="Close">&times;</button></div>
+  panel.innerHTML = `<div class="npHead"><b>${L('Lost? Get help', 'Perdu ? Aide')}</b><button id="sfClose" class="npIcon" aria-label="${L('Close', 'Fermer')}">&times;</button></div>
   <div id="sfWhere" class="sfWhere"></div>
   <div class="sfSos">
     <a id="sfCall" class="sfBtn red" href="tel:${sosNum()}"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1Z" fill="currentColor"/></svg><b>${L('Call', 'Appeler')} ${sosNum()}</b></a>
@@ -267,7 +267,7 @@ function renderWhere() {
   const grade = b.pinned ? ['#f5a300', L('The spot you set on this PC', 'Le point que vous avez placé sur ce PC')] : b.acc <= 5 ? ['#12a150', L('Very precise', 'Très précise')] : b.acc <= 15 ? ['#7bc043', L('Precise', 'Précise')] : b.acc <= 40 ? ['#f5a300', L('Fair', 'Moyenne')] : ['#e11d2e', L('Rough: move into the open', 'Approximative : allez à découvert')];
   el.innerHTML = `<div class="sfLL"><b>${b.lat.toFixed(6)}</b><b>${b.lng.toFixed(6)}</b></div>
     <div class="sfDms">${dms(b.lat, 'N', 'S')} &nbsp; ${dms(b.lng, 'E', fr() ? 'O' : 'W')}</div>
-    <div class="sfRow"><span class="sfAcc" style="--g:${grade[0]}">${b.pinned ? '' : `±${b.acc < 10 ? b.acc.toFixed(1) : Math.round(b.acc)} m · `}${grade[1]}</span><span class="sfPlus">${plusCode(b.lat, b.lng)}</span></div>
+    <div class="sfRow"><span class="sfAcc" style="--g:${grade[0]}">${b.pinned ? '' : `±${b.acc < 10 ? gpsDec(b.acc.toFixed(1)) : Math.round(b.acc)} m · `}${grade[1]}</span><span class="sfPlus">${plusCode(b.lat, b.lng)}</span></div>
     <div class="sfMeta">${b.pinned ? L('Move it if you are somewhere else', 'Déplacez-le si vous êtes ailleurs') : b.n > 1 ? L(`Averaged over ${b.n} fixes`, `Moyenne de ${b.n} positions`) : L('Stand still to sharpen it', 'Restez immobile pour l\u2019affiner')}${b.alt != null ? ` · ${L('altitude', 'altitude')} ${Math.round(b.alt)} m` : ''}${P.battery != null ? ` · ${L('battery', 'batterie')} ${P.battery}%` : ''}</div>
     ${U.addr ? `<div class="sfAddr">${L('Near', 'Près de')} ${esc(U.addr)}${U.addrD > 150 ? ` (${fmtD(U.addrD)})` : ''}</div>` : ''}`;
   nearestRoad(b);

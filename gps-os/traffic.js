@@ -389,7 +389,7 @@ for (const id of ['tq-pt', 'tq-line']) {
   map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
 }
 // tap a traffic band: say what it is
-const tapBound = new Set();
+const tapBound = new Set(), ROADT = { Motorway: 'Autoroute', 'International road': 'Route internationale', 'Major road': 'Route principale', 'Secondary road': 'Route secondaire', 'Connecting road': 'Route de liaison', 'Major local road': 'Rue principale', 'Local road': 'Rue locale', 'Minor local road': 'Petite rue' };
 function bindTaps() { for (const id of TAP_IDS) { if (tapBound.has(id) || !map.getLayer(id)) continue; tapBound.add(id);
   map.on('click', id, e => {
     const f0 = e.features?.[0], p = { ...(f0?.properties || {}) }; if (/^r3d-t/.test(f0?.layer?.id || '')) { if (p.lvl == null) { p.traffic_level = { 'r3d-tjam': 0.2, 'r3d-tslow': 0.5 }[f0.layer.id]; p.est = true; } else p.traffic_level = p.lvl; if (f0.layer.id === 'r3d-tclosed') p.road_closure = true; }
@@ -398,7 +398,7 @@ function bindTaps() { for (const id of TAP_IDS) { if (tapBound.has(id) || !map.g
     const d = document.createElement('div'); d.className = 'tqPop';
     const b = document.createElement('b'); b.textContent = kind;
     const q = document.createElement('p'); q.textContent = p.road_closure || p.est ? '' : w('fPct')(pct);
-    const s = document.createElement('small'); s.textContent = (p.road_type ? p.road_type + ' · ' : '') + 'TomTom live traffic';
+    const s = document.createElement('small'); s.textContent = (p.road_type ? gpsL(p.road_type, ROADT[p.road_type]) + ' · ' : '') + gpsL('TomTom live traffic', 'Trafic en direct TomTom');
     d.append(b, q, s); new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat).setDOMContent(d).addTo(map);
   });
   map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -440,8 +440,8 @@ function show(res) {
   }).join('');
 }
 function setTraffic(f) { trafficData = fc(f || []); map.getSource('route-traffic')?.setData(trafficData); }
-function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m / 10) * 10 + ' m'; }
-function fmtTime(s) { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${Math.max(m, 1)} min`; }
+function fmtDist(m) { return m >= 1000 ? gpsDec((m / 1000).toFixed(m >= 10000 ? 0 : 1)) + ' km' : Math.round(m / 10) * 10 + ' m'; }
+function fmtTime(s) { const t = Math.round(s / 60), h = Math.floor(t / 60), m = t % 60; return h ? `${h} h ${m} min` : `${Math.max(m, 1)} min`; }
 function altBox() {
   let b = $('altBox');
   if (!b) {
@@ -569,7 +569,7 @@ function status() {
 function settings() {
   const menu = $('layerMenu'); if (!menu || $('trafficBox')) return;
   // right under Map style, so it is found without scrolling on a phone
-  const anchor = [...menu.querySelectorAll('h3')].find(h => /marker|marqueur/i.test(h.textContent)) || [...menu.querySelectorAll('h3')].find(h => /offline/i.test(h.textContent));
+  const anchor = [...menu.querySelectorAll('h3')].find(h => /marker|marqueur/i.test(h.textContent)) || [...menu.querySelectorAll('h3')].find(h => /offline|hors ligne/i.test(h.textContent));
   const box = document.createElement('div'); box.id = 'trafficBox';
   box.innerHTML = `<h3>${esc(w('head'))}</h3>
     <label class="row"><input type="checkbox" id="optTraffic"> ${esc(w('show'))}</label>

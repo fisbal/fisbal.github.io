@@ -47,10 +47,10 @@ const view = store.get('view', { center: [-79.3832, 43.6532], zoom: 12, pitch: 5
 // whatever happens next, never leave the person stuck on the splash screen
 if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('android');
 setTimeout(() => document.body.classList.add('ready'), 6000);
-addEventListener('error', e => { if (/already running|shaderPreludeCode/.test(e.message || '')) return; const t = $('toast'); if (t && e.message) { t.textContent = 'Something went wrong: ' + e.message; t.hidden = false; } });
+addEventListener('error', e => { if (/already running|shaderPreludeCode/.test(e.message || '')) return; const t = $('toast'); if (t && e.message) { t.textContent = gpsL('Something went wrong: ', 'Un problème est survenu : ') + e.message; t.hidden = false; } });
 if (!window.maplibregl) {
   document.body.classList.add('ready');
-  $('toast').textContent = 'The map engine did not load. Check the internet connection and open the app again.'; $('toast').hidden = false;
+  $('toast').textContent = gpsL('The map engine did not load. Check the internet connection and open the app again.', 'La carte n’a pas pu se charger. Vérifiez la connexion Internet et ouvrez l’appli de nouveau.'); $('toast').hidden = false;
   throw new Error('maplibre-gl missing');
 }
 const map = new maplibregl.Map({
@@ -63,6 +63,7 @@ const map = new maplibregl.Map({
   // so stop where the drawing still matches the real road (Google stops at a similar real-world scale)
   maxZoom: 19.2,
   attributionControl: false,
+  locale: gpsL({}, { 'Map.Title': 'Carte', 'Marker.Title': 'Repère', 'Popup.Close': 'Fermer' }),
   // saved maps first when they are fresh or there is no signal (worldmap.js)
   transformRequest: window.gpsWorld?.transform,
   // phones with little memory keep fewer old map pieces around
@@ -128,6 +129,9 @@ function decorate() {
   ensureDriveRoads();
   applyBuildings();
   if (S.style === 'neon') neonize();
+  // French: countries, cities, lakes and airports by their French name when the map has one (street names stay as on the signs)
+  if (gpsL(false, true)) for (const l of map.getStyle().layers) if (l.type === 'symbol' && ['place', 'water_name', 'aerodrome_label'].includes(l['source-layer']) && l.layout?.['text-field'])
+    try { map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:fr'], l.layout['text-field']]); } catch {}
   ensureBridgeFar();
   railsVisible();
   // up close, the map's own flat road lines give way to the real-width roads above
@@ -409,7 +413,7 @@ map.on('moveend', () => { viewT ||= setTimeout(() => { viewT = 0;
   store.set('view', { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() });
 }, 2000); });
 map.on('rotate', () => { const b = map.getBearing(); $('needle').style.transform = `rotate(${-b}deg)`;
-  const c = $('cardinal'); if (c) c.textContent = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((b % 360) + 360) % 360 / 45) % 8]; });
+  const c = $('cardinal'); if (c) c.textContent = ['N', 'NE', 'E', 'SE', 'S', gpsL('SW', 'SO'), gpsL('W', 'O'), gpsL('NW', 'NO')][Math.round(((b % 360) + 360) % 360 / 45) % 8]; });
 map.on('error', e => { if (e && e.error && /Failed to fetch|NetworkError/i.test(String(e.error.message))) window.gpsWorld?.gapWarn?.(); }); // silent while the saved map covers the road
 
 function setStyle(name) {
@@ -464,7 +468,7 @@ function vehicleSVG(k) {
   return s.join('');
 }
 /* Marker choices: 3D glossy vehicles (car3d.js), with flat drawings as a fallback. */
-const PICK = [['dot', 'Dot'], ['sport', 'Sport'], ['black', 'Black'], ['pearl', 'Pearl'], ['blue', 'Blue'], ['taxi', 'Taxi'], ['police', 'Police'], ['concept', 'Concept'], ['gclass', 'G-Class'], ['jeep', 'Jeep'], ['jeepblk', 'Jeep Black'], ['jeepred', 'Jeep Red'], ['holo', 'Hologram']];
+const PICK = [['dot', gpsL('Dot', 'Point')], ['sport', 'Sport'], ['black', gpsL('Black', 'Noire')], ['pearl', gpsL('Pearl', 'Perle')], ['blue', gpsL('Blue', 'Bleue')], ['taxi', 'Taxi'], ['police', 'Police'], ['concept', 'Concept'], ['gclass', 'G-Class'], ['jeep', 'Jeep'], ['jeepblk', gpsL('Jeep Black', 'Jeep noir')], ['jeepred', gpsL('Jeep Red', 'Jeep rouge')], ['holo', gpsL('Hologram', 'Holo')]];
 const FLAT = { sport: 'car', black: 'car', pearl: 'car', blue: 'car', concept: 'car', gclass: 'car', jeep: 'car', jeepblk: 'car', jeepred: 'car', holo: 'car' };
 let car3d = null;
 // the 3D figure that moves for you: your car, or a walking person on foot and on transit (until you board)
@@ -611,7 +615,7 @@ setInterval(async () => {
     const j = await gpsTraffic.plan(me, r.dest), n = j?.code === 'Ok' && j.routes?.[0];
     if (!n || S.route !== r || !S.nav || (S.toStep && S.toStep.d < 400)) return;
     const at = [S.pos.lng, S.pos.lat]; if (distToLine(at, n.geometry.coordinates) > 60) return; // the car has gone another way meanwhile
-    useRoute(n, null, r.dest); renderRoute('From your location'); window.gpsTraffic.show(j.traffic ? j : null);
+    useRoute(n, null, r.dest); renderRoute(gpsL('From your location', 'Depuis votre position')); window.gpsTraffic.show(j.traffic ? j : null);
     S.backup = { list: j.routes.slice(1).filter(x => x?.geometry?.coordinates?.length > 1 && x.legs).map(x => ({ r: x, why: 'alt' })) };
     S.stepIdx = stepAhead(at); S.spoken = {}; S.offCount = 0; S.lastReroute = Date.now(); showStep();
   } catch {} finally { bettering = false; }
@@ -623,14 +627,14 @@ setTimeout(function resumeTrip() {
   if (Array.isArray(lp) && hav(lp, [tr.dest.lng, tr.dest.lat]) < 150) { forgetTrip(); return; } // already there
   if (S.mode !== tr.mode) { const b = document.querySelector(`[data-mode="${tr.mode}"]`); if (b) b.click(); else S.mode = tr.mode; }
   const name = tr.dest.name || tr.dest.label || '';
-  toast(name ? 'Resuming your trip to ' + name : 'Resuming your trip', 4000);
+  toast(name ? gpsL('Resuming your trip to ', 'Reprise de votre trajet vers ') + name : gpsL('Resuming your trip', 'Reprise de votre trajet'), 4000);
   let tries = 0;
   const go = async () => {
     if (S.route || S.nav) return;
     if (!S.pos && tries++ < 20) return void setTimeout(go, 1000); // wait up to 20 s for a fresh GPS fix
     const kept = await keptRoute(tr);
     if (S.route || S.nav) return;
-    if (kept) { useRoute(kept, null, tr.dest); renderRoute('From your location'); await startNav(); S.stepIdx = stepAhead([S.pos.lng, S.pos.lat]); showStep(); return; }
+    if (kept) { useRoute(kept, null, tr.dest); renderRoute(gpsL('From your location', 'Depuis votre position')); await startNav(); S.stepIdx = stepAhead([S.pos.lng, S.pos.lat]); showStep(); return; }
     await routeTo(tr.dest, true, tr.stop || false);
     if (S.route && !S.nav) startNav();
   };
@@ -638,17 +642,17 @@ setTimeout(function resumeTrip() {
 }, 1500);
 
 function startLocation() {
-  if (!('geolocation' in navigator)) { toast('This browser has no location support'); return; }
-  if (!window.isSecureContext) { toast('Location needs https or localhost'); }
+  if (!('geolocation' in navigator)) { toast(gpsL('This browser has no location support', 'Ce navigateur ne donne pas la position')); return; }
+  if (!window.isSecureContext) { toast(gpsL('Location needs https or localhost', 'La position demande une adresse https')); }
   if (S.watch != null) return;
-  $('gpsDot').className = 'wait'; $('gpsTitle').textContent = 'Finding you…'; $('gpsAcc').textContent = 'searching';
+  $('gpsDot').className = 'wait'; $('gpsTitle').textContent = gpsL('Finding you…', 'Recherche de votre position…'); $('gpsAcc').textContent = gpsL('searching', 'recherche');
   S.watch = navigator.geolocation.watchPosition(onPos, onPosErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
   startCompass();
 }
 function onPosErr(e) {
-  const msg = e.code === 1 ? 'Location permission denied. Allow it in your browser settings.' : e.code === 3 ? 'Still waiting for a GPS fix… go near a window or outside.' : 'Position unavailable right now.';
+  const msg = e.code === 1 ? gpsL('Location permission denied. Allow it in your browser settings.', 'Accès à la position refusé. Autorisez-le dans les réglages.') : e.code === 3 ? gpsL('Still waiting for a GPS fix… go near a window or outside.', 'Toujours en attente du signal GPS… Approchez-vous d’une fenêtre ou sortez.') : gpsL('Position unavailable right now.', 'Position non disponible pour le moment.');
   toast(msg, 5000);
-  if (e.code === 1) { store.set('locOk', false); navigator.geolocation.clearWatch(S.watch); S.watch = null; $('gpsDot').className = 'off'; $('gpsTitle').textContent = 'Location blocked'; }
+  if (e.code === 1) { store.set('locOk', false); navigator.geolocation.clearWatch(S.watch); S.watch = null; $('gpsDot').className = 'off'; $('gpsTitle').textContent = gpsL('Location blocked', 'Position bloquée'); }
 }
 /* A PC has no GPS chip: Windows guesses from nearby Wi-Fi, often 100 m or more off, and no code can sharpen that guess.
    So on a PC the person can put themselves on the exact spot once. The spot is kept with the Wi-Fi guess it was set
@@ -676,7 +680,7 @@ let stopSpot = null;
 function pickSpot() {
   if (stopSpot || !S.pos) return;
   const bar = document.createElement('div'); bar.id = 'spotBar'; bar.className = 'card';
-  bar.innerHTML = '<span><b>Click exactly where you are</b><br>Drag and zoom the map first, or search your address.</span><button type="button" class="ghost">Cancel</button>';
+  bar.innerHTML = `<span><b>${gpsL('Click exactly where you are', 'Cliquez exactement où vous êtes')}</b><br>${gpsL('Drag and zoom the map first, or search your address.', 'Déplacez et agrandissez d’abord la carte, ou cherchez votre adresse.')}</span><button type="button" class="ghost">${gpsL('Cancel', 'Annuler')}</button>`;
   document.body.append(bar);
   S.follow = false; $('btnLocate').classList.remove('follow');
   map.flyTo({ center: [S.pos.lng, S.pos.lat], zoom: 17.5, pitch: 0, bearing: 0, duration: 900 });
@@ -695,11 +699,11 @@ function pickSpot() {
   box.addEventListener('mousedown', onDown, true); box.addEventListener('click', onClick, true); addEventListener('keydown', onKey);
   bar.querySelector('button').onclick = () => stopSpot();
 }
-function placeSpot(at) { saveSpot(at); toast(S.pos.pinned ? 'Got it. This PC will remember this spot.' : 'A better position just came in, so that one is used.', 4000); }
+function placeSpot(at) { saveSpot(at); toast(S.pos.pinned ? gpsL('Got it. This PC will remember this spot.', 'C’est noté. Ce PC se souviendra de cette position.') : gpsL('A better position just came in, so that one is used.', 'Une meilleure position vient d’arriver : c’est elle qui est utilisée.'), 4000); }
 function showSpot() {
   const p = S.pos;
   $('spotRow').hidden = !(isPC && !S.nav && (p.pinned || p.acc > ROUGH));
-  $('btnSpot').textContent = p.pinned ? 'Move my spot' : 'Set my exact spot'; $('btnSpotOff').hidden = !p.pinned;
+  $('btnSpot').textContent = p.pinned ? gpsL('Move my spot', 'Déplacer ma position') : gpsL('Set my exact spot', 'Placer ma position exacte'); $('btnSpotOff').hidden = !p.pinned;
 }
 $('btnSpot').addEventListener('click', pickSpot);
 $('btnSpotOff').addEventListener('click', () => saveSpot(null));
@@ -1163,28 +1167,28 @@ function drawAccuracy() {
   src.setData({ type: 'FeatureCollection', features: [circle(S.pos.lng, S.pos.lat, Math.max(S.pos.acc, 1))] });
 }
 function grade(acc) {
-  if (acc <= 2) return ['Excellent', 'Sub-2 m: dual-frequency or corrected GNSS class.'];
-  if (acc <= 5) return ['Very good', 'Clear-sky multi-constellation GNSS.'];
-  if (acc <= 15) return ['Good', 'Normal phone GNSS; buildings or trees may add error.'];
-  if (acc <= 50) return ['Fair', 'Weak satellite view. Move outside for a better fix.'];
-  return ['Rough', 'Estimated from Wi-Fi or cell towers, not satellites (typical on PCs).'];
+  if (acc <= 2) return ['Excellent', gpsL('Sub-2 m: dual-frequency or corrected GNSS class.', 'Moins de 2 m : GPS double fréquence ou corrigé.')];
+  if (acc <= 5) return [gpsL('Very good', 'Très bon'), gpsL('Clear-sky multi-constellation GNSS.', 'Ciel dégagé, plusieurs familles de satellites.')];
+  if (acc <= 15) return [gpsL('Good', 'Bon'), gpsL('Normal phone GNSS; buildings or trees may add error.', 'GPS normal d’un téléphone ; les immeubles ou les arbres peuvent nuire.')];
+  if (acc <= 50) return [gpsL('Fair', 'Moyen'), gpsL('Weak satellite view. Move outside for a better fix.', 'Satellites mal captés. Sortez dehors pour une meilleure position.')];
+  return [gpsL('Rough', 'Approximatif'), gpsL('Estimated from Wi-Fi or cell towers, not satellites (typical on PCs).', 'Estimé par le Wi-Fi ou les antennes, pas par satellite (normal sur un PC).')];
 }
-function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m / 10) * 10 + ' m'; }
-function fmtTime(s) { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${Math.max(m, 1)} min`; }
-const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+function fmtDist(m) { return m >= 1000 ? gpsDec((m / 1000).toFixed(m >= 10000 ? 0 : 1)) + ' km' : Math.round(m / 10) * 10 + ' m'; }
+function fmtTime(s) { const t = Math.round(s / 60), h = Math.floor(t / 60), m = t % 60; return h ? `${h} h ${m} min` : `${Math.max(m, 1)} min`; }
+const dirs = () => ['N', 'NE', 'E', 'SE', 'S', gpsL('SW', 'SO'), gpsL('W', 'O'), gpsL('NW', 'NO')];
 function showStats() {
   const p = S.pos; if (!p) return;
-  const [g, note] = p.pinned ? ['Your spot', 'You placed this spot. It is used while this PC stays around here.']
-    : isPC && p.acc > ROUGH ? ['Rough', `This PC has no GPS signal, so this is a guess from Wi-Fi or the internet. You can be ${fmtDist(p.acc)} away or more.`] : grade(p.acc);
+  const [g, note] = p.pinned ? [gpsL('Your spot', 'Votre position'), gpsL('You placed this spot. It is used while this PC stays around here.', 'Vous avez placé cette position. Elle sert tant que ce PC reste dans les environs.')]
+    : isPC && p.acc > ROUGH ? [gpsL('Rough', 'Approximatif'), gpsL(`This PC has no GPS signal, so this is a guess from Wi-Fi or the internet. You can be ${fmtDist(p.acc)} away or more.`, `Ce PC n’a pas de signal GPS : c’est une estimation par le Wi-Fi ou Internet. Vous pouvez être à ${fmtDist(p.acc)} ou plus.`)] : grade(p.acc);
   $('gpsDot').className = p.acc > ROUGH ? 'wait' : 'on'; // amber, not green, for a rough guess
   showSpot();
   $('gpsTitle').textContent = g;
-  $('gpsAcc').textContent = p.pinned ? 'set by you' : '± ' + (p.acc < 10 ? p.acc.toFixed(1) : Math.round(p.acc)) + ' m';
+  $('gpsAcc').textContent = p.pinned ? gpsL('set by you', 'placée par vous') : '± ' + (p.acc < 10 ? gpsDec(p.acc.toFixed(1)) : Math.round(p.acc)) + ' m';
   $('sLat').textContent = p.lat.toFixed(6) + '°';
   $('sLon').textContent = p.lng.toFixed(6) + '°';
   $('sAlt').textContent = p.alt != null ? Math.round(p.alt) + ' m' + (p.altAcc ? ' ±' + Math.round(p.altAcc) : '') : '–';
   $('sSpd').textContent = p.spd != null ? Math.round(p.spd * 3.6) + ' km/h' : '–';
-  $('sHdg').textContent = S.heading != null ? Math.round(S.heading) + '° ' + dirs[Math.round(S.heading / 45) % 8] : '–';
+  $('sHdg').textContent = S.heading != null ? Math.round(S.heading) + '° ' + dirs()[Math.round(S.heading / 45) % 8] : '–';
   $('accNote').textContent = note;
   const x = Math.min(1, Math.max(0, 1 - Math.log10(Math.max(p.acc, 1)) / Math.log10(200)));
   $('accFill').style.left = `calc(${(x * 100).toFixed(1)}% - 7px)`;
@@ -1225,7 +1229,7 @@ map.on('dragstart', () => { if (S.follow && !S.nav) { S.follow = false; $('btnLo
 $('btnNorth').addEventListener('click', () => {
   // while driving the compass switches the camera between heading up (behind the car) and north up
   if (S.nav && S.mode === 'car') { S.northUp = !S.northUp; store.set('northUp', S.northUp); setFollow(true);
-    toast(S.northUp ? 'North up' : 'Heading up: the map turns with the car', 1800); return; }
+    toast(S.northUp ? gpsL('North up', 'Nord en haut') : gpsL('Heading up: the map turns with the car', 'La carte tourne avec l’auto'), 1800); return; }
   map.easeTo({ bearing: 0, duration: 600 });
 });
 $('btn3d').addEventListener('click', () => {
@@ -1264,7 +1268,7 @@ $('searchForm').addEventListener('submit', e => { e.preventDefault(); if (result
 function hideResults() { $('results').hidden = true; results = []; sel = -1; }
 let photonDown = 0; // when the search server last failed: tried again after 30 s
 async function nominatim(q, c) {
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=7&q=${encodeURIComponent(q)}&viewbox=${c.lng - 1},${c.lat + 1},${c.lng + 1},${c.lat - 1}`;
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=7&q=${encodeURIComponent(q)}&accept-language=${gpsL('en', 'fr')}&viewbox=${c.lng - 1},${c.lat + 1},${c.lng + 1},${c.lat - 1}`;
   const j = await (await fetch(url, { signal: AbortSignal.timeout(6000) })).json();
   results = j.map(f => ({ name: f.name || f.display_name.split(',')[0], addr: f.display_name.split(',').slice(1, 4).join(',').trim(), lng: +f.lon, lat: +f.lat }));
   sel = -1; renderResults();
@@ -1278,9 +1282,9 @@ async function search(submitted) {
   const mine = window.gpsPlaces?.match(q) || [];
   if (mine.length) { results = mine; sel = -1; renderResults(); }
   const offline = async () => { const r = [...mine, ...(await window.gpsOffline?.search(q, c) || [])]; if (r.length) { if ($('q').value.trim() === q) { results = r; sel = -1; renderResults(); } return true; } return false; };
-  if (!navigator.onLine) { if (!(await offline())) { results = []; renderResults(); toast('No connection, and no saved area has that name. Download areas in Layers → Offline maps.'); } return; }
-  if (Date.now() - photonDown < 30e3) { if (submitted) { try { await nominatim(q, c); } catch { if (!(await offline())) toast('Search needs a connection'); } } else await offline(); return; }
-  const lang = (navigator.language || 'en').slice(0, 2);
+  if (!navigator.onLine) { if (!(await offline())) { results = []; renderResults(); toast(gpsL('No connection, and no saved area has that name. Download areas in Layers → Offline maps.', 'Pas de connexion, et aucun secteur enregistré n’a ce nom. Téléchargez des secteurs dans Couches → Cartes hors ligne.')); } return; }
+  if (Date.now() - photonDown < 30e3) { if (submitted) { try { await nominatim(q, c); } catch { if (!(await offline())) toast(gpsL('Search needs a connection', 'La recherche demande une connexion')); } } else await offline(); return; }
+  const lang = String(window.gpsI18n?.lang || navigator.language || 'en').slice(0, 2);
   const url = `${PHOTON}/api/?q=${encodeURIComponent(q)}&limit=7&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}${['en', 'de', 'fr', 'it'].includes(lang) ? '&lang=' + lang : ''}`;
   let slow = 0;
   try {
@@ -1294,7 +1298,7 @@ async function search(submitted) {
     clearTimeout(slow);
     if (err.name === 'AbortError') return;
     if (await offline() || !navigator.onLine) return;
-    photonDown = Date.now(); toast('Switching to backup search: press Enter to search');
+    photonDown = Date.now(); toast(gpsL('Switching to backup search: press Enter to search', 'Recherche de secours : appuyez sur Entrée pour chercher'));
     if (submitted) try { await nominatim(q, c); } catch {}
   }
 }
@@ -1304,7 +1308,7 @@ function describe(p) {
 }
 function renderResults() {
   const ul = $('results');
-  if (!results.length) { ul.innerHTML = '<li class="muted">No places found</li>'; ul.hidden = false; return; }
+  if (!results.length) { ul.innerHTML = `<li class="muted">${gpsL('No places found', 'Aucun lieu trouvé')}</li>`; ul.hidden = false; return; }
   ul.innerHTML = results.map((r, i) => `<li role="option" data-i="${i}" aria-selected="${i === sel}"><b>${esc(r.name)}</b><small>${esc(r.addr)}</small></li>`).join('');
   ul.hidden = false;
 }
@@ -1347,15 +1351,15 @@ function closePlace() { S.place = null; pin.remove(); $('placeCard').hidden = tr
 /* pick any point: right-click on PC, long-press on touch */
 async function pointPicked(lngLat) {
   if (S.nav) return; // the place card is hidden during a trip: a long touch there only looks around
-  const r = { name: 'Dropped pin', addr: '', lng: lngLat.lng, lat: lngLat.lat };
+  const r = { name: gpsL('Dropped pin', 'Repère placé'), addr: '', lng: lngLat.lng, lat: lngLat.lat };
   showPlace(r);
   try {
-    const j = await (await fetch(`${PHOTON}/reverse?lon=${r.lng}&lat=${r.lat}&limit=1`)).json();
+    const j = await (await fetch(`${PHOTON}/reverse?lon=${r.lng}&lat=${r.lat}&limit=1${gpsL('', '&lang=fr')}`)).json();
     const p = j.features?.[0]?.properties;
-    if (p && S.place === r) { r.name = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || 'Dropped pin'; r.addr = describe(p); $('placeName').textContent = r.name; $('placeAddr').textContent = r.addr; }
+    if (p && S.place === r) { r.name = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || gpsL('Dropped pin', 'Repère placé'); r.addr = describe(p); $('placeName').textContent = r.name; $('placeAddr').textContent = r.addr; }
   } catch {
     const f = await window.gpsOffline?.nearest(r);
-    if (f && S.place === r) { r.name = f.n; r.addr = 'Near here · saved offline'; $('placeName').textContent = r.name; $('placeAddr').textContent = r.addr; }
+    if (f && S.place === r) { r.name = f.n; r.addr = gpsL('Near here · saved offline', 'Près d’ici · carte enregistrée'); $('placeName').textContent = r.name; $('placeAddr').textContent = r.addr; }
   }
 }
 map.on('contextmenu', e => pointPicked(e.lngLat));
@@ -1389,11 +1393,11 @@ const joinRoutes = (a, b) => { const x = a.routes[0], y = b.routes[0];
 async function routeTo(dest, quiet, via) {
   if (!dest) return;
   const stop = via === false || !quiet || S.mode === 'transit' || S.mode === 'plane' ? null : via || (S.nav && S.route?.stop) || null;
-  let from = S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, fromLabel = 'From your location';
+  let from = S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, fromLabel = gpsL('From your location', 'Depuis votre position');
   // a new route while driving starts where the car will be when it arrives (~3 s ahead), facing the way it drives
   const hdg = S.pos?.hdg, moving = startBrg();
   if (moving && S.nav) { const ahead = Math.min(60, S.pos.spd * 3), r = hdg * Math.PI / 180, k = Math.cos(from.lat * Math.PI / 180) * 111320; from = { lng: from.lng + Math.sin(r) * ahead / k, lat: from.lat + Math.cos(r) * ahead / 110540 }; }
-  if (!from) { const c = map.getCenter(); from = { lng: c.lng, lat: c.lat }; fromLabel = 'From the map centre (turn on location to route from you)'; }
+  if (!from) { const c = map.getCenter(); from = { lng: c.lng, lat: c.lat }; fromLabel = gpsL('From the map centre (turn on location to route from you)', 'Depuis le centre de la carte (activez la position pour partir de chez vous)'); }
   window.gpsModes?.clear();
   // bus, metro and train (Transitous) and flights (great circle) are planned in modes.js
   if ((S.mode === 'transit' || S.mode === 'plane') && window.gpsModes) return gpsModes.plan(from, dest, fromLabel, quiet);
@@ -1417,9 +1421,9 @@ async function routeTo(dest, quiet, via) {
     }
     if (!j || j.code !== 'Ok') {
       // no connection (or the route server is down): plan the trip on this device from the saved maps
-      if (!saved) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : 'Directions without internet need saved streets. Open Layers → Offline maps on Wi-Fi first.');
+      if (!saved) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : gpsL('Directions without internet need saved streets. Open Layers → Offline maps on Wi-Fi first.', 'Un itinéraire sans Internet demande des rues enregistrées. Ouvrez d’abord Couches → Cartes hors ligne en Wi-Fi.'));
       const h0 = S.mode === 'car' && S.pos && (S.pos.spd || 0) > 2 && S.pos.hdg != null && !isNaN(S.pos.hdg) ? S.pos.hdg : S.mode === 'car' ? course() : null, A = [from.lng, from.lat], B = [dest.lng, dest.lat], C = stop && [stop.lng, stop.lat];
-      try { j = stop ? joinRoutes(await gpsOffline.route(A, C, S.mode, h0), await gpsOffline.route(C, B, S.mode, null)) : await gpsOffline.route(A, B, S.mode, h0); fromLabel += ' · planned offline'; j.routes[0].offline = true; }
+      try { j = stop ? joinRoutes(await gpsOffline.route(A, C, S.mode, h0), await gpsOffline.route(C, B, S.mode, null)) : await gpsOffline.route(A, B, S.mode, h0); fromLabel += gpsL(' · planned offline', ' · planifié hors ligne'); j.routes[0].offline = true; }
       catch (e) { j = asked && await asked; if (j?.code !== 'Ok') throw new Error(e.message); fromLabel += tag; } // not on the saved map: a late answer is still welcome
     }
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route');
@@ -1434,7 +1438,7 @@ async function routeTo(dest, quiet, via) {
     }
   } catch (err) {
     if (stop) return routeTo(dest, quiet, false); // no way through the stop from here: at least the way to the destination
-    toast((navigator.onLine ? 'No route found: ' : '') + err.message, 5500); }
+    toast((navigator.onLine ? gpsL('No route found: ', 'Itinéraire introuvable : ') : '') + gpsErr(err.message), 5500); }
 }
 /* An exit that only leads back to the same highway (side lanes beside the 40 in Québec, exit 310) can be a second
    "faster" for the route server. Drivers stay on the main road, so the same route is made again without that exit.
@@ -1490,6 +1494,7 @@ function joinNames(steps) {
 }
 function enrichSteps(steps) {
   if (S.mode === 'car') steps = joinNames(steps);
+  if (gpsL(false, true)) for (const s of steps) if (s.destinations) s.destinations = s.destinations.replace(/\bAirport\b/g, 'Aéroport'); // some signs are written in English in the map data
   const hwy = st => !!st?.intersections?.some(x => (x.classes || []).some(c => c === 'motorway'));
   for (let i = 1; i < steps.length - 1; i++) {
     const s = steps[i], nx = steps[i + 1], t = s.maneuver.type;
@@ -1592,7 +1597,7 @@ function dirWord(b) { return ['north', 'northeast', 'east', 'southeast', 'south'
 function renderRoute(fromLabel) {
   const r = S.route;
   $('rTime').textContent = fmtTime(r.duration);
-  $('rDist').textContent = fmtDist(r.distance) + ' · ' + ({ car: 'by car', bike: 'by bike', foot: 'on foot', transit: 'by transit', plane: 'by plane' }[S.mode] || '');
+  $('rDist').textContent = fmtDist(r.distance) + ' · ' + ({ car: gpsL('by car', 'en auto'), bike: gpsL('by bike', 'à vélo'), foot: gpsL('on foot', 'à pied'), transit: gpsL('by transit', 'en transport en commun'), plane: gpsL('by plane', 'en avion') }[S.mode] || '');
   $('rFrom').textContent = fromLabel;
   $('steps').innerHTML = r.steps.map((s, i) => `<li data-i="${i}"><i>${stepIcon(s)}</i><div>${esc(stepText(s))}<small>${s.distance ? fmtDist(s.distance) : ''}</small></div></li>`).join('');
   $('placeCard').hidden = true; $('routeCard').hidden = false; $('gpsCard').hidden = true; $('wmAsk')?.remove();
@@ -1605,7 +1610,10 @@ $('steps').addEventListener('click', e => {
 });
 $('btnEnd').addEventListener('click', endRoute);
 window.gpsEndRoute = () => endRoute(); window.gpsSay = t => say(t); window.gpsToast = (m, ms) => toast(m, ms); window.gpsRouteTo = (d, q) => routeTo(d, q); window.gpsShowPlace = r => pick(r);
+let langDirty = false; // the language was changed during a trip
+const gpsRelabel = t => [['From your location', 'Depuis votre position'], ['From the map centre (turn on location to route from you)', 'Depuis le centre de la carte (activez la position pour partir de chez vous)'], [' · planned offline', ' · planifié hors ligne']].reduce((s, [e, f]) => s.replace(gpsL(f, e), () => gpsL(e, f)), t);
 function endRoute() {
+  if (langDirty) setTimeout(() => { if (!S.route) location.reload(); }, 5000);
   stopNav(); S.route = null; S.backup = null; setRouteData({ type: 'LineString', coordinates: [] }); window.gpsModes?.clear();
   $('routeCard').hidden = true; closePlace();
 }
@@ -1613,11 +1621,11 @@ function endRoute() {
 /* ---------- turn-by-turn navigation ---------- */
 $('btnGo').addEventListener('click', () => (S.nav ? stopNav() : startNav()));
 async function startNav() {
-  if (!S.pos) { startLocation(); toast('Waiting for your position to start…'); }
+  if (!S.pos) { startLocation(); toast(gpsL('Waiting for your position to start…', 'En attente de votre position pour partir…')); }
   keepRoute(S.route?.src, S.route?.dest);
   S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; S.routeIdx = null; S.parkAt = null; S.parkT = Date.now();
   saveTrip();
-  document.body.classList.add('nav'); $('banner').hidden = !!window.gpsHud; $('btnGo').textContent = 'Stop';
+  document.body.classList.add('nav'); $('banner').hidden = !!window.gpsHud; $('btnGo').textContent = gpsL('Stop', 'Arrêter');
   $('sheet').classList.add('min');
   keepAwake();
   applyTerrain();
@@ -1635,7 +1643,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && (S
 setInterval(() => { if (S.nav || (S.pos?.spd || 0) > 3) keepAwake(); }, 10000);
 function stopNav() {
   if (!S.nav) return;
-  S.nav = false; forgetTrip(); document.body.classList.remove('nav'); $('banner').hidden = true; $('btnGo').textContent = 'Start'; window.gpsHud?.stop(); applyTerrain(); try { map.setProjection({ type: 'globe' }); } catch {}
+  S.nav = false; forgetTrip(); document.body.classList.remove('nav'); $('banner').hidden = true; $('btnGo').textContent = gpsL('Start', 'Départ'); window.gpsHud?.stop(); applyTerrain(); try { map.setProjection({ type: 'globe' }); } catch {}
   try { S.wake?.release(); } catch {} S.wake = null;
   map.easeTo({ pitch: 50, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 }
@@ -1845,10 +1853,10 @@ function bestVoice(lang) {
 function fillVoices() {
   const sel = $('optVoiceName'), lang = window.gpsI18n ? gpsI18n.tts() : 'en-US', pick = store.get('voiceName', '');
   let opts;
-  if (window.MBVoice) opts = [['f', 'Female'], ['m', 'Male']];
+  if (window.MBVoice) opts = [['f', gpsL('Female', 'Féminine')], ['m', gpsL('Male', 'Masculine')]];
   else {
     const vs = (window.speechSynthesis?.getVoices() || []).filter(v => v.lang.replace('_', '-').toLowerCase().startsWith(lang.slice(0, 2)));
-    opts = [['', 'Best available'], ...vs.map(v => [v.voiceURI, `${v.name.replace(/^(Microsoft|Google)\s*/, '').replace(/\s*-\s*.*$/, '')} (${v.lang})`])];
+    opts = [['', gpsL('Best available', 'La meilleure disponible')], ...vs.map(v => [v.voiceURI, `${v.name.replace(/^(Microsoft|Google)\s*/, '').replace(/\s*-\s*.*$/, '')} (${v.lang})`])];
   }
   sel.innerHTML = opts.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join('');
   sel.value = opts.some(o => o[0] === pick) ? pick : opts[0][0];
@@ -1858,9 +1866,19 @@ if (window.gpsI18n) {
   $('optLang').value = gpsI18n.lang;
   $('optLang').addEventListener('change', e => {
     gpsI18n.lang = e.target.value; store.set('voiceName', window.MBVoice ? store.get('voiceName', 'f') : ''); fillVoices();
-    if (S.route) { renderRoute($('rFrom').textContent); if (S.nav) showStep(); }
-    say(gpsI18n.t('test'), true);
+    if (S.route || (!navigator.onLine && !window.MBVoice && !navigator.serviceWorker?.controller)) {
+      // a trip is open: its card changes at once, the panels follow when the trip is over
+      if (S.route) { langDirty = true; renderRoute(gpsRelabel($('rFrom').textContent)); if (S.nav) showStep(); }
+      say(gpsI18n.t('test'), true); return;
+    }
+    // every panel, card and map name is made again in the new language
+    try { sessionStorage.setItem('gpsos.lang', '1'); } catch {}
+    location.reload();
   });
+  try {
+    if (sessionStorage.getItem('gpsos.lang')) { sessionStorage.removeItem('gpsos.lang');
+      setTimeout(() => { $('layerMenu').hidden = false; $('voiceBox').scrollIntoView({ block: 'center' }); say(gpsI18n.t('test'), true); }, 900); }
+  } catch {}
 }
 $('optVoiceName').addEventListener('change', e => { store.set('voiceName', e.target.value); say(window.gpsI18n ? gpsI18n.t('test') : 'Voice test', true); });
 $('optRate').value = store.get('voiceRate', 1);
