@@ -639,7 +639,7 @@ function ENGINE() {
     const fc = (paths, k, raw) => { const ps = raw ? paths : polys(paths); return ps.length ? [{ type: 'Feature', properties: { k }, geometry: { type: 'MultiPolygon', coordinates: ps } }] : []; };
     // 5. live traffic painted onto the road itself: the slow part of the lane turns orange, a jam red, a closure dark red.
     //    TomTom's lines are not OSM's, so each slow stretch is matched to our road (within 9 m, same heading) and
-    //    drawn on that road's own lanes: one side of the centre line when TomTom gives a direction, else the full width.
+    //    drawn along that road's own edge: on the side TomTom gives, on the right of a one-way road, else on both edges.
     const T = { tj: [], ts: [], tc: [] };
     if (msg.flow && msg.flow.length) {
       const fg = new Map(), FG = 20, fsegs = [];
@@ -652,13 +652,15 @@ function ENGINE() {
           const ux = sg.b[0] - sg.a[0], uy = sg.b[1] - sg.a[1], L = Math.hypot(ux, uy) || 1, cos = (ux * d[0] + uy * d[1]) / L;
           if (Math.abs(cos) < 0.8) continue; bd = pr.d; best = { sg, side: sg.one ? (cos > 0 ? -1 : 1) : 0 }; }
         return best; };
-      const band = (seg, a, b) => { const L = offset(seg, a), Rr = offset(seg, b); const ring = L.concat(Rr.reverse()).map(toLL); ring.push(ring[0]); return [ring]; };
       S.forEach(s => {
         if (s.rank >= 5) return;
         let cur = null, key0 = '';
-        const flush = () => { if (cur && cur.pts.length > 2) { const e = s.hw - 0.45;
-          const [a, b] = cur.side < 0 ? [-0.25, -e] : cur.side > 0 ? [e, 0.25] : [e, -e];
-          for (let i = 0; i < cur.pts.length - 1; i += 40) T[cur.cat].push(band(cur.pts.slice(i, i + 41), a, b)); } cur = null; };
+        const flush = () => { if (cur && cur.pts.length > 2) { const e = s.hw - 0.45, w = Math.min(0.9, e / 2);
+          // a slim ribbon along the edge of the lanes concerned, never the whole surface: "red on the road" looked like a fault (Martin, 2026-12-23)
+          // it breaks where another road crosses, like the painted edge lines do
+          const at = cur.side > 0 ? [1] : cur.side < 0 || s.one ? [-1] : [1, -1];
+          const lines = keep(at.map(sg => offset(cur.pts, sg * (e - w / 2))), s, 0.3, 9).filter(l => cur.cat === 'tc' || Math.hypot(l[0][0] - l[l.length - 1][0], l[0][1] - l[l.length - 1][1]) > 6);
+          T[cur.cat].push(...stripes(lines, w)); } cur = null; };
         for (let i = 0; i < s.s.length; i++) {
           const p = s.s[i], q = s.s[Math.min(s.s.length - 1, i + 1)], o = s.s[Math.max(0, i - 1)], dx = q[0] - o[0], dy = q[1] - o[1], L = Math.hypot(dx, dy) || 1;
           const m = match(p, [dx / L, dy / L]); const side = m ? (s.one ? 0 : m.side) : 0, k = m ? m.sg.cat + side : '';
