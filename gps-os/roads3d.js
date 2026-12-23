@@ -23,6 +23,37 @@
     }
     return best;
   };
+  /* Follows the height along a drive. A bridge is only driven on after climbing its ramp, so a bridge that crosses over
+     the road at a shallow angle (nearly the same direction as the car) does not lift the car onto it. */
+  const deckTrack = h0 => {
+    let p = null, h = h0, off = 0;
+    return (lng, lat, hdg) => {
+      const top = window.gpsDeckAt(lng, lat, hdg), step = p ? Math.hypot((lng - p[0]) * Math.cos(lat * Math.PI / 180) * 111320, (lat - p[1]) * 110540) : 0;
+      if (step > 30) { h = null; off = 0; }
+      p = [lng, lat];
+      if (h == null || top <= h + 0.6 + step * 0.35) { h = top; off = 0; } // first position, on the ground, or a normal climb
+      else if ((off += step) > 45) { h = top; off = 0; } // still on it after 45 m: we really are on this bridge
+      else h = 0;
+      return h;
+    };
+  };
+  let own = deckTrack(null), ownD = null, last = null;
+  // the car's own deck height, and whether a bridge it is NOT driving on is close enough to cover it
+  window.gpsCarDeck = (lng, lat, hdg) => {
+    if (!on || !DECKS.length) { own = deckTrack(null); ownD = null; last = null; return { h: 0, under: false }; }
+    if (last && last.D === DECKS && last.lng === lng && last.lat === lat && last.hdg === hdg) return last;
+    if (!ownD) own = deckTrack(null); ownD = DECKS;
+    const h = own(lng, lat, hdg); let near = false, ramp = false;
+    if (h < 0.05) {
+      const k = Math.cos(lat * Math.PI / 180) * 111320, hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180);
+      for (const d of DECKS) {
+        const x = (d[0] - lng) * k, y = (d[1] - lat) * 110540; if (Math.abs(x) > 60 || Math.abs(y) > 60) continue;
+        if (d[6] > 2.5) near = true;
+        else if (d[6] > 0.05 && Math.abs(hx * d[2] + hy * d[3]) > 0.8 && Math.abs(x * hy - y * hx) < d[5] && x * hx + y * hy > -5) ramp = true; // the ramp we are about to climb
+      }
+    }
+    return (last = { D: DECKS, lng, lat, hdg, h, under: near && !ramp });
+  };
   const CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'raceway', 'busway', 'service'];
   const SRC = 'r3d';
   let origin = null, busy = false, timer = 0, on = false, worker = null, local = null, seq = 0;
@@ -943,7 +974,7 @@ function ENGINE() {
       if (car > ids.indexOf('r3d-bridge')) for (const id of BRIDGE_IDS) if (map.getLayer(id)) map.moveLayer(id); } catch {}
     const feats = [];
     if (on && R && R.lane && DECKS.length) {
-      const c = R.lane, me = map.getCenter(), i0 = Math.max(0, (window.gpsS.routeIdx || 0) - 2);
+      const c = R.lane, me = map.getCenter(), i0 = Math.max(0, (window.gpsS.routeIdx || 0) - 2), deck = deckTrack(last ? last.h : null);
       for (let i = i0; i < c.length - 1; i++) {
         const a = c[i], b = c[i + 1], kx = Math.cos(a[1] * Math.PI / 180) * 111320;
         if (Math.abs(a[0] - me.lng) * kx > 900 || Math.abs(a[1] - me.lat) * 110540 > 900) { if (i - i0 > 400) break; continue; }
@@ -951,7 +982,7 @@ function ENGINE() {
         const brg = Math.atan2(dx, dy) * 180 / Math.PI, ux = dx / len, uy = dy / len, n = Math.ceil(len / 1.2);
         for (let j = 0; j < n; j++) { // a route ribbon lying on the deck, piece by piece at the deck's own height
           const f0 = j / n, f1 = (j + 1) / n, m = [a[0] + (b[0] - a[0]) * (f0 + f1) / 2, a[1] + (b[1] - a[1]) * (f0 + f1) / 2];
-          const h = window.gpsDeckAt(m[0], m[1], brg); if (h <= 0.05) continue;
+          const h = deck(m[0], m[1], brg); if (h <= 0.05) continue;
           const P = (f, r) => [a[0] + (b[0] - a[0]) * f + uy * r / kx, a[1] + (b[1] - a[1]) * f - ux * r / 110540];
           const e = 0.03 / len, q = [P(f0 - e, -1.1), P(f1 + e, -1.1), P(f1 + e, 1.1), P(f0 - e, 1.1)]; q.push(q[0]);
           feats.push({ type: 'Feature', properties: { b: +(H + h + 0.035).toFixed(2), h: +(H + h + 0.07).toFixed(2) }, geometry: { type: 'Polygon', coordinates: [q] } });

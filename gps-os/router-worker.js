@@ -79,6 +79,24 @@ function speed(mode, t) {
   return CAR[c] || c === 'path' ? (sub === 'steps' ? 3 : 4.8) : 0;
 }
 
+/* The way is chosen with the careful speeds above; the arrival time then uses what traffic really does out of town: where
+   crossings are far apart, a main road is driven at 70 to 90, not at city speed, and side roads don't slow it down. */
+const OPEN = { motorway: 101, trunk: 88, primary: 80, secondary: 74, tertiary: 62 };
+function openRoad(edges) {
+  let a = 0, b = 0, len = 0, cross = 0; // a sliding window of about 1.2 km around each piece
+  const cum = [0]; for (const e of edges) cum.push(cum[cum.length - 1] + e.d);
+  const slow = edges.map((e, i) => {
+    const m = (cum[i] + cum[i + 1]) / 2;
+    while (b < edges.length && cum[b] < m + 600) { len += edges[b].d; if (edges[b].deg > 2) cross++; b++; }
+    while (cum[a + 1] < m - 600) { len -= edges[a].d; if (edges[a].deg > 2) cross--; a++; }
+    return cross / Math.max(0.6, len / 1000); // crossings per km
+  });
+  edges.forEach((e, i) => {
+    const v = OPEN[e.cls]; if (!v || (e.cls !== 'motorway' && slow[i] > 7)) return; // ramps ('motorway_ramp') keep theirs
+    e.w = Math.min(e.w, e.d / (v / 3.6));
+  });
+}
+
 /* ---------- graph ---------- */
 function build(tiles, mode) {
   const id = new Map(), X = [], Y = [], adj = [], names = new Map();
@@ -300,6 +318,7 @@ function describe(g, path, mode) {
   if (edges.length > 1 && !edges[0].name) edges[0].name = edges[1].name;
   if (edges.length > 1 && !edges[edges.length - 1].name) edges[edges.length - 1].name = edges[edges.length - 2].name;
   for (let i = 1; i < edges.length; i++) if (edges[i].deg > 2 && !/^motorway/.test(edges[i].cls)) edges[i].w += JUNCTION[mode];
+  if (mode === 'car') openRoad(edges);
   const steps = []; let cur = null;
   const start = (i, type, mod) => {
     cur = { maneuver: { type, modifier: mod, location: coords[i], bearing_after: Math.round(bearing(coords[i], coords[Math.min(i + 1, coords.length - 1)])) }, name: edges[i]?.name || '', distance: 0, duration: 0, geometry: { type: 'LineString', coordinates: [coords[i]] }, mode: { car: 'driving', bike: 'cycling', foot: 'walking' }[mode] };

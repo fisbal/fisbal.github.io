@@ -539,7 +539,51 @@ function saveTrip() {
   let dest; try { dest = JSON.parse(JSON.stringify(d)); } catch { dest = { lng: d.lng, lat: d.lat, name: d.name }; }
   const v = S.route.stop; store.set('trip', { dest, mode: S.mode, t: Date.now(), stop: v ? { lng: v.lng, lat: v.lat, name: v.name } : null });
 }
-function forgetTrip() { store.set('trip', null); }
+function forgetTrip() { store.set('trip', null); try { caches.delete(TRIP_BOX).catch(() => {}); } catch {} }
+/* The route itself is kept too: after a restart with a weak signal the trip goes on with the same route and arrival
+   time, instead of a new one planned on the phone. */
+const TRIP_BOX = 'gpsos-trip-v1', TRIP_KEY = 'https://gpsos.local/trip.json';
+async function keepRoute(r, dest) {
+  if (!r || !dest || r.trip || !['car', 'bike', 'foot'].includes(S.mode) || !('caches' in window)) return;
+  try { const t = JSON.stringify({ to: [dest.lng, dest.lat], mode: S.mode, r }); await (await caches.open(TRIP_BOX)).put(TRIP_KEY, new Response(t)); } catch {}
+}
+async function keptRoute(tr) { // the kept route, if it is this trip and the car is on it, going its way
+  try {
+    if (tr.stop) return null;
+    const k = await (await (await caches.open(TRIP_BOX)).match(TRIP_KEY))?.json(); if (!k || k.mode !== tr.mode || k.r.stop || !S.pos || hav(k.to, [tr.dest.lng, tr.dest.lat]) > 30) return null;
+    const c = k.r.geometry.coordinates, me = [S.pos.lng, S.pos.lat]; let bi = -1, bd = 1e9;
+    for (let i = 0; i < c.length - 1; i++) { const d = distToLine(me, [c[i], c[i + 1]]); if (d < bd) { bd = d; bi = i; } }
+    if (bi < 0 || bd > Math.max(25, Math.min(S.pos.acc || 0, 50))) return null;
+    if ((S.pos.spd || 0) > 3 && S.pos.hdg != null && Math.abs(((S.pos.hdg - gBrg(c[bi], c[bi + 1]) + 540) % 360) - 180) > 50) return null;
+    return k.r;
+  } catch { return null; }
+}
+// the first turn still ahead of the car on the route just set (it may start far behind the car)
+function stepAhead(me) {
+  const g = S.route.geometry.coordinates; let bi = 0, bd = 1e9;
+  for (let i = 0; i < g.length - 1; i++) { const d = distToLine(me, [g[i], g[i + 1]]); if (d < bd) { bd = d; bi = i; } }
+  const idxOf = p => { let b = 0, d = 1e9; g.forEach((q, i) => { const e = hav(q, p); if (e < d) { d = e; b = i; } }); return b; };
+  let k = 1; while (k < S.route.steps.length - 1 && idxOf(S.route.steps[k].maneuver.location) <= bi) k++;
+  return k;
+}
+/* A route planned on the phone (no signal) is only a stand-in: once the internet answers again, the online route with
+   its real arrival time takes its place, quietly, and never just before a turn. */
+let bettering = false;
+setInterval(async () => {
+  const r = S.route; if (bettering || !r?.src?.offline || !S.nav || S.mode !== 'car' || r.stop || !S.pos || !navigator.onLine || !window.gpsTraffic || (S.toStep && S.toStep.d < 600)) return;
+  bettering = true;
+  try {
+    const me = { lng: S.pos.lng, lat: S.pos.lat }, h = S.pos.hdg, v = S.pos.spd || 0;
+    if (v > 3 && h != null) { const a = h * Math.PI / 180; me.lng += Math.sin(a) * v * 3 / (Math.cos(me.lat * Math.PI / 180) * 111320); me.lat += Math.cos(a) * v * 3 / 110540; }
+    window.gpsSetStart?.();
+    const j = await gpsTraffic.plan(me, r.dest), n = j?.code === 'Ok' && j.routes?.[0];
+    if (!n || S.route !== r || !S.nav || (S.toStep && S.toStep.d < 400)) return;
+    const at = [S.pos.lng, S.pos.lat]; if (distToLine(at, n.geometry.coordinates) > 60) return; // the car has gone another way meanwhile
+    useRoute(n, null, r.dest); renderRoute('From your location'); window.gpsTraffic.show(j.traffic ? j : null);
+    S.backup = { list: j.routes.slice(1).filter(x => x?.geometry?.coordinates?.length > 1 && x.legs).map(x => ({ r: x, why: 'alt' })) };
+    S.stepIdx = stepAhead(at); S.spoken = {}; S.offCount = 0; S.lastReroute = Date.now(); showStep();
+  } catch {} finally { bettering = false; }
+}, 20000);
 setTimeout(function resumeTrip() {
   const tr = store.get('trip', null);
   if (!tr || !tr.dest || Date.now() - (tr.t || 0) > 45 * 60e3 || !['car', 'bike', 'foot'].includes(tr.mode)) { if (tr) forgetTrip(); return; }
@@ -552,6 +596,9 @@ setTimeout(function resumeTrip() {
   const go = async () => {
     if (S.route || S.nav) return;
     if (!S.pos && tries++ < 20) return void setTimeout(go, 1000); // wait up to 20 s for a fresh GPS fix
+    const kept = await keptRoute(tr);
+    if (S.route || S.nav) return;
+    if (kept) { useRoute(kept, null, tr.dest); renderRoute('From your location'); await startNav(); S.stepIdx = stepAhead([S.pos.lng, S.pos.lat]); showStep(); return; }
     await routeTo(tr.dest, true, tr.stop || false);
     if (S.route && !S.nav) startNav();
   };
@@ -1000,7 +1047,7 @@ function glide(now) {
   meMarker.setLngLat(GL.disp); meMarker.setRotation(GL.hdg);
   // under a bridge: the car is drawn see-through, so it reads as passing beneath the deck (the marker is drawn over the map)
   if (window.gpsDeckAt && now - (GL.deckAt || 0) > 200) { GL.deckAt = now;
-    const under = window.gpsDeckAt(GL.disp[0], GL.disp[1], null) > 2 && !window.gpsDeckAt(GL.disp[0], GL.disp[1], GL.hdg);
+    const under = window.gpsDeckAt(GL.disp[0], GL.disp[1], null) > 2 && !window.gpsCarDeck(GL.disp[0], GL.disp[1], GL.hdg).h;
     if (under !== GL.under) { GL.under = under; window.gpsRoads3d && window.gpsRoads3d.seeThrough && window.gpsRoads3d.seeThrough(under); } }
   // 4 times a second the route is trimmed to start under the gliding car, and the accuracy ring follows it
   if (now - (GL.trim || 0) > (lite() ? 400 : 250)) {
@@ -1339,7 +1386,7 @@ async function routeTo(dest, quiet, via) {
       // no connection (or the route server is down): plan the trip on this device from the saved maps
       if (!saved) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : 'Directions without internet need saved streets. Open Layers → Offline maps on Wi-Fi first.');
       const h0 = S.mode === 'car' && S.pos && (S.pos.spd || 0) > 2 && S.pos.hdg != null && !isNaN(S.pos.hdg) ? S.pos.hdg : S.mode === 'car' ? course() : null, A = [from.lng, from.lat], B = [dest.lng, dest.lat], C = stop && [stop.lng, stop.lat];
-      try { j = stop ? joinRoutes(await gpsOffline.route(A, C, S.mode, h0), await gpsOffline.route(C, B, S.mode, null)) : await gpsOffline.route(A, B, S.mode, h0); fromLabel += ' · planned offline'; }
+      try { j = stop ? joinRoutes(await gpsOffline.route(A, C, S.mode, h0), await gpsOffline.route(C, B, S.mode, null)) : await gpsOffline.route(A, B, S.mode, h0); fromLabel += ' · planned offline'; j.routes[0].offline = true; }
       catch (e) { j = asked && await asked; if (j?.code !== 'Ok') throw new Error(e.message); fromLabel += tag; } // not on the saved map: a late answer is still welcome
     }
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route');
@@ -1458,7 +1505,8 @@ function useRoute(r, from, dest) {
   if (from && !r.trip && hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
   S.routeIdx = null; S.wrong = S.aside = false; S.wrongN = S.asideN = 0;
   if (!r.trip && !r.geometry.smooth) { r.geometry = { type: 'LineString', coordinates: smoothRoute(r.geometry.coordinates), smooth: true }; }
-  S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: enrichSteps(r.legs.flatMap(l => l.steps)), dest, traffic: r.traffic, stop: r.stop || null };
+  S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: enrichSteps(r.legs.flatMap(l => l.steps)), dest, traffic: r.traffic, stop: r.stop || null, src: r };
+  if (S.nav) keepRoute(r, dest);
   laneGeom();
   setRouteData(r.trip ? { type: 'LineString', coordinates: [] } : { type: 'LineString', coordinates: S.route.lane }); colorRoute();
   setTimeout(() => laneUpdate(), 600); // trips draw their own coloured legs
@@ -1533,6 +1581,7 @@ function endRoute() {
 $('btnGo').addEventListener('click', () => (S.nav ? stopNav() : startNav()));
 async function startNav() {
   if (!S.pos) { startLocation(); toast('Waiting for your position to start…'); }
+  keepRoute(S.route?.src, S.route?.dest);
   S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; S.routeIdx = null; S.parkAt = null; S.parkT = Date.now();
   saveTrip();
   document.body.classList.add('nav'); $('banner').hidden = !!window.gpsHud; $('btnGo').textContent = 'Stop';
