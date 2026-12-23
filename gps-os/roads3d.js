@@ -85,7 +85,20 @@ function ENGINE() {
         }
       });
     }
-    const out = [...segs.values()]; out.br = [...brs.values()]; out.rb = [...rbs.values()]; return out;
+    const out = [...segs.values()]; out.br = dropDup([...brs.values()]); out.rb = dropDup([...rbs.values()]); return out;
+  }
+  // two neighbouring tiles can both hand over the same stretch of a bridge (one of them cut at its buffer edge), and the
+  // tile guess above can keep both: the bridge then forks and doubles back on itself (pale folded deck, a V at the end,
+  // stops short), and which copies come back changes as the map moves, so the bridge flashes. A bridge piece lying
+  // along a longer piece of the same bridge (both ends within 1 m of it) is the same road twice: keep the longer one.
+  function dropDup(list) {
+    const len = s => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
+    const on = (p, t) => { const dx = t.b[0] - t.a[0], dy = t.b[1] - t.a[1], L2 = dx * dx + dy * dy || 1;
+      const u = ((p[0] - t.a[0]) * dx + (p[1] - t.a[1]) * dy) / L2; if (u < -0.02 || u > 1.02) return false;
+      return Math.hypot(t.a[0] + dx * u - p[0], t.a[1] + dy * u - p[1]) < 1; };
+    const keep = list.slice().sort((x, y) => len(y) - len(x)), out = [];
+    for (const s of keep) if (!out.some(t => t.cls === s.cls && t.layer === s.layer && on(s.a, t) && on(s.b, t))) out.push(s);
+    return out;
   }
   const key = p => Math.round(p[0] * 4) + ',' + Math.round(p[1] * 4); // 25 cm grid
 
