@@ -128,7 +128,12 @@ function roadLights() {
   });
   const red = lightPicture(64, 64, (u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2; return [255, 22, 14, d < 1 ? 0.36 * (1 - d) ** 1.8 : 0]; });
   const amber = lightPicture(64, 64, (u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2; return [255, 140, 0, d < 1 ? 0.85 * (1 - d) ** 1.5 : 0]; });
-  const g = new THREE.Group(); g.add(lay(beam, BEAM.w, BEAM.l, 0), lay(red, POOL.w, POOL.l, 0), lay(amber, FLASH, FLASH, 0), lay(amber, FLASH, FLASH, 0)); return g; // headlights, red pool, signal front and rear
+  // the circle around the car: a crisp line with a soft glow, lying on the road so the car stands on it
+  const c = document.createElement('canvas'); c.width = c.height = 256; const q = c.getContext('2d');
+  q.strokeStyle = '#fff'; for (const [w, a] of [[26, 0.07], [18, 0.1], [11, 0.16], [5, 1]]) { q.lineWidth = w; q.globalAlpha = a; q.beginPath(); q.arc(128, 128, 112, 0, 7); q.stroke(); }
+  const line = new THREE.CanvasTexture(c); line.colorSpace = THREE.SRGBColorSpace; line.anisotropy = 4;
+  const ring = lay(line, 1, 1, 0); ring.material = new THREE.MeshBasicMaterial({ map: line, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }); ring.renderOrder = -1;
+  const g = new THREE.Group(); g.add(lay(beam, BEAM.w, BEAM.l, 0), lay(red, POOL.w, POOL.l, 0), lay(amber, FLASH, FLASH, 0), lay(amber, FLASH, FLASH, 0), ring); return g; // headlights, red pool, signal front and rear, circle
 }
 const emissive = (c, i = 4) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i });
 
@@ -214,13 +219,14 @@ function create(map) {
     onRemove() { try { envRT?.dispose(); renderer?.dispose(); } catch {} renderer = null; },
     render(gl, args) { try { draw(args); } catch (e) { if (!st.err) console.error('car3d', e); st.err = e; } }
   };
-  /* Bridges are drawn after the car (so it can pass under them), and would cover the beam of a car driving ON one.
-     There the beam is drawn by a small layer of its own, kept above the bridge layers. */
+  /* Bridges are drawn after the car (so it can pass under them), and would cover the beam and the circle of a car driving ON one.
+     There they are drawn by a small layer of its own, kept above the bridge layers. */
   const beamLayer = { id: 'gpsos-car-beam', type: 'custom', renderingMode: '3d', render() {
-    if (st.ramp == null || !st.dark || !st.visible || !road || !renderer) return;
-    const [b, ...rest] = road.children; b.visible = true; for (const m of rest) m.visible = false; b.material.depthTest = false;
-    try { renderer.resetState(); renderer.render(roadScene, camera); } catch {}
-    b.material.depthTest = true;
+    if (st.ramp == null || !st.visible || !road || !renderer) return;
+    const flat = v => { for (const m of road.children) m.material.depthTest = v; };
+    flat(false); // the ramp is made of small steps that would cut these up: draw them over it, then the car over them
+    try { renderer.resetState(); renderer.render(roadScene, camera); renderer.clearDepth(); renderer.render(scene, camera); } catch {}
+    flat(true);
   } };
   function onTop(now) {
     if (now - (st.topAt || 0) < 700) return; st.topAt = now;
@@ -277,17 +283,16 @@ function create(map) {
     camera.updateMatrixWorld(true);
     camera.projectionMatrix = full.multiply(camera.matrixWorld);
     renderer.resetState();
-    if ((st.dark || (st.signal && on)) && !P.person) { // the beams lie on the road, before the depth is cleared: buildings and trees hide them
+    if (!P.person) { // these lie on the road, before the depth is cleared: buildings and trees hide them
       if (!road) { roadScene = new THREE.Scene(); road = roadLights(); roadScene.add(road); }
       road.scale.copy(car.scale); road.rotation.set(0, car.rotation.y, 0);
-      const nose = P.length / 2, up = st.ramp = st.dark ? slope(s, scale) : null, lean = (s.lean = (s.lean || 0) + ((up || 0) - (s.lean || 0)) * 0.2);
-
-      road.children[0].position.set(0, 0.04 + lean * BEAM.l / 2, nose + BEAM.l / 2 + BEAM.y0); road.children[0].rotation.x = -Math.PI / 2 - lean;
-      road.children[1].position.z = -nose - 0.3;
-      road.children[0].visible = st.dark && up == null; road.children[1].visible = st.dark; const x = (st.signal === 'left' ? -1 : 1) * (P.width / 2 + 0.25);
-      [2, 3].forEach(i => { const m = road.children[i]; m.visible = !!st.signal && on; m.position.x = x; m.position.z = (i === 2 ? 1 : -1) * (nose - 0.5); });
-      renderer.render(roadScene, camera);
-      if (up != null) onTop(now);
+      const nose = P.length / 2, up = st.ramp = D && D.under ? null : slope(s, scale), lean = (s.lean = (s.lean || 0) + ((up || 0) - (s.lean || 0)) * 0.2);
+      const [beam, red, front, rear, ring] = road.children, side = (st.signal === 'left' ? -1 : 1) * (P.width / 2 + 0.25), flash = !!st.signal && on;
+      const put = (m, show, x, z) => { m.visible = show; m.position.set(x, (up == null ? 0.04 : 0.1) + lean * z, z); m.rotation.x = -Math.PI / 2 - lean; };
+      put(beam, st.dark, 0, nose + BEAM.l / 2 + BEAM.y0); put(red, st.dark, 0, -nose - 0.3);
+      put(front, flash, side, nose - 0.5); put(rear, flash, side, 0.5 - nose); put(ring, true, 0, 0);
+      ring.scale.set(P.length * 1.36, P.length * 1.36, 1); ring.material.color.set(document.body.classList.contains('neon') ? 0xff7828 : 0x0a5cff);
+      if (up == null) renderer.render(roadScene, camera); else onTop(now);
     } else st.ramp = null;
     renderer.clearDepth(); // your vehicle always stays visible, even beside tall buildings
     renderer.render(scene, camera);
@@ -313,7 +318,7 @@ function create(map) {
     if (scene) { if (car) scene.remove(car); scene.add(next); }
     car = next; st.car = car; st.flashing = false; st.lamps = [];
     car.traverse(o => { const u = o.userData; if (u.flash != null) st.flashing = true; if (u.flash != null || u.dark || u.signal) st.lamps.push(o); });
-    map.triggerRepaint();
+    window.gpsCarRing?.(); map.triggerRepaint();
   }
   return {
     layer, st, setKind,

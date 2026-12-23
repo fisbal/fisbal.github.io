@@ -132,6 +132,7 @@ body.ready #splash{opacity:0;visibility:hidden}
 .me.veh i,.me.veh b{display:none}
 .me s{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:2px solid rgba(10,92,255,.6);animation:ring 2.4s ease-out infinite;pointer-events:none}
 .me s+s{animation-delay:1.2s}
+.me.under s{display:none}
 body.neon .me s{border-color:rgba(255,120,40,.8);box-shadow:0 0 12px rgba(255,120,40,.6)}
 @keyframes ring{from{transform:scale(.3);opacity:1}to{transform:scale(1.6);opacity:0}}
 #vehGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px}
