@@ -28,7 +28,7 @@ Free, open-source navigation for phone, tablet and PC. One web app (PWA), no acc
 - Android, Windows and Mac apps are built by the hub's factory: https://github.com/fisbal/fisbal.github.io/releases/tag/gps-os-latest
 
 ## Credits and licences
-Map data (c) OpenStreetMap contributors (ODbL). Vector tiles: OpenFreeMap. Imagery: Sentinel-2 cloudless by EOX (CC BY-NC-SA 4.0), USGS National Map (public domain). Elevation: AWS Terrain Tiles (Mapzen). Renderer: MapLibre GL JS (BSD-3). Routing: FOSSGIS OSRM. Search: Photon by komoot, Nominatim. Gas prices: Régie de l'énergie du Québec (regieessencequebec.ca). Places: OpenStreetMap via Overpass. Weather: Open-Meteo (CC BY 4.0). Radar: Environment and Climate Change Canada (MSC GeoMet), RainViewer. Winter road conditions: Québec 511 / MTQ (CC BY 4.0).
+Map data (c) OpenStreetMap contributors (ODbL). Vector tiles: OpenFreeMap. Imagery: Sentinel-2 cloudless by EOX (CC BY-NC-SA 4.0), USGS National Map (public domain). Elevation: AWS Terrain Tiles (Mapzen). Renderer: MapLibre GL JS (BSD-3). Routing: FOSSGIS OSRM. Search: Photon by komoot, Nominatim. Gas prices: Régie de l'énergie du Québec (regieessencequebec.ca). Places: OpenStreetMap via Overpass. House numbers and outlines (houses.js): Overture Maps Foundation (ODbL buildings from OpenStreetMap and Microsoft; addresses from OpenAddresses, Données Québec CC BY 4.0, Statistics Canada). Weather: Open-Meteo (CC BY 4.0). Radar: Environment and Climate Change Canada (MSC GeoMet), RainViewer. Winter road conditions: Québec 511 / MTQ (CC BY 4.0).
 
 3D cars, rendered with three.js (MIT):
 - Ferrari 458 Italia model by vicent091036 (https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6), as shipped in the three.js examples (`examples/models/gltf/ferrari.glb`).

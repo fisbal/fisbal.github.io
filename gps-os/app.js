@@ -1044,7 +1044,14 @@ const pinEl = document.createElement('div'); pinEl.className = 'pin';
 pinEl.innerHTML = '<svg viewBox="0 0 30 40" width="42" height="56"><defs><radialGradient id="pg" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#ff8a7e"/><stop offset=".5" stop-color="#e6261f"/><stop offset="1" stop-color="#9c0f0b"/></radialGradient></defs><path d="M15 0C6.7 0 0 6.6 0 14.8 0 26 15 40 15 40s15-14 15-25.2C30 6.6 23.3 0 15 0Z" fill="url(#pg)"/><circle cx="15" cy="14.5" r="6.5" fill="#fff"/><circle cx="15" cy="14.5" r="3.5" fill="#0a5cff"/></svg>';
 const pin = new maplibregl.Marker({ element: pinEl, anchor: 'bottom' });
 
+// "8225 1re Avenue" when search only knows the street: go to that exact house (houses.js, official addresses)
+async function exactHouse(r, typed) {
+  const h = await window.gpsHouses?.refine(r, typed);
+  if (!h || S.place !== r || S.route) return;
+  showPlace({ ...r, ...h, extent: null }); map.flyTo({ center: [h.lng, h.lat], zoom: 18, pitch: 55, duration: 1200 });
+}
 function pick(r) {
+  const typed = $('q').value;
   hideResults(); $('q').blur();
   if (stopSpot) { // placing yourself on the map (PC): go to that address, then click the exact spot
     pin.setLngLat([r.lng, r.lat]).addTo(map);
@@ -1052,7 +1059,7 @@ function pick(r) {
     else map.flyTo({ center: [r.lng, r.lat], zoom: 18.5, pitch: 0, duration: 1500 });
     return;
   }
-  showPlace(r);
+  showPlace(r); exactHouse(r, typed);
   if (r.extent) map.fitBounds([[r.extent[0], r.extent[3]], [r.extent[2], r.extent[1]]], { padding: 80, maxZoom: 17, duration: 1500 });
   else map.flyTo({ center: [r.lng, r.lat], zoom: 16.5, pitch: 55, duration: 1500 });
 }
@@ -1293,7 +1300,7 @@ function distToLine(p, coords) {
 /* Close exits or streets just before ours, on the same side: say which one NOT to take.
    Uses OSRM's intersections on the approach (each lists the roads you could enter there). */
 function skipCount(step, prev, d) {
-  if (!prev?.intersections || !step?.maneuver) return 0;
+  if (!prev?.intersections || !step?.maneuver || step.maneuver.type === 'arrive') return 0;
   const mod = step.maneuver.modifier || '', side = mod.includes('right') ? 1 : mod.includes('left') ? -1 : 0; if (!side) return 0;
   let n = 0;
   for (const x of prev.intersections) {
@@ -1318,7 +1325,7 @@ function arrivedCheck(me, r) {
   const timed = S.mode !== 'transit' && S.mode !== 'plane';
   const done = dD < 30 || timed && ((dD < 150 && still >= 30 && offRoad) || (dD < 120 && still >= 90) || (dD < 300 && still >= 180));
   if (!done) return false;
-  const t = window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived'; say(t); toast(t, 5000);
+  const door = !r.trip && window.gpsHouses?.arriveText(), t = (window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived') + (door ? '. ' + door : ''); say(t); toast(t, door ? 8000 : 5000);
   S.parkAt = null; endRoute(); return true;
 }
 /* Always ready before you need it: besides the route, the app keeps the other routes it found (up to 2) and,
@@ -1391,9 +1398,11 @@ function navTick() {
     const I = window.gpsI18n, inTxt = (w, t) => I ? I.t('in')(w, t) : `In ${w}, ${t}`;
     const tell = (key, txt) => { if (!S.spoken[S.stepIdx + key]) { S.spoken[S.stepIdx + key] = 1; say(txt); } };
     const sx = skip ? '. ' + skip : '';
-    if (d < MD[0]) tell('now', stepText(step));
-    else if (d < MD[1] && secs > 25) tell('soon', inTxt(fmtDist(d), stepText(step)) + sx);
-    else if (d < MD[1]) { S.spoken[S.stepIdx + 'soon'] = 1; tell('last', inTxt(fmtDist(d), stepText(step)) + sx); }
+    // at the end: which side of the street the house is on, and its number (houses.js)
+    const door = step.maneuver.type === 'arrive' && !r.trip && window.gpsHouses?.arriveText() || '', dx = door ? '. ' + door : '';
+    if (d < MD[0]) tell('now', door || stepText(step));
+    else if (d < MD[1] && secs > 25) tell('soon', inTxt(fmtDist(d), stepText(step)) + sx + dx);
+    else if (d < MD[1]) { S.spoken[S.stepIdx + 'soon'] = 1; tell('last', inTxt(fmtDist(d), stepText(step)) + sx + dx); }
     else if (S.mode === 'plane') { /* flights: the progress card speaks, not turn reminders */ }
     else if (secs <= 65) tell('1min', inTxt(I ? I.t('min')(1) : 'one minute', stepText(step)) + ` (${fmtDist(d)})` + sx);
     else if (secs <= 125 && d > 1500) tell('2min', inTxt(I ? I.t('min')(2) : '2 minutes', stepText(step)));
