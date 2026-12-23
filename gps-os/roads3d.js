@@ -37,6 +37,7 @@ function ENGINE() {
   // [two-way width, one-way carriageway width, rank]
   const W = { motorway: [14, 11.5, 0], trunk: [14, 11.5, 0], primary: [13, 7.5, 1], secondary: [11, 7, 2], tertiary: [9.5, 6.5, 3],
     minor: [8, 5, 4], raceway: [8, 5, 4], busway: [8, 5, 4], service: [5, 3.5, 5] };
+  const RAMP = 6; // a one-way ramp or slip road is one lane with narrow shoulders, whatever the class of the road it serves (same in app.js)
 
   // ---------- projection helpers (local metres around an origin) ----------
   let kx = 1, ky = 110540, o0 = [0, 0];
@@ -65,14 +66,16 @@ function ENGINE() {
       const p = f.p; const isRail = (p.class === 'rail' || p.class === 'transit') && p.brunnel === 'bridge';
       if ((!W[p.class] && !isRail) || p.brunnel === 'tunnel') continue;
       const lines = f.L;
-      // which z14 tile this copy came from: the tile holding the middle of its bounding box
+      // which map tile this copy came from. Tiles overlap a little, so each copy is cut at its own tile's edge. The map
+      // tells which tile it is; guessing it from the middle of the bounding box (the fallback) goes wrong on short pieces
+      // next to an edge, and left gaps of a few metres in the road
       let mnx = 1e9, mny = 1e9, mxx = -1e9, mxy = -1e9;
       const T = lines.map(l => l.map(c => { const t = tileXY(c[0], c[1]); mnx = Math.min(mnx, t[0]); mny = Math.min(mny, t[1]); mxx = Math.max(mxx, t[0]); mxy = Math.max(mxy, t[1]); return t; }));
-      const tx = Math.floor((mnx + mxx) / 2), ty = Math.floor((mny + mxy) / 2);
-      const sig = p.class + '|' + (p.oneway === 1 ? 1 : 0);
+      const tw = f.t ? 2 ** (14 - f.t[0]) : 1, tx = f.t ? f.t[1] * tw : Math.floor((mnx + mxx) / 2), ty = f.t ? f.t[2] * tw : Math.floor((mny + mxy) / 2);
+      const ramp = p.ramp === 1 && p.oneway === 1, sig = p.class + '|' + (p.oneway === 1 ? 1 : 0) + (ramp ? 'r' : '');
       lines.forEach((l, li) => {
         for (let i = 0; i + 1 < l.length; i++) {
-          const ct = clipT(T[li][i], T[li][i + 1], tx, ty, tx + 1, ty + 1); if (!ct) continue;
+          const ct = clipT(T[li][i], T[li][i + 1], tx, ty, tx + tw, ty + tw); if (!ct) continue;
           const a = l[i], b = l[i + 1];
           const A = toM(a[0] + (b[0] - a[0]) * ct[0], a[1] + (b[1] - a[1]) * ct[0]);
           const B = toM(a[0] + (b[0] - a[0]) * ct[1], a[1] + (b[1] - a[1]) * ct[1]);
@@ -81,7 +84,7 @@ function ENGINE() {
           const k = (ka < kb ? ka + '_' + kb : kb + '_' + ka) + '|' + p.class;
           // bridges are kept apart: they become raised decks, and never cut or merge with the roads beneath them
           const into = isRail ? rbs : p.brunnel === 'bridge' ? brs : segs;
-          if (!into.has(k)) into.set(k, { a: A, b: B, ka, kb, cls: p.class, one: p.oneway === 1, sig, layer: Math.max(1, +p.layer || 1) });
+          if (!into.has(k)) into.set(k, { a: A, b: B, ka, kb, cls: p.class, one: p.oneway === 1, ramp, sig, layer: Math.max(1, +p.layer || 1) });
         }
       });
     }
@@ -145,7 +148,7 @@ function ENGINE() {
       for (const s0 of n.e) {
         if (used.has(s0)) continue;
         const pts = [n.p]; let s = s0, ck = k;
-        const ch = { cls: s0.cls, one: s0.one, start: k }; let fw = 0;
+        const ch = { cls: s0.cls, one: s0.one, ramp: s0.ramp, start: k }; let fw = 0;
         for (;;) {
           used.add(s); fw += s.ka === ck ? 1 : -1; ck = other(s, ck); const nn = nodes.get(ck); pts.push(nn.p);
           if (isBreak(nn)) break;
@@ -158,14 +161,14 @@ function ENGINE() {
     for (const s0 of all) if (!used.has(s0) && !s0.dead) {
       const pts = [s0.a]; let s = s0, ck = s0.ka, fw = 0;
       for (let g = 0; g < 5000; g++) { used.add(s); fw += s.ka === ck ? 1 : -1; ck = other(s, ck); const nn = nodes.get(ck); pts.push(nn.p); const ns = nn.e[0] === s ? nn.e[1] : nn.e[0]; if (!ns || used.has(ns)) break; s = ns; }
-      chains.push({ cls: s0.cls, one: s0.one, start: s0.ka, end: ck, pts, fw: fw >= 0 });
+      chains.push({ cls: s0.cls, one: s0.one, ramp: s0.ramp, start: s0.ka, end: ck, pts, fw: fw >= 0 });
     }
     // junction radius: widest asphalt meeting there
     const jr = new Map();
-    for (const [k, n] of nodes) if (n.e.length >= 3) jr.set(k, Math.max(...n.e.map(s => halfW(s.cls, s.one))));
+    for (const [k, n] of nodes) if (n.e.length >= 3) jr.set(k, Math.max(...n.e.map(s => halfW(s.cls, s.one, s.ramp))));
     return { chains, jr, nodes };
   }
-  const halfW = (cls, one) => (W[cls][one ? 1 : 0] - 0.9) / 2;
+  const halfW = (cls, one, ramp) => ((ramp ? RAMP : W[cls][one ? 1 : 0]) - 0.9) / 2;
   function proj(p, a, b) {
     const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-9;
     let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2; const tc = Math.max(0, Math.min(1, t));
@@ -196,12 +199,12 @@ function ENGINE() {
     }
     return out;
   }
-  // offset a polyline sideways (left positive), with averaged normals
-  function offset(pts, d) {
+  // offset a polyline sideways (left positive), with averaged normals; `ex` adds a little more at each point
+  function offset(pts, d0, ex) {
     const n = pts.length, out = new Array(n);
     for (let i = 0; i < n; i++) {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
-      let dx = b[0] - a[0], dy = b[1] - a[1]; const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+      let dx = b[0] - a[0], dy = b[1] - a[1]; const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L; const d = ex ? d0 + Math.sign(d0) * ex[i] : d0;
       out[i] = [pts[i][0] - dy * d, pts[i][1] + dx * d];
     }
     return out;
@@ -221,7 +224,7 @@ function ENGINE() {
       const cand = [];
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j], A = chains[a.ci], B = chains[b.ci];
-        if (a.ci === b.ci || A.cls !== B.cls || A.one !== B.one) continue;
+        if (a.ci === b.ci || A.cls !== B.cls || A.one !== B.one || !!A.ramp !== !!B.ramp) continue;
         const dot = a.dir[0] * b.dir[0] + a.dir[1] * b.dir[1]; if (dot > -0.82) continue; // within ~35° of straight on
         if (A.one) { // one-way: travel must flow through (one arrives, the other leaves)
           const aIn = (A.fw === a.atStart) ? false : true, bIn = (B.fw === b.atStart) ? false : true; if (aIn === bIn) continue; }
@@ -253,7 +256,7 @@ function ENGINE() {
         const d2 = [pts[j][0] - pts[i0][0], pts[j][1] - pts[i0][1]];
         if (d1[0] * d2[0] + d1[1] * d2[1] < 0) pts.reverse();
       } else { const a = pts[0], b = pts[pts.length - 1]; if (a[0] > b[0] || (a[0] === b[0] && a[1] > b[1])) pts.reverse(); }
-      return { cls: ch.cls, one: ch.one, pts };
+      return { cls: ch.cls, one: ch.one, ramp: ch.ramp, pts };
     });
   }
 
@@ -372,8 +375,11 @@ function ENGINE() {
     const add = (k, poly, b, h) => out.push({ type: 'Feature', properties: { k, b: +b.toFixed(2), h: +h.toFixed(2) }, geometry: { type: 'Polygon', coordinates: poly } });
     const quad = (c, u, n, f0, f1, r0, r1) => { const P = (f, r) => toLL([c[0] + u[0] * f + n[0] * r, c[1] + u[1] * f + n[1] * r]); const q = [P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1)]; q.push(q[0]); return [q]; };
     const smooth01 = t => t * t * (3 - 2 * t);
+    // two bridges that merge or split share their asphalt there: every bridge's course is worked out first, so barriers,
+    // rails and painted lines can stop where they would stand in the middle of the other bridge's lanes
+    const geo = [];
     for (const { pts: bp, keys, s } of lines) {
-      const rw = halfW(s.cls, s.one), hw = rw + 0.6, top = 6.3 * s.layer, two = !s.one, rank = W[s.cls][2];
+      const rw = halfW(s.cls, s.one, s.ramp), hw = rw + 0.6, top = 6.3 * s.layer;
       let Lb = 0; for (let i = 1; i < bp.length; i++) Lb += Math.hypot(bp[i][0] - bp[i - 1][0], bp[i][1] - bp[i - 1][1]);
       if (Lb < 4) continue;
       const need = Math.min(55, (top - H) / 0.12);
@@ -384,6 +390,19 @@ function ENGINE() {
       const base = H + 0.03; // the ramps start just above the road slab
       const hAt = d => d < d0 ? (d < d0 - dA ? 0 : base + (top - base) * smooth01((d - (d0 - dA)) / dA))
         : d > d1 ? (d > d1 + dB ? 0 : base + (top - base) * smooth01(1 - (d - d1) / dB)) : top;
+      geo.push({ keys, s, rw, hw, top, Lb, P, cum, dA, d0, d1, dB, hAt, bb: bbox(P) });
+    }
+    for (const me of geo) {
+      const { keys, s, rw, hw, top, Lb, P, cum, dA, d0, d1, dB, hAt } = me, two = !s.one, rank = W[s.cls][2];
+      const others = geo.filter(o => o !== me && near(me.bb, o.bb, hw + o.hw)), mine = geo.indexOf(me);
+      // is this spot (at height h) on another bridge's lanes? `dash`: only the narrower of the two gives way
+      const taken = (q, h, dash) => { for (const o of others) {
+        if (dash && (o.hw < hw || (o.hw === hw && geo.indexOf(o) > mine))) continue;
+        if (q[0] < o.bb[0] - o.hw || q[0] > o.bb[2] + o.hw || q[1] < o.bb[1] - o.hw || q[1] > o.bb[3] + o.hw) continue;
+        for (let i = 0; i + 1 < o.P.length; i++) { const pr = proj(q, o.P[i], o.P[i + 1]); if (pr.d > o.hw - 0.5) continue;
+          if ((i === 0 && pr.t < 0) || (i === o.P.length - 2 && pr.t > 1)) continue;
+          const ho = o.hAt(o.cum[i] + (o.cum[i + 1] - o.cum[i]) * Math.max(0, Math.min(1, pr.t))); if (ho > 0 && Math.abs(ho - h) < 1.5) return true; } } return false; };
+      const free = (d, r, h, dash) => { if (!others.length) return true; const { c, n } = at(d); return !taken([c[0] + n[0] * r, c[1] + n[1] * r], h, dash); };
       let seg = 0;
       const at = d => { while (seg < cum.length - 2 && cum[seg + 1] < d) seg++; while (seg > 0 && cum[seg] > d) seg--;
         const a = P[seg], b = P[seg + 1], sl = cum[seg + 1] - cum[seg] || 1, u = [(b[0] - a[0]) / sl, (b[1] - a[1]) / sl], t = (d - cum[seg]) / sl;
@@ -417,18 +436,23 @@ function ENGINE() {
         B('bd', -hw, hw, top - 0.25, top);
         B('bf', -hw + 0.05, hw - 0.05, top - DEPTH, top - 0.25);
         B('bv', -hw - 0.03, hw + 0.03, top - DEPTH, top - DEPTH + 0.14); // a thin violet line along the girders
-        rails(B, top);
-        paintAt((k, r0, r1, b) => add(k, band(mid, r0, r1), b, b + 0.03), top);
+        // the same strip, in the stretches where it does not stand on another bridge. Sides count to the right here, as
+        // on the ramps (offset() counts to the left), so the yellow line is on the median side all along the bridge
+        const F = (k, r0, r1, b, t) => { const lo = Math.min(-r0, -r1), hi = Math.max(-r0, -r1); if (!others.length) return B(k, lo, hi, b, t); const n = Math.max(1, Math.ceil(Lb)); let from = null;
+          for (let j = 0; j <= n; j++) { const ok = j < n && free(d0 + Lb * (j + 0.5) / n, (r0 + r1) / 2, top);
+            if (ok && from == null) from = j; else if (!ok && from != null) { const l = sub(d0 + Lb * from / n, d0 + Lb * j / n); if (l.length > 1) add(k, band(l, lo, hi), b, t); from = null; } } };
+        rails(F, top);
+        paintAt((k, r0, r1, b) => F(k, r0, r1, b, b + 0.03), top);
         if (divs.length) for (let x = d0 - (d0 % 12); x < d1; x += 12) { const a = Math.max(x, d0), b2 = Math.min(x + 3, d1); if (b2 - a < 0.3) continue;
-          const l = sub(a, b2); if (l.length > 1) dashAt((k, r0, r1, b) => add(k, band(l, r0, r1), b, b + 0.03), top); }
+          const l = sub(a, b2); if (l.length > 1) dashAt((k, r0, r1, b) => { if (free((a + b2) / 2, (r0 + r1) / 2, top, true)) add(k, band(l, -r1, -r0), b, b + 0.03); }, top); }
         for (let d = d0 + 1.2; d < d1 - 0.6; d += 2.5) { const { c, u, n } = at(d); // rail posts
-          for (const sg of [1, -1]) add('br', quad(c, u, n, -0.07, 0.07, sg * (hw - 0.3), sg * (hw - 0.18)), top + 0.85, top + 1.1); }
+          for (const sg of [1, -1]) if (free(d, sg * (hw - 0.24), top)) add('br', quad(c, u, n, -0.07, 0.07, sg * (hw - 0.3), sg * (hw - 0.18)), top + 0.85, top + 1.1); }
         // abutment walls where the span meets the embankment (or the bare end when no approach was found)
         for (const [x0, x1] of [[d0, Math.min(d1, d0 + 0.9)], [Math.max(d0, d1 - 0.9), d1]]) { const e = sub(x0, x1); if (e.length > 1) add('bc', band(e, -hw, hw), 0, top - 0.25); }
       }
       // piers: one every ~30 m of span, each a cap beam on round columns, moved off any road passing below
       const onRoad = q => { for (const g of segs) { if (Math.abs(g.a[0] - q[0]) > 60 && Math.abs(g.b[0] - q[0]) > 60) continue; if (Math.abs(g.a[1] - q[1]) > 60 && Math.abs(g.b[1] - q[1]) > 60) continue;
-        if (proj(q, g.a, g.b).d < halfW(g.cls, g.one) + 0.9) return true; } return false; };
+        if (proj(q, g.a, g.b).d < halfW(g.cls, g.one, g.ramp) + 0.9) return true; } return false; };
       const cols = hw > 11 ? [-hw * 0.6, 0, hw * 0.6] : hw > 5 ? [-hw * 0.45, hw * 0.45] : [0];
       const octa = (c, u, n, r, rad) => { const ring = []; for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4, f = Math.cos(a) * rad, q = r + Math.sin(a) * rad; ring.push(toLL([c[0] + u[0] * f + n[0] * q, c[1] + u[1] * f + n[1] * q])); } ring.push(ring[0]); return [ring]; };
       const np = Math.max(0, Math.ceil(Lb / 30) - 1);
@@ -448,9 +472,9 @@ function ENGINE() {
           const Q = (k, r0, r1, b, t) => add(k, quad(c, u, nn, -hf, hf, Math.min(r0, r1), Math.max(r0, r1)), b, t);
           if (h > 0.5) Q('be', -hw - 0.4, hw + 0.4, 0, h - 0.25);
           Q('bd', -hw, hw, Math.max(0, h - 0.25), h);
-          if (h > 0.9) rails(Q, h);
-          const pk = (k, r0, r1, b) => add(k, quad(c, u, nn, -hf, hf, r0, r1), b, b + 0.03);
-          paintAt(pk, h); if (dashOn(dm)) dashAt(pk, h); } };
+          if (h > 0.9) rails((k, r0, r1, b, t) => { if (free(dm, (r0 + r1) / 2, h)) Q(k, r0, r1, b, t); }, h);
+          const pk = dash => (k, r0, r1, b) => { if (free(dm, (r0 + r1) / 2, h, dash)) add(k, quad(c, u, nn, -hf, hf, r0, r1), b, b + 0.03); };
+          paintAt(pk(false), h); if (dashOn(dm)) dashAt(pk(true), h); } };
       if (dA) ramp(d0 - dA, d0);
       if (dB) ramp(d1, d1 + dB);
       // what kind of bridge this is, from OpenStreetMap's bridge:structure (beam when not tagged)
@@ -483,7 +507,7 @@ function ENGINE() {
     for (const s of rb) if (!used.has(s) && adj.get(s.ka).length !== 2) lines.push(walk(s, s.ka));
     for (const s of rb) if (!used.has(s)) lines.push(walk(s, s.ka));
     const onRoad = q => { for (const g of segs) { if (Math.abs(g.a[0] - q[0]) > 60 && Math.abs(g.b[0] - q[0]) > 60) continue; if (Math.abs(g.a[1] - q[1]) > 60 && Math.abs(g.b[1] - q[1]) > 60) continue;
-      if (proj(q, g.a, g.b).d < halfW(g.cls, g.one) + 0.9) return true; } return false; };
+      if (proj(q, g.a, g.b).d < halfW(g.cls, g.one, g.ramp) + 0.9) return true; } return false; };
     const sm = t => t * t * (3 - 2 * t);
     for (const { pts: bp, s } of lines) {
       let Lb = 0; for (let i = 1; i < bp.length; i++) Lb += Math.hypot(bp[i][0] - bp[i - 1][0], bp[i][1] - bp[i - 1][1]);
@@ -532,6 +556,50 @@ function ENGINE() {
     return out;
   }
 
+  // ---------- where roads end on another road ----------
+  // Every strip has a round end as wide as the road itself. Left alone, a wide road that ends on a narrower one pokes
+  // out as a round bulge in the far kerb, and a road that changes width gets a round "bulb" at the change. So:
+  //  - a road that ends ON another road is cut at that road's far edge (the far edge line then runs on unbroken),
+  //  - a road that carries straight on at another width flows into it over a few metres.
+  function joins(S) {
+    const at = new Map(); // junction point -> the roads that touch it
+    S.forEach(s => { s.far = new Map(); const n = s.pts.length;
+      s.pts.forEach((p, i) => { const k = key(p); (at.get(k) || at.set(k, []).get(k)).push({ s, i, end: i === 0 ? 1 : i === n - 1 ? -1 : 0 }); }); });
+    const nearest = (l, p) => { let b = 0, bd = 1e18; for (let i = 0; i < l.length; i++) { const d = (l[i][0] - p[0]) ** 2 + (l[i][1] - p[1]) ** 2; if (d < bd) { bd = d; b = i; } } return b; };
+    const outDir = e => { const l = e.s.s, n = l.length, a = e.end > 0 ? l[0] : l[n - 1], b = e.end > 0 ? l[Math.min(n - 1, 8)] : l[Math.max(0, n - 9)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
+    for (const list of at.values()) {
+      if (list.length < 2) continue;
+      const ends = list.filter(e => e.end), through = list.filter(e => !e.end); if (!ends.length) continue;
+      if (through.length) { // the widest road running through here decides
+        const T = through.reduce((a, b) => (b.s.hw > a.s.hw ? b : a)).s, L = T.s;
+        for (const e of ends) { const s = e.s; if (s === T) continue;
+          const l = s.s, n = l.length, i0 = nearest(L, e.end > 0 ? l[0] : l[n - 1]);
+          // follow the ending road until it is clear of the other one: which side it comes from, and how long they overlap
+          let side = 0, len = 0;
+          for (let j = 1; j < Math.min(n, 60); j++) { const q = l[e.end > 0 ? j : n - 1 - j]; let bd = 1e9, bi = i0;
+            for (let m = Math.max(0, i0 - 60); m <= Math.min(L.length - 1, i0 + 60); m++) { const d = Math.hypot(L[m][0] - q[0], L[m][1] - q[1]); if (d < bd) { bd = d; bi = m; } }
+            const a = L[Math.max(0, bi - 1)], b = L[Math.min(L.length - 1, bi + 1)];
+            len = j; if (bd > 0.7) side = Math.sign((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]));
+            if (bd > T.hw + 1 || bd > s.hw + 1) break; }
+          if (!side) continue;
+          const m = Math.min(60, Math.ceil(len + s.hw + 3)), i1 = Math.max(0, i0 - m), i2 = Math.min(L.length, i0 + m + 1), seg = L.slice(i1, i2); if (seg.length < 2) continue;
+          T.far.set(s, [...(T.far.get(s) || []), [i1, i2, -side]]);
+          const ring = offset(seg, -side * (T.hw - 0.1)).concat(offset(seg, -side * (T.hw + s.hw * 2 + 2)).reverse());
+          s.strip = diff(s.strip, union([P(ring)])); }
+      } else for (const a of ends) for (const b of ends) { // a wider road a carrying on as a narrower road b
+        if (a.s === b.s || a.s.hw - b.s.hw < 0.4) continue;
+        const u = outDir(a), v = outDir(b); if (u[0] * v[0] + u[1] * v[1] > -0.82) continue;
+        const s = b.s, l = s.s, n = l.length, more = a.s.hw - s.hw, len = Math.min(n - 1, Math.max(6, Math.round(more * 6))); if (len < 2) continue;
+        s.ex = s.ex || new Array(n).fill(0);
+        for (let j = 0; j <= len; j++) { const i = b.end > 0 ? j : n - 1 - j, t = 1 - j / len; s.ex[i] = Math.max(s.ex[i], more * t * t * (3 - 2 * t)); }
+        const lo = b.end > 0 ? 0 : n - 1 - len, seg = l.slice(lo, lo + len + 1), ex = s.ex.slice(lo, lo + len + 1);
+        s.strip = union(s.strip.concat(union([P(offset(seg, s.hw, ex).concat(offset(seg, -s.hw, ex).reverse()))])));
+        const p = a.end > 0 ? a.s.s[0] : a.s.s[a.s.s.length - 1], h = a.s.hw + 1, q = (f, r) => [p[0] - u[0] * f - u[1] * r, p[1] - u[1] * f + u[0] * r]; // the round end goes
+        a.s.strip = diff(a.s.strip, union([P([q(0.1, -h), q(h, -h), q(h, h), q(0.1, h)])]));
+      }
+    }
+  }
+
   // ---------- the road surface ----------
   function compute(msg) {
     C = self.ClipperLib;
@@ -542,8 +610,10 @@ function ENGINE() {
     try { D.out.push(...railDecks(col.rb, col)); } catch (e) { /* a rail bridge never stops the roads */ }
     const { chains, nodes } = network(col);
     const S = strokes(chains, nodes).filter(s => s.pts.length > 1);
-    S.forEach(s => { s.hw = halfW(s.cls, s.one); s.w = s.hw * 2; s.rank = W[s.cls][2]; s.sm = smooth(s.pts); s.s = dense(s.sm, 1); s.bb = bbox(s.s);
+    S.forEach(s => { s.hw = halfW(s.cls, s.one, s.ramp); s.w = s.hw * 2; s.rank = W[s.cls][2]; s.sm = smooth(s.pts); s.s = dense(s.sm, 1); s.bb = bbox(s.s);
+      s.cr = s.ramp ? Math.max(s.rank, 4) : s.rank; // a ramp never cuts the lane lines of the road it joins or leaves
       s.strip = offOpen([P(s.sm)], s.hw); });
+    joins(S);
     const disc = circle(R);
     // 1. asphalt: every road widened with round joins, merged into one surface, then a small closing (grow 1.5 m,
     //    shrink 1.5 m) rounds the kerb corners at junctions and removes notches without filling real medians
@@ -584,7 +654,7 @@ function ENGINE() {
     A = inter(A, inner); // asphalt stops where the kerb starts, so the two never overlap (no flicker)
     // 4. markings, generated per road and cut out where they enter other roads
     const yellow = [], white = [];
-    const shift = (s, d) => offset(s.s, d);
+    const shift = (s, d) => offset(s.s, d, Math.abs(d) > s.hw - 1 ? s.ex : null); // edge lines follow the road where it widens
     const arcs = s => { const a = [0]; for (let i = 1; i < s.s.length; i++) a.push(a[i - 1] + Math.hypot(s.s[i][0] - s.s[i - 1][0], s.s[i][1] - s.s[i - 1][1])); return a; };
     const dashes = (line, ac, on, off) => { const out = []; let cur = null, per = on + off;
       for (let i = 0; i < line.length; i++) { const painting = (ac[i] % per) < on;
@@ -594,19 +664,20 @@ function ENGINE() {
     const G = 20, grid = new Map();
     S.forEach((o, oi) => { for (let i = 0; i + 1 < o.s.length; i++) { const a = o.s[i], b = o.s[i + 1];
       const k = Math.floor((a[0] + b[0]) / 2 / G) + ':' + Math.floor((a[1] + b[1]) / 2 / G); (grid.get(k) || grid.set(k, []).get(k)).push(oi, i); } });
-    const covered = (p, self, margin, maxRank) => {
+    const covered = (p, self, margin, maxRank, side, li) => {
       const gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G);
       for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) { const c = grid.get(x + ':' + y); if (!c) continue;
-        for (let n = 0; n < c.length; n += 2) { const o = S[c[n]]; if (o === self || o.rank > maxRank) continue; const i = c[n + 1];
+        for (let n = 0; n < c.length; n += 2) { const o = S[c[n]]; if (o === self || o.cr > maxRank) continue;
+          if (side && self.far.has(o) && self.far.get(o).some(f => li >= f[0] && li < f[1] && f[2] === side)) continue; /* it ends on our other side */ const i = c[n + 1];
           const pr = proj(p, o.s[i], o.s[i + 1]);
           if ((i === 0 && pr.t < 0) || (i === o.s.length - 2 && pr.t > 1)) continue;
           if (pr.d < o.hw + margin) return true; } }
       return false;
     };
     const R2 = (R - 3) * (R - 3);
-    const keep = (lines, self, margin, maxRank) => { const out = [];
-      for (const l of lines) { let cur = [];
-        for (const p of l) { if (p[0] * p[0] + p[1] * p[1] > R2 || covered(p, self, margin, maxRank)) { if (cur.length > 1) out.push(cur); cur = []; } else cur.push(p); }
+    const keep = (lines, self, margin, maxRank, sides) => { const out = [];
+      for (let n = 0; n < lines.length; n++) { const l = lines[n]; let cur = [];
+        for (let i = 0; i < l.length; i++) { const p = l[i]; if (p[0] * p[0] + p[1] * p[1] > R2 || covered(p, self, margin, maxRank, sides && sides[n], i)) { if (cur.length > 1) out.push(cur); cur = []; } else cur.push(p); }
         if (cur.length > 1) out.push(cur); }
       return out.filter(l => { let L = 0; for (let i = 1; i < l.length; i++) L += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); return L > 0.8; }); };
     S.forEach(s => {
@@ -628,7 +699,7 @@ function ENGINE() {
       // (so two roads' dashes never cross in an X where they merge); edge lines, white or yellow, break across any road
       yellow.push(...keep(Y, s, 1.0, s.rank)); white.push(...keep(Wd, s, 1.0, s.rank + 1));
       // edge lines end where the kerb starts to round into the corner (closing radius 1.5 m + paint inset), no loose stubs
-      yellow.push(...keep(Ye, s, 2.6, 9)); white.push(...keep(We, s, 2.6, 9));
+      yellow.push(...keep(Ye, s, 2.6, 9, [1])); white.push(...keep(We, s, 2.6, 9, We.length > 1 ? [1, -1] : [-1]));
     });
     // paint lines become thin flat strips directly (no polygon maths needed for simple stripes)
     const stripes = (lines, w) => { const out = [];
@@ -825,7 +896,7 @@ function ENGINE() {
     for (const f of map.querySourceFeatures(src, { sourceLayer: 'transportation' })) {
       const p = f.properties || {}; if (!(CLASSES.includes(p.class) || ((p.class === 'rail' || p.class === 'transit') && p.brunnel === 'bridge')) || p.brunnel === 'tunnel') continue;
       const g = f.geometry; const L = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : null;
-      if (L) feats.push({ p: { class: p.class, oneway: p.oneway, brunnel: p.brunnel, layer: p.layer }, L });
+      if (L) feats.push({ p: { class: p.class, oneway: p.oneway, ramp: p.ramp, brunnel: p.brunnel, layer: p.layer }, L, t: f.tile && f.tile.x >= 0 ? [f.tile.z, f.tile.x, f.tile.y] : null });
     }
     // live traffic (slow parts only) from the TomTom flow layer, when it is on
     const flow = [];
