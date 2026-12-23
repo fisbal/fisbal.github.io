@@ -206,7 +206,7 @@ function tripPaint() {
     : L('This trip is not fully saved for places with no signal.', 'Ce trajet n\u2019est pas tout enregistré pour les zones sans signal.');
   if (p.textContent !== txt) p.textContent = txt;
   b.hidden = !miss.length || !!going || (tripGo && busy) || !navigator.onLine;
-  b.textContent = L(`Save this trip (about ${Math.max(1, Math.round(miss.length * 1.4))} MB)`, `Enregistrer ce trajet (environ ${Math.max(1, Math.round(miss.length * 1.4))} Mo)`);
+  b.textContent = L(`Save this trip (about ${Math.max(1, Math.round(miss.length * 1.9))} MB)`, `Enregistrer ce trajet (environ ${Math.max(1, Math.round(miss.length * 1.9))} Mo)`);
 }
 
 /* what to fetch next: streets right around you, roads outward from you, more world detail, more streets, then what changed */
