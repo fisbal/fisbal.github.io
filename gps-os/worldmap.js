@@ -141,8 +141,77 @@ const sum = kind => Object.entries(reg).reduce((s, [k, r]) => s + (k.startsWith(
 const old = id => reg[id] && latest && reg[id].v !== latest;
 const held = id => (pause[id] || 0) > Date.now();
 
+/* ---- long trips: the way there is remembered, and its streets are saved, so the trip works with no signal ----
+   A trip is kept as a light line (a point every 500 m). Going back home uses the same line the other way. */
+let trips = store.get('tripLines', []), shown = null, tripGo = false;
+const TRIP_MIN = 15000; // metres: shorter trips are covered by the streets around you
+const offLine = (p, line) => line.reduce((m, q) => Math.min(m, km(p, q)), Infinity);
+function tripLine(from, to) {
+  let best = null, bd = 30;
+  for (const t of trips) { const a = offLine(from, t.line), b = offLine(to, t.line); if (a < 15 && b < 15 && a + b < bd) { bd = a + b; best = t.line; } }
+  return best;
+}
+function tripIds(list = trips) {
+  const ids = new Set(), at = (p, z) => { const n = 2 ** z, r = p[1] * Math.PI / 180; return [(p[0] + 180) / 360 * n, (1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * n]; };
+  for (const { line } of list) for (let i = 0; i < line.length; i++) {
+    const a = line[Math.max(0, i - 1)], b = line[i], n = Math.max(1, Math.ceil(km(a, b) / 2));
+    for (let k = 1; k <= n; k++) {
+      const p = [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n], [x, y] = at(p, 10), [rx, ry] = at(p, 6);
+      ids.add(PK.keyOf('roads', Math.floor(rx), Math.floor(ry)));
+      for (const dx of [0, -.15, .15]) for (const dy of [0, -.15, .15]) ids.add(PK.keyOf('streets', Math.floor(x + dx), Math.floor(y + dy))); // about 4 km each side
+    }
+  }
+  return ids;
+}
+/* No signal is normal on the road: say something only when the car is on, or heading to, a place that is not saved. */
+let gapSaid = 0;
+function streetsAt(p) {
+  const n = 1024, r = p[1] * Math.PI / 180, x = Math.floor((p[0] + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * n);
+  return !!reg[PK.keyOf('streets', x, y)] || (window.gpsOffline?.areas() || []).some(a => p[0] > a.bb[0] && p[0] < a.bb[2] && p[1] > a.bb[1] && p[1] < a.bb[3]);
+}
+function gapWarn() {
+  if (!S.pos || Date.now() - gapSaid < 15 * 60e3) return;
+  const me = [S.pos.lng, S.pos.lat], next = [me]; // here, and about 4 km ahead
+  if ((S.pos.spd || 0) > 3 && S.pos.hdg != null && !isNaN(S.pos.hdg)) { const h = S.pos.hdg * Math.PI / 180; next.push([me[0] + Math.sin(h) * 4000 / (111320 * Math.cos(me[1] * Math.PI / 180)), me[1] + Math.cos(h) * 4000 / 110540]); }
+  const gap = next.findIndex(p => !streetsAt(p)); if (gap < 0) return;
+  gapSaid = Date.now();
+  window.gpsToast?.(gap ? L('No signal, and the streets ahead are not saved', 'Pas de signal, et les rues plus loin ne sont pas enregistrées') : L('No signal, and the streets here are not saved', 'Pas de signal, et les rues ici ne sont pas enregistrées'), 5000);
+}
+const tripNext = () => { for (const id of tripIds()) if (!reg[id] && !held(id)) return id; return null; };
+function tripShown(r) { // called each time a route is shown
+  shown = null;
+  if (r && !r.trip && r.dest && r.distance > TRIP_MIN && ['car', 'bike', 'foot'].includes(S.mode)) {
+    const line = []; for (const p of r.geometry.coordinates) if (!line.length || km(line[line.length - 1], p) >= .5) line.push([+p[0].toFixed(4), +p[1].toFixed(4)]);
+    const end = r.geometry.coordinates[r.geometry.coordinates.length - 1]; line.push([+end[0].toFixed(4), +end[1].toFixed(4)]);
+    // a new route in the middle of a trip keeps the line it already had, unless it goes another way
+    const same = trips.find(t => line.every((p, i) => i % 6 || offLine(p, t.line) < 2)) ;
+    if (same) { shown = same; same.t = Date.now(); trips = [same, ...trips.filter(t => t !== same)]; }
+    else { shown = { line, t: Date.now() }; trips = [shown, ...trips].slice(0, 6); }
+    store.set('tripLines', trips); if (!S.nav) work();
+  }
+  tripPaint();
+}
+function tripPaint() {
+  let el = $('tripSave');
+  if (!shown || !S.route || S.route.trip) { if (el) el.hidden = true; return; }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'tripSave'; el.innerHTML = '<p class="muted small" role="status"></p><button type="button" class="wide"></button>';
+    el.querySelector('button').addEventListener('click', () => { tripGo = true; pause = {}; work(); tripPaint(); }); $('rFrom').after(el);
+  }
+  const ids = [...tripIds([shown])], miss = ids.filter(i => !reg[i]), going = job && miss.includes(job.id), pct = Math.floor((ids.length - miss.length + (going ? job.p : 0)) / ids.length * 100);
+  el.hidden = false; const p = el.querySelector('p'), b = el.querySelector('button');
+  const txt = !miss.length ? L('\u2713 Trip saved: it works with no signal', '\u2713 Trajet enregistré : il marche sans signal')
+    : going || (tripGo && busy) ? L(`Saving this trip for no signal: ${pct}%. Keep the app open.`, `Enregistrement du trajet : ${pct} %. Gardez l\u2019appli ouverte.`)
+    : note === 'full' ? L('Not enough free space on this device to save this trip.', 'Pas assez d\u2019espace libre pour enregistrer ce trajet.')
+    : L('This trip is not fully saved for places with no signal.', 'Ce trajet n\u2019est pas tout enregistré pour les zones sans signal.');
+  if (p.textContent !== txt) p.textContent = txt;
+  b.hidden = !miss.length || !!going || (tripGo && busy) || !navigator.onLine;
+  b.textContent = L(`Save this trip (about ${Math.max(1, Math.round(miss.length * 1.9))} MB)`, `Enregistrer ce trajet (environ ${Math.max(1, Math.round(miss.length * 1.9))} Mo)`);
+}
+
 /* what to fetch next: streets right around you, roads outward from you, more world detail, more streets, then what changed */
 function next() {
+  const trip = cfg.streets && tripNext(); if (trip) return trip;
   const as = anchors(), centre = as.length ? as : [[-79, 45]];
   const streets = streetIds(), cap = cfg.streets * 1e6, used = sum('streets');
   const s1 = streets.find(e => e[1] < 45 && !reg[e[0]] && !held(e[0])); if (s1 && used < cap) return s1[0];
@@ -153,7 +222,7 @@ function next() {
   if (s2) {
     if (used < cap) return s2[0];
     // storage for streets is full and you moved: let go of the farthest ones
-    const far = byNear(Object.keys(reg).filter(k => k.startsWith('streets'))).pop();
+    const mine = tripIds(), far = byNear(Object.keys(reg).filter(k => k.startsWith('streets') && !mine.has(k))).pop();
     if (far && far[1] > s2[1] * 1.4 + 40) { drop(far[0]); return s2[0]; }
   }
   if (old('world/0/0') && !held('world/0/0')) return 'world/0/0';
@@ -198,7 +267,7 @@ async function run(id) {
     job = { id, n, p: 0 };
     w.onmessage = ({ data }) => { if (data.id !== n) return; alive(); if (data.p != null) { job.p = data.p; paint(); return; } clearTimeout(t); res(data); };
     w.onerror = e => { clearTimeout(t); w.terminate(); worker = null; res({ ok: false, error: e.message || 'worker failed' }); };
-    w.postMessage({ id: n, ...p, tpl, v: latest, conns: [10, 4, 2, 2][window.gpsPerf?.level || 0] }); // slower devices save maps gently, so the app stays quick
+    w.postMessage({ id: n, ...p, tpl, v: latest, conns: tripGo ? 8 : [10, 4, 2, 2][window.gpsPerf?.level || 0] }); // slower devices save maps gently, so the app stays quick
   });
 }
 const halt = () => { if (job && worker) worker.postMessage({ stop: job.n }); };
@@ -208,16 +277,17 @@ async function work() {
   try {
     if (!await builtIn()) { note = navigator.onLine ? '' : note; }
     while (true) {
-      const why = blocked(); note = why; if (why) break;
+      // "Save this trip" was tapped: that trip alone may use mobile data, and go on while driving
+      const why = blocked(), only = tripGo && ['cell', 'ask', 'nav'].includes(why); note = why; if (why && !only) break;
       try { await check(); } catch { note = 'offline'; break; }
-      const id = next(); if (!id) { nudge = false; break; }
+      const id = tripGo ? tripNext() || (tripGo = false, only ? null : next()) : next(); if (!id) { if (!only) nudge = false; break; }
       if (!await room(id.startsWith('world') ? 60e6 : 40e6)) { note = 'full'; break; }
       paint();
       const r = await run(id); job = null;
       if (r.ok) {
         reg[id] = { v: latest, b: r.size, t: Date.now() }; saveReg(); names = null; PK.forget(id);
         // chosen countries may have changed while this was downloading
-        if (id.startsWith('roads') && !roadIds().has(id)) await drop(id);
+        if (id.startsWith('roads') && !roadIds().has(id) && !tripIds().has(id)) await drop(id);
         window.gpsOffline?.resetRouter?.();
       } else if (r.full) { note = 'full'; break; }
       else if (r.error !== 'stopped') pause[id] = Date.now() + 10 * 60e3;
@@ -276,6 +346,7 @@ box.innerHTML = `
 const count = cc => { const l = lands[cc] || []; return [l.filter(n => reg[PK.keyOf('roads', n >> 6, n & 63)]).length, l.length]; };
 const day = v => { const m = String(v).match(/(\d{4})(\d\d)(\d\d)/); return m ? new Date(+m[1], m[2] - 1, +m[3]).toLocaleDateString(fr() ? 'fr-CA' : 'en-CA', { day: 'numeric', month: 'long', year: 'numeric' }) : ''; };
 function paint() {
+  tripPaint();
   const w = reg['world/0/0'], ids = [...roadIds()], got = ids.filter(i => reg[i]).length, st = Object.keys(reg).filter(k => k.startsWith('streets')).length;
   const stale = Object.keys(reg).filter(old).length, missing = ids.length - got;
   $('wmHead').innerHTML = `<b>${w ? L('The whole world is on this device', 'Le monde entier est sur cet appareil') : L('Preparing the world map…', 'Préparation de la carte du monde…')}</b>`;
@@ -310,12 +381,12 @@ $('wmAdd').addEventListener('change', e => { const c = e.target.value; if (!c) r
 $('wmList').addEventListener('click', async e => {
   const b = e.target.closest('button'), cc = b?.closest('li').dataset.cc; if (!cc) return;
   if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Sure?', 'Sûr ?'); return; }
-  cfg.lands = cfg.lands.filter(c => c !== cc); saveCfg(); const keepIds = roadIds();
+  cfg.lands = cfg.lands.filter(c => c !== cc); saveCfg(); const keepIds = new Set([...roadIds(), ...tripIds()]);
   for (const k of Object.keys(reg)) if (k.startsWith('roads') && !keepIds.has(k)) await drop(k);
   names = null; labels();
 });
 $('wmSt').addEventListener('change', async e => {
-  cfg.streets = +e.target.value; saveCfg(); const as = anchors(), ids = Object.keys(reg).filter(k => k.startsWith('streets')).sort((a, b) => { const p = parts(a), q = parts(b); return near(mid('streets', q.x, q.y), as) - near(mid('streets', p.x, p.y), as); });
+  cfg.streets = +e.target.value; saveCfg(); const as = anchors(), mine = cfg.streets ? tripIds() : new Set(), ids = Object.keys(reg).filter(k => k.startsWith('streets') && !mine.has(k)).sort((a, b) => { const p = parts(a), q = parts(b); return near(mid('streets', q.x, q.y), as) - near(mid('streets', p.x, p.y), as); });
   while (ids.length && sum('streets') > cfg.streets * 1e6) await drop(ids.shift());
   names = null; paint(); work();
 });
@@ -345,9 +416,9 @@ const again = () => { // squares that failed while offline are asked for again
 addEventListener('online', () => { again(); setTimeout(work, 4000); });
 addEventListener('offline', () => { halt(); paint(); });
 conn?.addEventListener?.('change', () => { nudge = false; if (blocked() === 'cell') halt(); else setTimeout(work, 3000); });
-setInterval(() => { if (S.nav) { halt(); $('wmAsk')?.remove(); } else work(); }, 60e3);
+setInterval(() => { if (S.nav && !tripGo) { halt(); $('wmAsk')?.remove(); } else work(); }, 60e3);
 fetch('world/countries.json').then(r => r.json()).then(j => { lands = j; labels(); }).catch(() => {}).finally(() => setTimeout(async () => { try { await navigator.storage?.persist?.(); } catch {} work(); }, store.get('packs', null) ? 8000 : 4000));
 labels();
-Object.assign(window.gpsWorld, { search, nearest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
+Object.assign(window.gpsWorld, { gapWarn, tripLine, tripShown, search, nearest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
 }
 })();

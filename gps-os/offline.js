@@ -357,10 +357,12 @@ $('offBack').addEventListener('click', () => show('idle'));
 $('offCancel').addEventListener('click', () => job?.ctl.abort());
 
 /* ---------- offline badge ---------- */
-// shown for 5 s when the signal goes, then only a small green dot on the Layers button (it covered the Work/School chips)
+// shown for 5 s when the signal goes, at most once an hour (it comes and goes on the road), then only a small green dot on the Layers button (it covered the Work/School chips)
 function net() {
   const off = !navigator.onLine; document.body.classList.toggle('offline', off);
-  $('netBadge').hidden = !off; clearTimeout(net.t); if (off) net.t = setTimeout(() => ($('netBadge').hidden = true), 5000);
+  if (!off) { $('netBadge').hidden = true; return; }
+  if (Date.now() - (net.said || 0) < 3600e3) return; net.said = Date.now();
+  $('netBadge').hidden = false; clearTimeout(net.t); net.t = setTimeout(() => ($('netBadge').hidden = true), 5000);
 }
 addEventListener('online', net); addEventListener('offline', net); net();
 
@@ -419,6 +421,7 @@ setTimeout(autoRefresh, 30000);
 /* ---------- offline directions (router-worker.js) ---------- */
 let worker = null, seq = 0; const waiting = {};
 async function route(from, to, mode, hdg) {
+  const line = window.gpsWorld?.tripLine?.(from, to) || null; // the way a long trip was planned, to know which part of the map to read
   if (!worker) {
     // built from text: the Android app's web view does not serve files to workers
     const src = await Promise.all(['packs.js', 'router-worker.js'].map(async f => (await fetch(f)).text()));
@@ -426,7 +429,7 @@ async function route(from, to, mode, hdg) {
     worker.onmessage = ({ data }) => { const w = waiting[data.id]; delete waiting[data.id]; if (w) data.ok ? w.res(data.result) : w.rej(new Error(data.error)); };
     worker.onerror = e => { for (const k in waiting) { waiting[k].rej(new Error('Offline router failed: ' + (e.message || 'error'))); delete waiting[k]; } worker = null; };
   }
-  return new Promise((res, rej) => { const id = ++seq; waiting[id] = { res, rej }; worker.postMessage({ id, from, to, mode, hdg: hdg ?? null }); });
+  return new Promise((res, rej) => { const id = ++seq; waiting[id] = { res, rej }; worker.postMessage({ id, from, to, mode, hdg: hdg ?? null, line }); });
 }
 
 // new streets were saved: the router reads them on the next trip
