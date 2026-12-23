@@ -537,7 +537,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveL
 function saveTrip() {
   const d = S.route?.dest; if (!d || d.lng == null) return;
   let dest; try { dest = JSON.parse(JSON.stringify(d)); } catch { dest = { lng: d.lng, lat: d.lat, name: d.name }; }
-  store.set('trip', { dest, mode: S.mode, t: Date.now() });
+  const v = S.route.stop; store.set('trip', { dest, mode: S.mode, t: Date.now(), stop: v ? { lng: v.lng, lat: v.lat, name: v.name } : null });
 }
 function forgetTrip() { store.set('trip', null); }
 setTimeout(function resumeTrip() {
@@ -552,7 +552,7 @@ setTimeout(function resumeTrip() {
   const go = async () => {
     if (S.route || S.nav) return;
     if (!S.pos && tries++ < 20) return void setTimeout(go, 1000); // wait up to 20 s for a fresh GPS fix
-    await routeTo(tr.dest, true);
+    await routeTo(tr.dest, true, tr.stop || false);
     if (S.route && !S.nav) startNav();
   };
   go();
@@ -714,6 +714,35 @@ function smoothRoute(c) {
 }
 /* Fill S.route.off (lane offset per route point) from the map tiles around the next ~1.5 km, then rebuild the
    lane-centred copy of the route that is drawn on screen. Runs after a route is set and every few seconds. */
+/* Before a turn the line moves into a lane the card shows (same lane data), so both always agree: over the last
+   110 m in town, 350 m on a highway. A lane that is already right for the turn is kept. */
+function laneTurns(R, cum) {
+  const c = R.geometry.coordinates, out = []; let from = 0;
+  R.steps.forEach((s, k) => {
+    const L = s.intersections?.[0]?.lanes, p = s.maneuver?.location; if (!p) return;
+    let bi = from, bd = 1e9; const near = k ? cum[from] + (R.steps[k - 1].distance || 0) * 1.3 + 200 : 2000;
+    for (let i = from; i < c.length && cum[i] <= near; i++) { const d = gDist(c[i], p); if (d < bd) { bd = d; bi = i; } }
+    if (bd > 40) return; from = bi;
+    if (k && L?.length > 1 && L.some(l => l.valid) && L.some(l => !l.valid)) {
+      // the lane is held until the line has really turned (big junctions: up to 40 m past the point), so it never swings back before the turn
+      let q = bi; while (q > 0 && cum[bi] - cum[q] < 12) q--; const way = gBrg(c[q], c[bi]); let e = bi; while (e < c.length - 2 && cum[e] - cum[bi] < 40 && Math.abs(((gBrg(c[e], c[e + 1]) - way + 540) % 360) - 180) < 45) e++;
+      out.push({ at: cum[bi], end: cum[e] - cum[bi] < 40 ? cum[e] : cum[bi], room: (R.steps[k - 1].distance || 0) * 0.8, ok: L.map(l => !!l.valid), last: null }); }
+  });
+  return out;
+}
+function turnLane(off, pr, turns, at) {
+  const w2 = LANE_W[pr.class], one = pr.oneway === 1 || pr.oneway === -1; if (!w2 || pr.ramp === 1) return off;
+  const t = turns.find(t => t.at >= at); if (!t) return off;
+  const reach = Math.min(t.room, /motorway|trunk/.test(pr.class) ? 350 : 110), back = t.at - at; if (back > reach) return off;
+  // lanes as painted on our roads: a one-way carriageway from edge to edge, or the right half of a two-way road
+  const painted = Math.max(1, Math.round((one ? w2[1] : w2[0]) / 3.5)), n = one ? painted : Math.floor(painted / 2); if (n < 2) return off;
+  const left = one ? -w2[1] / 2 : 0, lw = (one ? w2[1] : w2[0] / 2) / n, cur = Math.max(0, Math.min(n - 1, Math.floor((off - left) / lw)));
+  const good = new Set(); t.ok.forEach((v, i) => { if (v) good.add(Math.floor((i + 0.5) / t.ok.length * n)); });
+  if (good.has(cur)) return off;
+  const go = [...good].sort((a, b) => Math.abs(a - cur) - Math.abs(b - cur))[0], x = Math.min(1, (reach - back) / Math.min(50, reach / 2));
+  t.last = left + (go + 0.5) * lw;
+  return off + (t.last - off) * x * x * (3 - 2 * x);
+}
 function laneUpdate(force) {
   const R = S.route; if (!R || R.trip || S.mode !== 'car' || map.getZoom() < 13) return;
   const c = R.geometry.coordinates, n = c.length;
@@ -734,28 +763,31 @@ function laneUpdate(force) {
     for (const l of Ls) for (let j = 0; j + 1 < l.length; j++) {
       const a = l[j], b = l[j + 1];
       if (Math.max(a[0], b[0]) < mnx - pad || Math.min(a[0], b[0]) > mxx + pad || Math.max(a[1], b[1]) < mny - pad || Math.min(a[1], b[1]) > mxy + pad) continue;
-      segs.push([a, b, off]);
+      segs.push([a, b, off, pr]);
     }
   }
   if (!segs.length) return;
+  const cum = R.cum || (R.cum = c.reduce((a, p, i) => (a.push(i ? a[i - 1] + gDist(c[i - 1], p) : 0), a), [])), turns = R.turns || (R.turns = laneTurns(R, cum));
   let changed = false;
   for (let i = i0; i <= i1; i++) {
     if (R.raw[i] != null && !force) continue;
     const p = c[i], q = c[Math.min(n - 1, i + 1)], o = c[Math.max(0, i - 1)];
     const dx = (q[0] - o[0]) * k, dy = (q[1] - o[1]) * ky, dl = Math.hypot(dx, dy) || 1;
-    let best = 6, off = null;
-    for (const [a, b, so] of segs) {
+    let best = 6, off = null, on = null;
+    for (const [a, b, so, pr] of segs) {
       const ax = (a[0] - p[0]) * k, ay = (a[1] - p[1]) * ky, bx = (b[0] - p[0]) * k, by = (b[1] - p[1]) * ky, sx = bx - ax, sy = by - ay, sl = Math.hypot(sx, sy);
       if (sl < 0.01 || Math.abs((sx * dx + sy * dy) / (sl * dl)) < 0.8) continue; // not along our way
       let t = -(ax * sx + ay * sy) / (sl * sl); t = Math.max(0, Math.min(1, t));
-      const dd = Math.hypot(ax + t * sx, ay + t * sy); if (dd < best) { best = dd; off = so; }
+      const dd = Math.hypot(ax + t * sx, ay + t * sy); if (dd < best) { best = dd; off = so; on = pr; }
     }
+    if (off != null) off = turnLane(off, on, turns, cum[i]);
     if (off != null) { R.raw[i] = off; changed = true; }
   }
+  // hold the lane through the junction, whatever order the map tiles came in
+  for (const t of turns) if (t.last != null) for (let i = i0; i <= i1; i++) if (cum[i] > t.at && cum[i] <= t.end && R.raw[i] !== t.last) { R.raw[i] = t.last; changed = true; }
   R.doneTo = Math.max(R.doneTo || 0, i1);
   if (!changed && !force) return;
   // ease from one lane offset to the next over about 12 m each way, so lane changes at junctions are gentle curves
-  const cum = R.cum || (R.cum = c.reduce((a, p, i) => (a.push(i ? a[i - 1] + gDist(c[i - 1], p) : 0), a), []));
   for (let i = Math.max(0, i0 - 30); i <= Math.min(n - 1, i1 + 30); i++) {
     let s = 0, w = 0;
     for (let j = i; j >= 0 && cum[i] - cum[j] <= 12; j--) if (R.raw[j] != null) { s += R.raw[j]; w++; }
@@ -1264,8 +1296,13 @@ for (const b of modeBtns()) {
 }
 window.gpsSetMode = setMode;
 $('btnRoute').addEventListener('click', () => routeTo(S.place));
-async function routeTo(dest, quiet) {
+// an added stop (gas, food…) stays part of the trip each time the route is made again: me → stop → destination.
+// via: the stop to go through; false = none; left out = the one of the trip under way
+const joinRoutes = (a, b) => { const x = a.routes[0], y = b.routes[0];
+  return { code: 'Ok', routes: [{ distance: x.distance + y.distance, duration: x.duration + y.duration, geometry: { type: 'LineString', coordinates: x.geometry.coordinates.concat(y.geometry.coordinates) }, legs: [...x.legs, ...y.legs] }] }; };
+async function routeTo(dest, quiet, via) {
   if (!dest) return;
+  const stop = via === false || !quiet || S.mode === 'transit' || S.mode === 'plane' ? null : via || (S.nav && S.route?.stop) || null;
   let from = S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, fromLabel = 'From your location';
   // a new route while driving starts where the car will be when it arrives (~3 s ahead), facing the way it drives
   const hdg = S.pos?.hdg, moving = startBrg();
@@ -1274,7 +1311,7 @@ async function routeTo(dest, quiet) {
   window.gpsModes?.clear();
   // bus, metro and train (Transitous) and flights (great circle) are planned in modes.js
   if ((S.mode === 'transit' || S.mode === 'plane') && window.gpsModes) return gpsModes.plan(from, dest, fromLabel, quiet);
-  const url = `${ROUTER(S.mode)}${from.lng},${from.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true${moving ? `&bearings=${Math.round(hdg)},60;` : ''}`;
+  const url = `${ROUTER(S.mode)}${from.lng},${from.lat};${stop ? `${stop.lng},${stop.lat};` : ''}${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true${moving ? `&bearings=${Math.round(hdg)},60;${stop ? ';' : ''}` : ''}`;
   try {
     let j = null, asked = null, tag = '';
     const saved = !!window.gpsOffline && !!(gpsOffline.areas().length || window.gpsWorld?.hasStreets?.());
@@ -1283,8 +1320,8 @@ async function routeTo(dest, quiet) {
         let j = null;
         // cars: up to 3 routes timed with live traffic, closures and road works; the fastest wins (traffic.js)
         // your preferences (My places → Preferences): avoid tolls, highways or ferries (places.js, Valhalla)
-        if (window.gpsPlaces?.avoiding()) try { j = await gpsPlaces.planAvoid(from, dest); tag = ' · ' + gpsPlaces.avoidText(); } catch {}
-        if (!j && S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest); } catch {}
+        if (window.gpsPlaces?.avoiding()) try { j = stop ? await avoidVia(from, stop, dest) : await gpsPlaces.planAvoid(from, dest); tag = ' · ' + gpsPlaces.avoidText(); } catch {}
+        if (!j && !stop && S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest); } catch {}
         if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); } catch {}
         return j;
       })();
@@ -1295,11 +1332,12 @@ async function routeTo(dest, quiet) {
     if (!j || j.code !== 'Ok') {
       // no connection (or the route server is down): plan the trip on this device from the saved maps
       if (!saved) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : 'Directions without internet need saved streets. Open Layers → Offline maps on Wi-Fi first.');
-      try { j = await gpsOffline.route([from.lng, from.lat], [dest.lng, dest.lat], S.mode, S.mode === 'car' && S.pos && (S.pos.spd || 0) > 2 && S.pos.hdg != null && !isNaN(S.pos.hdg) ? S.pos.hdg : S.mode === 'car' ? course() : null); fromLabel += ' · planned offline'; }
+      const h0 = S.mode === 'car' && S.pos && (S.pos.spd || 0) > 2 && S.pos.hdg != null && !isNaN(S.pos.hdg) ? S.pos.hdg : S.mode === 'car' ? course() : null, A = [from.lng, from.lat], B = [dest.lng, dest.lat], C = stop && [stop.lng, stop.lat];
+      try { j = stop ? joinRoutes(await gpsOffline.route(A, C, S.mode, h0), await gpsOffline.route(C, B, S.mode, null)) : await gpsOffline.route(A, B, S.mode, h0); fromLabel += ' · planned offline'; }
       catch (e) { j = asked && await asked; if (j?.code !== 'Ok') throw new Error(e.message); fromLabel += tag; } // not on the saved map: a late answer is still welcome
     }
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route');
-    const r = j.routes[0];
+    const r = j.routes[0]; if (stop) markStop(r, stop);
     useRoute(r, from, dest);
     S.backup = { list: j.routes.slice(1).filter(x => x?.geometry?.coordinates?.length > 1 && x.legs).map(x => ({ r: x, why: 'alt' })) };
     renderRoute(fromLabel);
@@ -1308,7 +1346,9 @@ async function routeTo(dest, quiet) {
     if (!quiet) {
       fitRoute();
     }
-  } catch (err) { toast((navigator.onLine ? 'No route found: ' : '') + err.message, 5500); }
+  } catch (err) {
+    if (stop) return routeTo(dest, quiet, false); // no way through the stop from here: at least the way to the destination
+    toast((navigator.onLine ? 'No route found: ' : '') + err.message, 5500); }
 }
 /* Ramps say where they go. A ramp has no name of its own in the map, so it borrows the road, number and signs
    ("toward Saguenay / Alma") of the road it leads to. A ramp taken from a city street is a plain turn at a
@@ -1328,12 +1368,41 @@ function enrichSteps(steps) {
   }
   return steps;
 }
+// tolls or highways avoided, on both halves of the trip (only the first one starts the way the car faces)
+async function avoidVia(from, stop, dest) {
+  const a = gpsPlaces.planAvoid(from, stop), h = window.gpsStartBrg; window.gpsStartBrg = null;
+  const b = gpsPlaces.planAvoid(stop, dest); window.gpsStartBrg = h;
+  const [x, y] = await Promise.all([a, b]); return joinRoutes(x, y);
+}
+const frLang = () => /^fr/.test(window.gpsI18n?.lang || document.documentElement.lang || '');
+// the end of the first part is the stop, not the end of the trip: the screen and the voice call it by its name
+function markStop(r, stop) {
+  const a = r.legs[0]?.steps?.at(-1); if (!a || r.legs.length < 2) return;
+  a.stop = true; a.name = stop.name || (frLang() ? 'Votre arrêt' : 'Your stop'); a.text = frLang() ? `Arrivée à votre arrêt : ${a.name}` : `Arrive at your stop: ${a.name}`;
+  r.stop = stop;
+}
+window.gpsMarkStop = markStop;
+window.gpsDropStop = async () => { const r = S.route; if (!r?.stop) return; r.stop = null; await routeTo(r.dest, true, false); if (S.route && S.nav) { S.stepIdx = 1; S.spoken = {}; S.lastReroute = Date.now(); showStep(); } };
+/* Is the stop done? Pulling in or standing at it counts: pumps and parking spots are rarely on the exact point.
+   A stop the driver leaves behind (two new routes, then 4 km further away) is dropped instead of calling them back for ever. */
+function stopTick(me, r) {
+  const v = r.stop; if (!v) return;
+  const k = r.steps.findIndex(s => s.stop), at = r.steps[k]?.maneuver?.location, d = Math.min(hav(me, [v.lng, v.lat]), at ? hav(me, at) : 1e9), spd = S.pos.spd || 0;
+  v.min = Math.min(v.min ?? 1e9, d);
+  const still = S.parkAt && hav(me, S.parkAt) < 12 ? (Date.now() - (S.parkT || Date.now())) / 1000 : 0;
+  if (k < 0 || S.stepIdx > k || (d < 60 && spd < 8) || (d < 150 && still >= 60)) {
+    r.stop = null; r.traffic = r.traffic || { delay: 0, live: false, works: 0, features: [] }; S.backup = S.backup || { list: [] }; // faster ways and missed turns are watched again
+    if (k >= 0 && S.stepIdx <= k) { if (S.stepIdx < k || !S.spoken[k + 'now']) say(stepText(r.steps[k])); S.stepIdx = Math.min(k + 2, r.steps.length - 1); showStep(); }
+  } else if ((v.miss || 0) >= 2 && d > v.min + 4000) {
+    const t = frLang() ? `Arrêt retiré : ${v.name || ''}` : `Stop removed: ${v.name || ''}`; toast(t, 5000); say(t); window.gpsDropStop();
+  }
+}
 function useRoute(r, from, dest) {
   // draw the route from the car itself, even when the GPS puts you a few metres off the road
   if (from && !r.trip && hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
   S.routeIdx = null; S.wrong = S.aside = false; S.wrongN = S.asideN = 0;
   if (!r.trip && !r.geometry.smooth) { r.geometry = { type: 'LineString', coordinates: smoothRoute(r.geometry.coordinates), smooth: true }; }
-  S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: enrichSteps(r.legs.flatMap(l => l.steps)), dest, traffic: r.traffic };
+  S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: enrichSteps(r.legs.flatMap(l => l.steps)), dest, traffic: r.traffic, stop: r.stop || null };
   laneGeom();
   setRouteData(r.trip ? { type: 'LineString', coordinates: [] } : { type: 'LineString', coordinates: S.route.lane }); colorRoute();
   setTimeout(() => laneUpdate(), 600); // trips draw their own coloured legs
@@ -1491,7 +1560,7 @@ function arrivedCheck(me, r) {
    when a turn comes up, plans the trip as if you drove straight past it. Miss the turn or take another road that
    one of them follows, and the app switches to it at once, without waiting for a new route. */
 async function planMissed() {
-  const r = S.route, B = S.backup; if (!S.nav || !r || r.trip || !B || B.busy || S.mode === 'plane' || S.mode === 'transit') return;
+  const r = S.route, B = S.backup; if (!S.nav || !r || r.trip || r.stop || !B || B.busy || S.mode === 'plane' || S.mode === 'transit') return;
   B.done = B.done || new Set();
   const me = [S.pos.lng, S.pos.lat];
   // the next two turns within 1.5 km, each planned once
@@ -1539,7 +1608,8 @@ function navTick() {
   const r = S.route; if (!r) return;
   const me = [S.pos.lng, S.pos.lat];
   const MD = { car: [60, 400, 35], bike: [30, 160, 35], foot: [15, 70, 30], transit: [40, 300, 150], plane: [3000, 30000, 1e9] }[S.mode] || [60, 400, 35];
-  if (arrivedCheck(me, r)) return;
+  if (!r.stop && arrivedCheck(me, r)) return;
+  if (r.stop) { if (!(S.parkAt && hav(me, S.parkAt) < 12 && !(S.pos.spd > 1.5))) { S.parkAt = me; S.parkT = Date.now(); } stopTick(me, r); }
   const step = r.steps[S.stepIdx];
   if (step) {
     const d = hav(me, step.maneuver.location);
@@ -1579,11 +1649,13 @@ function navTick() {
   const wait = against ? Math.min(60000, 5000 * 2 ** (S.wrongTry || 0)) : S.mode === 'transit' ? 60000 : 5000;
   window.gpsModes?.tick(me);
   const nearEnd = hav(me, [r.dest.lng, r.dest.lat]) < 200 && !((S.pos.spd || 0) > 3); // looking for a spot by the destination: no new route
+  const atStop = r.stop && hav(me, [r.stop.lng, r.stop.lat]) < 200 && !((S.pos.spd || 0) > 3); // looking for a spot or a pump
   planMissed();
-  if (S.offCount >= 2 && !nearEnd && useBackup(me)) return;
-  if (S.offCount >= 2 && !nearEnd && Date.now() - S.lastReroute > wait) {
+  if (S.offCount >= 2 && !nearEnd && !r.stop && useBackup(me)) return;
+  if (S.offCount >= 2 && !nearEnd && !atStop && Date.now() - S.lastReroute > wait) {
     if (against) S.wrongTry = (S.wrongTry || 0) + 1;
     S.lastReroute = Date.now(); S.offCount = 0; { const t = window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t); }
+    if (r.stop) r.stop.miss = (r.stop.miss || 0) + 1;
     routeTo(r.dest, true).then(() => { if (S.route) { S.stepIdx = 1; S.spoken = {}; showStep(); } });
   }
 }
