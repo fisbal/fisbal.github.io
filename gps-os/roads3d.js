@@ -40,7 +40,7 @@
   let own = deckTrack(null), ownD = null, last = null;
   // the car's own deck height, and whether a bridge it is NOT driving on is close enough to cover it
   window.gpsCarDeck = (lng, lat, hdg) => {
-    if (!on || !DECKS.length) { own = deckTrack(null); ownD = null; last = null; return { h: 0, under: false }; }
+    if (!on || !DECKS.length) { own = deckTrack(null); ownD = null; last = null; return { h: 0, under: !on && !!window.gpsFlatOver?.(lng, lat) }; } // flat roads: bridges.js
     if (last && last.D === DECKS && last.lng === lng && last.lat === lat && last.hdg === hdg) return last;
     if (!ownD) own = deckTrack(null); ownD = DECKS;
     const h = own(lng, lat, hdg); let near = false, ramp = false;
