@@ -716,5 +716,5 @@ setInterval(() => load(), 10 * 60e3);
 if (W.data) { applyLive(); renderFab(); }
 map.once('load', () => { autoDayNight(); setTimeout(() => load(true), 800); });
 if (map.loaded()) { autoDayNight(); load(true); }
-window.gpsWeather = { load, preview: k => { W.preview = k; W.previewT = Date.now() + 60e3; clouds = []; applyLive(); seedClouds(true); }, radar: radarOn, state: W, fx: FX };
+window.gpsWeather = { load, isDay, preview: k => { W.preview = k; W.previewT = Date.now() + 60e3; clouds = []; applyLive(); seedClouds(true); }, radar: radarOn, state: W, fx: FX };
 })();

@@ -500,10 +500,40 @@ $('vehGrid').addEventListener('click', e => {
   drawMe(); updateHeadingMarker();
   for (const x of $('vehGrid').children) x.setAttribute('aria-pressed', String(x === b));
 });
+/* Headlights: on after sunset, or whenever the night map is showing. */
+function carLights() { car3d?.setDark?.(S.style === 'neon' || window.gpsWeather?.isDay?.() === false); }
+setInterval(carLights, 30e3);
+map.on('style.load', () => setTimeout(carLights, 0));
+/* Turn signal: which way the car is about to turn, '' when it is not. On from about 5 seconds before the turn (30 m in
+   town, up to 200 m on a highway), kept on while waiting at the light, off once the car is 12 m into the new road. */
+function signalSide(s) {
+  const m = s?.maneuver, mod = m?.modifier || '', side = /left/.test(mod) ? 'left' : /right/.test(mod) ? 'right' : '', near = s?.driving_side === 'left' ? 'left' : 'right';
+  if (!m || s.stop) return '';
+  if (mod === 'uturn') return near === 'left' ? 'right' : 'left';
+  switch (m.type) {
+    case 'turn': case 'end of road': case 'fork': case 'off ramp': case 'merge': return side;
+    case 'on ramp': return side || near;
+    case 'continue': return /slight/.test(mod) ? '' : side; // the same road bending: no signal
+    case 'exit roundabout': case 'exit rotary': return near;
+    default: return ''; // a new street name, going straight, arriving
+  }
+}
+function carSignal(at) { // at = { pt, i }: the car's place on the route line, or null when it is not on it
+  const R = S.route, c = R?.geometry?.coordinates;
+  if (!c || !at || at.i == null || S.wrong || S.aside || R.trip) return '';
+  const T = R.turnAt || (R.turnAt = turnsAt(R)), me = R.cum[at.i] + gDist(c[at.i], at.pt), v = S.pos.spd || 0;
+  for (let k = Math.max(1, S.stepIdx - 1); k <= S.stepIdx + 1 && k < R.steps.length; k++) {
+    if (T[k] == null || me > T[k] + 12) continue;
+    // once on for a turn it stays on, also while slowing down and waiting in line for the light
+    if (T[k] - me > (R.signalFor === k ? 250 : Math.max(30, Math.min(200, v * 5)))) return '';
+    const side = signalSide(R.steps[k]); if (side) { R.signalFor = k; return side; }
+  }
+  return '';
+}
 function setup3d() {
   if (car3d || !window.Car3D) return;
   try {
-    car3d = Car3D.create(map); window.gpsCar = car3d; car3d.setKind(kind3d());
+    car3d = Car3D.create(map); window.gpsCar = car3d; car3d.setKind(kind3d()); carLights();
     ensureCarLayer();
     drawMe();
   } catch (err) { console.warn('3D vehicles unavailable', err); car3d = null; }
@@ -1025,7 +1055,7 @@ function routeBrg(now) {
   GL.rb = b; GL.rbAt = now; return b;
 }
 function glide(now) {
-  if (!(S.nav && S.mode === 'car' && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; GL.sent = null; setTimeout(() => requestAnimationFrame(glide), 150); return; }
+  if (!(S.nav && S.mode === 'car' && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; GL.sent = null; car3d?.setSignal?.(''); setTimeout(() => requestAnimationFrame(glide), 150); return; }
   requestAnimationFrame(glide);
   // slower devices: a steady 30 (or 20) pictures a second leaves room for taps, GPS and the voice
   const gap = window.gpsPerf?.gap || 0; if (gap && now - GL.last < gap - 6) return;
@@ -1045,6 +1075,7 @@ function glide(now) {
   if (want != null) { const d = ((want - GL.hdg + 540) % 360) - 180, step = d * (1 - Math.exp(-dt / 0.35)), lim = 90 * dt;
     GL.hdg = (GL.hdg + Math.max(-lim, Math.min(lim, step)) + 360) % 360; }
   meMarker.setLngLat(GL.disp); meMarker.setRotation(GL.hdg);
+  if (car3d && now - (GL.sigAt || 0) > 200) { GL.sigAt = now; car3d.setSignal?.(carSignal(pr.on && { pt: pr.on, i: pr.i })); }
   // under a bridge: the car is drawn see-through, so it reads as passing beneath the deck (the marker is drawn over the map)
   if (window.gpsDeckAt && now - (GL.deckAt || 0) > 200) { GL.deckAt = now;
     const under = window.gpsDeckAt(GL.disp[0], GL.disp[1], null) > 2 && !window.gpsCarDeck(GL.disp[0], GL.disp[1], GL.hdg).h;

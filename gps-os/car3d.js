@@ -96,6 +96,40 @@ function glow(color, size, x, y, z) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   s.scale.set(size, size, size); s.position.set(x, y, z); return s;
 }
+/* Where each model's lamps are (metres, for one side): headlight, front signal, rear light, rear signal. */
+const LAMPS = {
+  ferrari: { head: [0.66, 0.62, 1.92], fsig: [0.92, 0.72, 1.6], tail: [0.66, 0.84, -2.14], rsig: [0.84, 0.84, -2.08] },
+  concept: { head: [0.72, 0.82, 2.04], fsig: [0.86, 0.8, 1.9], tail: [0.55, 1.13, -2.02], rsig: [0.86, 1.13, -1.86] },
+  gclass: { head: [0.7, 1.02, 2.4], fsig: [0.76, 1.3, 2.1], tail: [0.76, 0.76, -2.2], rsig: [0.78, 0.92, -2.2] },
+  jeep: { head: [0.7, 1.0, 2.05], fsig: [0.84, 0.92, 1.95], tail: [0.62, 1.12, -2.1], rsig: [0.82, 1.12, -2.0] }
+};
+/* The light the car throws on the road, painted once: two low beams that widen, melt together and fade out ahead,
+   and a soft red pool behind the car, and the amber flash of a turn signal beside it. One flat picture each: next to nothing to draw, so it stays on at every speed level. */
+const BEAM = { w: 15, l: 25, y0: -0.6 }, POOL = { w: 4.2, l: 3.4 }, FLASH = 3.6;
+function lightPicture(w, h, f) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), im = g.createImageData(w, h);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+    const [R, G, B, v] = f((x + 0.5) / w, 1 - (y + 0.5) / h), k = Math.max(0, Math.min(1, v) ** 0.72 + Math.min(1, v * 40) * (Math.random() - 0.5) / 128); // a little noise: no visible steps in the fade
+    im.data[i] = R * k; im.data[i + 1] = G * k; im.data[i + 2] = B * k; im.data[i + 3] = 255;
+  }
+  g.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function roadLights() {
+  const lay = (tex, w, l, z) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), new THREE.MeshBasicMaterial({ map: tex, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    m.rotation.set(-Math.PI / 2, 0, Math.PI); m.position.set(0, 0.04, z); m.frustumCulled = false; return m;
+  };
+  const beam = lightPicture(128, 256, (u, v) => {
+    const x = (u - 0.5) * BEAM.w, z = v * BEAM.l + BEAM.y0; if (z <= 0) return [0, 0, 0, 0];
+    const spread = 0.36 + z * 0.14, far = 1 - v, one = s => Math.exp(-(((x - s * (0.68 + z * 0.035)) / spread) ** 2));
+    const rise = Math.min(1, z / 1.6), fall = far * far * (0.4 + 0.6 / (1 + z * 0.16)), edge = Math.min(1, (0.5 - Math.abs(u - 0.5)) * 8);
+    return [255, 238, 205, (one(-1) + one(1)) * 0.92 * rise * fall * edge];
+  });
+  const red = lightPicture(64, 64, (u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2; return [255, 22, 14, d < 1 ? 0.36 * (1 - d) ** 1.8 : 0]; });
+  const amber = lightPicture(64, 64, (u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2; return [255, 140, 0, d < 1 ? 0.85 * (1 - d) ** 1.5 : 0]; });
+  const g = new THREE.Group(); g.add(lay(beam, BEAM.w, BEAM.l, 0), lay(red, POOL.w, POOL.l, 0), lay(amber, FLASH, FLASH, 0), lay(amber, FLASH, FLASH, 0)); return g; // headlights, red pool, signal front and rear
+}
 const emissive = (c, i = 4) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i });
 
 function dress(base, kind) {
@@ -117,11 +151,11 @@ function dress(base, kind) {
   // realistic contact shadow under the car
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.42, L * 1.15), new THREE.MeshBasicMaterial({ map: ao(), blending: THREE.MultiplyBlending, toneMapped: false, transparent: true, premultipliedAlpha: true, depthWrite: false }));
   sh.rotation.x = -Math.PI / 2; sh.position.y = 0.01; sh.renderOrder = 2; car.add(sh);
-  // light glow
-  const lightY = H * 0.5;
+  // lamps: small by day, brighter in the dark
+  const at = LAMPS[base.userData.model] || LAMPS.ferrari;
   for (const s of [-1, 1]) {
-    car.add(glow(0xdcecff, 0.42, s * (W / 2 - 0.3), lightY, L / 2 + 0.05));
-    car.add(glow(0xff2a2a, 0.4, s * (W / 2 - 0.3), lightY + 0.05, -L / 2 + 0.05));
+    car.add(glow(0xdcecff, 0.42, s * at.head[0], at.head[1], at.head[2]));
+    car.add(glow(0xff2a2a, 0.4, s * at.tail[0], at.tail[1], at.tail[2]));
   }
   const roofY = H * 0.86, roofZ = -0.75; // on the rear deck, behind the seats
   if (k.taxi) {
@@ -146,13 +180,24 @@ function dress(base, kind) {
     }
     car.traverse(o => { if (o.isSprite) o.visible = false; });
   }
+  const lit = (o, key, v) => { o.userData[key] = v; o.visible = false; car.add(o); };
+  for (const s of [-1, 1]) {
+    lit(glow(0xeaf3ff, 0.8, s * at.head[0], at.head[1], at.head[2] + 0.05), 'dark', 1);
+    lit(glow(0xff1a14, 0.62, s * at.tail[0], at.tail[1], at.tail[2] - 0.05), 'dark', 1);
+    // turn signals, front and rear (the map mirrors the model: on screen +x is the car's right side): an amber lamp and its glow
+    for (const [p, z] of [[at.fsig, 0.04], [at.rsig, -0.04]]) {
+      const lamp = glow(0xff9500, 0.7, s * p[0], p[1], p[2] + z); lamp.material.blending = THREE.NormalBlending; lamp.renderOrder = 3;
+      lit(lamp, 'signal', s > 0 ? 'right' : 'left');
+      const halo = glow(0xff8a00, 1.9, s * p[0], p[1], p[2] + z); halo.renderOrder = 4; halo.material.depthTest = false; lit(halo, 'signal', s > 0 ? 'right' : 'left');
+    }
+  }
   return car;
 }
 
 /* ---------- map layer ---------- */
 function create(map) {
-  const st = { kind: 'sport', lng: null, lat: null, hdg: 0, shown: { lng: null, lat: null, hdg: 0 }, visible: false, speed: 0, t: 0 };
-  let renderer, scene, camera, car, envRT, want = 0;
+  const st = { kind: 'sport', lng: null, lat: null, hdg: 0, shown: { lng: null, lat: null, hdg: 0 }, visible: false, speed: 0, t: 0, dark: false, signal: '', signalAt: 0, movedAt: 0, lamps: [] };
+  let renderer, scene, camera, car, envRT, want = 0, road = null, roadScene = null;
   const layer = {
     id: 'gpsos-car3d', type: 'custom', renderingMode: '3d',
     onAdd(m, gl) {
@@ -169,6 +214,30 @@ function create(map) {
     onRemove() { try { envRT?.dispose(); renderer?.dispose(); } catch {} renderer = null; },
     render(gl, args) { try { draw(args); } catch (e) { if (!st.err) console.error('car3d', e); st.err = e; } }
   };
+  /* Bridges are drawn after the car (so it can pass under them), and would cover the beam of a car driving ON one.
+     There the beam is drawn by a small layer of its own, kept above the bridge layers. */
+  const beamLayer = { id: 'gpsos-car-beam', type: 'custom', renderingMode: '3d', render() {
+    if (st.ramp == null || !st.dark || !st.visible || !road || !renderer) return;
+    const [b, ...rest] = road.children; b.visible = true; for (const m of rest) m.visible = false; b.material.depthTest = false;
+    try { renderer.resetState(); renderer.render(roadScene, camera); } catch {}
+    b.material.depthTest = true;
+  } };
+  function onTop(now) {
+    if (now - (st.topAt || 0) < 700) return; st.topAt = now;
+    setTimeout(() => { try {
+      const id = beamLayer.id; if (!map.getLayer(id)) return map.addLayer(beamLayer);
+      const ids = map.getLayersOrder(), me = ids.indexOf(id);
+      if (ids.some((x, i) => i > me && /^(r3d-|route-top|flatb-)/.test(x))) map.moveLayer(id);
+    } catch {} }, 0);
+  }
+  const BLINK = 420; // ms on, ms off: about 70 flashes a minute, like a real car
+  /* The road ahead may climb a bridge ramp: the beam leans with it, and is not cut by it. null = level road ahead. */
+  function slope(s, scale) {
+    if (!window.gpsDeckAt) return null;
+    const a = s.hdg * Math.PI / 180, k = 111320 * Math.cos(s.lat * Math.PI / 180); let top = s.lift > 0.05 ? 0 : null;
+    for (const d of [6, 12, 20].map(x => x * scale)) { const h = window.gpsDeckAt(s.lng + Math.sin(a) * d / k, s.lat + Math.cos(a) * d / 110540, s.hdg); if (h > 0.05 || top != null) top = Math.max(top ?? -1, (h - s.lift) / d); }
+    return top == null ? null : Math.max(-0.1, Math.min(0.1, top));
+  }
   function draw(args) {
     if (!renderer || !car || st.lng == null || !st.visible) return;
     const s = st.shown;
@@ -196,7 +265,11 @@ function create(map) {
       P.mixer.update(dt);
     }
     st.t = now;
-    car.traverse(o => { if (o.userData.flash != null) o.visible = (Math.floor(now / 350) % 2) === o.userData.flash; });
+    const on = Math.floor((now - st.signalAt) / BLINK) % 2 === 0;
+    for (const o of st.lamps) { const u = o.userData;
+      if (u.flash != null) o.visible = (Math.floor(now / 350) % 2) === u.flash;
+      else if (u.dark) o.visible = st.dark;
+      else o.visible = on && u.signal === st.signal; }
     const full = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(new THREE.Matrix4().fromArray(map.transform.getMatrixForModel([s.lng, s.lat], alt)));
     // Recover the real eye position so reflections and shading see the car from the map's camera.
     const eye = new THREE.Vector4(0, 0, 1, 0).applyMatrix4(full.clone().invert());
@@ -204,6 +277,18 @@ function create(map) {
     camera.updateMatrixWorld(true);
     camera.projectionMatrix = full.multiply(camera.matrixWorld);
     renderer.resetState();
+    if ((st.dark || (st.signal && on)) && !P.person) { // the beams lie on the road, before the depth is cleared: buildings and trees hide them
+      if (!road) { roadScene = new THREE.Scene(); road = roadLights(); roadScene.add(road); }
+      road.scale.copy(car.scale); road.rotation.set(0, car.rotation.y, 0);
+      const nose = P.length / 2, up = st.ramp = st.dark ? slope(s, scale) : null, lean = (s.lean = (s.lean || 0) + ((up || 0) - (s.lean || 0)) * 0.2);
+
+      road.children[0].position.set(0, 0.04 + lean * BEAM.l / 2, nose + BEAM.l / 2 + BEAM.y0); road.children[0].rotation.x = -Math.PI / 2 - lean;
+      road.children[1].position.z = -nose - 0.3;
+      road.children[0].visible = st.dark && up == null; road.children[1].visible = st.dark; const x = (st.signal === 'left' ? -1 : 1) * (P.width / 2 + 0.25);
+      [2, 3].forEach(i => { const m = road.children[i]; m.visible = !!st.signal && on; m.position.x = x; m.position.z = (i === 2 ? 1 : -1) * (nose - 0.5); });
+      renderer.render(roadScene, camera);
+      if (up != null) onTop(now);
+    } else st.ramp = null;
     renderer.clearDepth(); // your vehicle always stays visible, even beside tall buildings
     renderer.render(scene, camera);
     // the car is drawn larger than life, so it stood taller than the bridges: near a bridge it passes under, forget its
@@ -215,6 +300,8 @@ function create(map) {
     const left = Math.abs(st.lng - s.lng) + Math.abs(st.lat - s.lat), turn = Math.abs(((st.hdg - s.hdg + 540) % 360) - 180);
     if (left > 2e-7 || turn > 0.2 || Math.abs(deck - s.lift) > 0.01 || (P.person && st.speed >= 0.4)) map.triggerRepaint();
     else if (P.person) st.wake = setTimeout(() => map.triggerRepaint(), 80); // standing still: a calm idle move
+    // waiting at the light with the signal on: a few redraws a second, and none after two minutes without moving
+    else if (st.signal && now - st.movedAt < 120e3) st.wake = setTimeout(() => map.triggerRepaint(), BLINK - ((now - st.signalAt) % BLINK) + 5);
     else if (st.flashing) st.wake = setTimeout(() => map.triggerRepaint(), 350 - (now % 350) + 5); // police lights
   }
   async function setKind(kind) {
@@ -224,15 +311,18 @@ function create(map) {
     if (ticket !== want) return;
     const next = dress(base, st.kind);
     if (scene) { if (car) scene.remove(car); scene.add(next); }
-    car = next; st.car = car; st.flashing = false; car.traverse(o => { if (o.userData.flash != null) st.flashing = true; });
+    car = next; st.car = car; st.flashing = false; st.lamps = [];
+    car.traverse(o => { const u = o.userData; if (u.flash != null) st.flashing = true; if (u.flash != null || u.dark || u.signal) st.lamps.push(o); });
     map.triggerRepaint();
   }
   return {
     layer, st, setKind,
     setSpeed(v) { st.speed = v || 0; },
+    setDark(v) { if (st.dark !== !!v) { st.dark = !!v; if (st.visible) map.triggerRepaint(); } }, // headlights
+    setSignal(side) { if (st.signal === side) return; st.signal = side; st.signalAt = st.movedAt = performance.now(); if (st.visible) map.triggerRepaint(); }, // '', 'left' or 'right'
     setPose(lng, lat, hdg, exact) { // exact: already smooth (the driving camera), so no easing and no extra pictures
       if (st.visible && st.lng != null && Math.abs(lng - st.lng) + Math.abs(lat - st.lat) < 1e-7 && (hdg == null || Math.abs(((hdg - st.hdg + 540) % 360) - 180) < 0.05)) return; // same spot: no new picture
-      st.lng = lng; st.lat = lat; if (hdg != null) st.hdg = hdg; st.visible = true; if (exact) Object.assign(st.shown, { lng: st.lng, lat: st.lat, hdg: st.hdg }); map.triggerRepaint(); },
+      st.movedAt = performance.now(); st.lng = lng; st.lat = lat; if (hdg != null) st.hdg = hdg; st.visible = true; if (exact) Object.assign(st.shown, { lng: st.lng, lat: st.lat, hdg: st.hdg }); map.triggerRepaint(); },
     hide() { st.visible = false; map.triggerRepaint(); }
   };
 }
