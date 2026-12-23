@@ -56,6 +56,7 @@ async function load(x, y) {
   catch { failed.set(k, Date.now()); } finally { loading.delete(k); }
 }
 function wanted() {
+  if (performance.now() < 8000) return; // the map itself comes first when the app opens
   if (!on || S.mode === 'plane' || S.style === 'satellite' && S.nav) return;
   if (S.nav && S.pos) { if ((S.pos.spd || 0) < 25) for (const q of need([S.pos.lng, S.pos.lat], 350)) load(...q); } // not on highways
   else if (map.getZoom() >= 15.8) { const c = map.getCenter(); for (const q of need([c.lng, c.lat], 300)) load(...q); }
