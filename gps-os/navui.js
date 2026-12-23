@@ -405,6 +405,7 @@ function setLayerData(id, feats, layers) {
   if (!feats.length) return;
   map.addSource(id, { type: 'geojson', data });
   layers().forEach(([l, before]) => { try { map.addLayer(l, before); } catch (e) { console.warn(e); } });
+  if (id === 'trees') window.gpsPerf?.dress();
 }
 function drawArrows() {
   setLayerData('lanearrows', laneArrows(), () => [[{ id: 'lanearrows', type: 'fill', source: 'lanearrows', minzoom: 14,

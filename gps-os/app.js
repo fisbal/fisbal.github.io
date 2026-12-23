@@ -65,10 +65,14 @@ const map = new maplibregl.Map({
   attributionControl: false,
   // saved maps first when they are fresh or there is no signal (worldmap.js)
   transformRequest: window.gpsWorld?.transform,
+  // phones with little memory keep fewer old map pieces around
+  ...(window.gpsPerf?.level > 1 ? { maxTileCacheSize: 24 } : {}),
   hash: false
 });
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 window.gpsMap = map; window.gpsS = S;
+window.gpsPerf?.attach(map, S); // measures the speed of this device and adjusts the picture (perf.js)
+const lite = () => window.gpsPerf?.level || 0;
 
 function toast(msg, ms = 3200) {
   const t = $('toast'); t.textContent = msg; t.hidden = false;
@@ -224,16 +228,18 @@ function ensureBuildings() {
 }
 function applyBuildings() {
   for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') map.setLayoutProperty(l.id, 'visibility', S.buildings ? 'visible' : 'none');
+  window.gpsPerf?.dress();
 }
-map.on('zoomend', () => { if (!!map.getTerrain() !== (S.terrain && !(S.nav && S.mode === 'car') && map.getZoom() < 14)) applyTerrain(); });
+map.on('zoomend', () => { if (!!map.getTerrain() !== (S.terrain && !(S.nav && S.mode === 'car') && map.getZoom() < 14 && !lite())) applyTerrain(); });
+addEventListener('gps-perf', () => { if (map.style?._loaded && map.getSource('dem')) applyTerrain(); });
 function applyTerrain() {
   // While driving, the road is laid flat (like Google and Apple driving views): draped terrain made far map pieces
   // load 5x slower and shifted roads sideways at piece edges. Hills come back as soon as the trip ends.
   // Street level (zoom 14+) is also laid flat: on phones, draped terrain left the ground near the camera blank in
   // tilted views (roads, names and lights missing). Hills and mountains still show when zoomed out.
-  const on = S.terrain && !(S.nav && S.mode === 'car') && map.getZoom() < 14;
+  const on = S.terrain && !(S.nav && S.mode === 'car') && map.getZoom() < 14 && !lite();
   try { if (!!map.getTerrain() !== on) map.setTerrain(on ? { source: 'dem', exaggeration: 1.3 } : null); } catch {}
-  if (map.getLayer('hillshade')) map.setLayoutProperty('hillshade', 'visibility', S.terrain ? 'visible' : 'none');
+  if (map.getLayer('hillshade')) map.setLayoutProperty('hillshade', 'visibility', S.terrain && lite() < 2 ? 'visible' : 'none');
 }
 
 function addRouteLayers() {
@@ -347,6 +353,8 @@ function colorRoute() {
 const DASH = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0], [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5]];
 let dashStep = -1;
 function flow(ts) {
+  // each step makes the map redraw, so slower devices get still dashes and the loop only runs while a route is up
+  if (!S.route || lite()) return void setTimeout(() => requestAnimationFrame(flow), 500);
   const n = Math.floor(ts / 60) % DASH.length;
   if (n !== dashStep && S.route && map.getLayer('route-flow') && !matchMedia('(prefers-reduced-motion: reduce)').matches) { dashStep = n; map.setPaintProperty('route-flow', 'line-dasharray', DASH[n]); }
   requestAnimationFrame(flow);
@@ -390,10 +398,11 @@ map.once('style.load', () => {
     introDone = true;
   }, 350);
 });
-map.on('moveend', () => {
+let viewT = 0; // while driving the camera "stops" at every picture: write the view to storage at most every 2 s
+map.on('moveend', () => { viewT ||= setTimeout(() => { viewT = 0;
   const c = map.getCenter();
   store.set('view', { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() });
-});
+}, 2000); });
 map.on('rotate', () => { const b = map.getBearing(); $('needle').style.transform = `rotate(${-b}deg)`;
   const c = $('cardinal'); if (c) c.textContent = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((b % 360) + 360) % 360 / 45) % 8]; });
 map.on('error', e => { if (e && e.error && /Failed to fetch|NetworkError/i.test(String(e.error.message))) toast('Offline: showing saved map areas only'); });
@@ -621,7 +630,7 @@ function onPos(p) {
   snapPos();
   meMarker.setLngLat(gliding() ? GL.disp : [S.pos.lng, S.pos.lat]).addTo(map);
   updateHeadingMarker();
-  drawAccuracy();
+  if (!gliding()) drawAccuracy(); // on a drive the gliding car draws its own ring
   showStats();
   if (first) meEl.classList.remove('stale');
   // the last position is kept so a restart (app closed, phone off) opens right where you were: every 3 s while
@@ -668,7 +677,7 @@ function keepRight(pt, brg, off) {
 const laneOff = i => (S.mode === 'car' && S.route?.off) ? S.route.off[Math.max(0, Math.min(S.route.off.length - 1, i ?? 0))] : (S.mode === 'car' ? LANE_OFF : 0);
 window.gpsLaneOff = laneOff;
 function applyLane() { // the route geometry itself is moved into the lane now, so no screen offset
-  for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flow']) if (map.getLayer(id)) map.setPaintProperty(id, 'line-offset', 0);
+  for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flow']) if (map.getLayer(id) && map.getPaintProperty(id, 'line-offset')) map.setPaintProperty(id, 'line-offset', 0);
 }
 /* Smooth corners: the route comes as straight pieces between road points, so each bend is rounded into a curve
    (up to 7 m before and after a turn, less on short pieces), like a real car's path. */
@@ -703,7 +712,7 @@ function laneUpdate(force) {
   const i0 = Math.max(0, (S.routeIdx ?? 0) - 10);
   let i1 = i0, d = 0; while (i1 < n - 1 && d < 1500) { d += gDist(c[i1], c[i1 + 1]); i1++; }
   if (!force && R.doneTo >= i1 && R.raw.slice(i0, i1).every(v => v != null)) return;
-  const src = Object.keys(map.getStyle().sources).find(s => map.getStyle().sources[s].type === 'vector' && /openmaptiles|^ofm|omt/.test(s)) || Object.keys(map.getStyle().sources).find(s => map.getStyle().sources[s].type === 'vector');
+  const all = map.getStyle().sources, vec = Object.keys(all).filter(s => all[s].type === 'vector'), src = vec.find(s => /openmaptiles|^ofm|omt/.test(s)) || vec[0];
   if (!src) return;
   let fs; try { fs = map.querySourceFeatures(src, { sourceLayer: 'transportation' }); } catch { return; }
   let mnx = 180, mny = 90, mxx = -180, mxy = -90;
@@ -748,14 +757,35 @@ function laneUpdate(force) {
   if (!gliding()) setRouteData({ type: 'LineString', coordinates: S.nav && S.routeIdx != null ? routeFrom([S.pos.lng, S.pos.lat], S.routeIdx) : R.lane });
   window.dispatchEvent(new Event('gps-lane'));
 }
+/* Far ahead the route needs far fewer points: every point less than 1 m off the straight line is left out. The route is
+   sent to the map several times a second, and on a long trip the full line was thousands of points each time. */
+function thin(l) {
+  if (l.length < 400) return null;
+  const k = Math.cos(l[0][1] * Math.PI / 180) * 111320, ky = 110540, keep = [0]; let a = 0;
+  for (let b = 2; b < l.length; b++) {
+    const dx = (l[b][0] - l[a][0]) * k, dy = (l[b][1] - l[a][1]) * ky, L = Math.hypot(dx, dy); let off = b - a > 60;
+    for (let i = a + 1; i < b && !off; i++) { const px = (l[i][0] - l[a][0]) * k, py = (l[i][1] - l[a][1]) * ky; off = L < 0.5 ? Math.hypot(px, py) > 1 : Math.abs(px * dy - py * dx) / L > 1; }
+    if (off) { a = b - 1; keep.push(a); }
+  }
+  keep.push(l.length - 1); return keep;
+}
 function laneGeom() { // the route moved sideways into its lane, point by point along the local right-hand normal
   const R = S.route, c = R.geometry.coordinates, n = c.length;
+  R.thin = null;
   if (S.mode !== 'car' || R.trip) { R.lane = c; return; }
   if (!R.off || R.off.length !== n) R.off = new Float32Array(n).fill(LANE_OFF);
   R.lane = c.map((p, i) => { const a = c[Math.max(0, i - 1)], b = c[Math.min(n - 1, i + 1)]; return keepRight(p, gBrg(a, b), R.off[i]); });
 }
 // the route drawn from point pt (already in the lane) onward from route index i
-function routeFrom(pt, i) { const R = S.route; if (!R.lane || R.lane.length !== R.geometry.coordinates.length) laneGeom(); return [pt, ...R.lane.slice(i + 1)]; }
+function routeFrom(pt, i) { const R = S.route; if (!R.lane || R.lane.length !== R.geometry.coordinates.length) laneGeom();
+  const l = R.lane, n = l.length; if (R.thin === null || R.thin === undefined) R.thin = thin(l) || false;
+  if (!R.thin) return [pt, ...l.slice(i + 1)];
+  let j = i + 1, d = 0; while (j < n - 1 && d < 2500) { d += gDist(l[j], l[j + 1]); j++; } // every point for the next 2.5 km
+  const out = [pt]; for (let q = i + 1; q < j; q++) out.push(l[q]);
+  let lo = 0, hi = R.thin.length; while (lo < hi) { const m = (lo + hi) >> 1; if (R.thin[m] < j) lo = m + 1; else hi = m; }
+  if (j < n) out.push(l[j]);
+  for (; lo < R.thin.length; lo++) if (R.thin[lo] > j) out.push(l[R.thin[lo]]);
+  return out; }
 setInterval(() => { if (S.route && S.mode === 'car') laneUpdate(); }, 2500);
 function snapPos() {
   S.snapped = false;
@@ -769,7 +799,7 @@ function snapPos() {
       S.routeIdx = m.i; S.snapped = true; S.snapPt = m.pt;
       if ((S.pos.spd || 0) > 0.5 || S.heading == null || m.d < 15) S.heading = m.brg;
       const lp = keepRight(m.pt, m.brg, laneOff(m.i)); S.pos.lng = lp[0]; S.pos.lat = lp[1];
-      setRouteData({ type: 'LineString', coordinates: routeFrom(lp, m.i) });
+      if (!gliding()) setRouteData({ type: 'LineString', coordinates: routeFrom(lp, m.i) }); // the gliding car trims the route itself
     }
     return;
   }
@@ -844,8 +874,10 @@ function routeBrg(now) {
   GL.rb = b; GL.rbAt = now; return b;
 }
 function glide(now) {
+  if (!(S.nav && S.mode === 'car' && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; GL.sent = null; setTimeout(() => requestAnimationFrame(glide), 150); return; }
   requestAnimationFrame(glide);
-  if (!(S.nav && S.mode === 'car' && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; return; }
+  // slower devices: a steady 30 (or 20) pictures a second leaves room for taps, GPS and the voice
+  const gap = window.gpsPerf?.gap || 0; if (gap && now - GL.last < gap - 6) return;
   const dt = GL.last ? Math.min(0.1, (now - GL.last) / 1000) : 0.016; GL.last = now;
   const pr = predicted(now);
   if (!GL.disp || gDist(GL.disp, pr.pt) > 80) { GL.disp = pr.pt.slice(); GL.hdg = pr.brg ?? routeBrg(now) ?? 0; }
@@ -865,19 +897,26 @@ function glide(now) {
     const under = window.gpsDeckAt(GL.disp[0], GL.disp[1], null) > 2 && !window.gpsDeckAt(GL.disp[0], GL.disp[1], GL.hdg);
     if (under !== GL.under) { GL.under = under; window.gpsRoads3d && window.gpsRoads3d.seeThrough && window.gpsRoads3d.seeThrough(under); } }
   // 4 times a second the route is trimmed to start under the gliding car, and the accuracy ring follows it
-  if (now - (GL.trim || 0) > 250) {
+  if (now - (GL.trim || 0) > (lite() ? 400 : 250)) {
     GL.trim = now;
-    if (pr.on && S.route) setRouteData({ type: 'LineString', coordinates: routeFrom(pr.pt, pr.i) });
+    const still = v < 0.3 && GL.trimmed === S.route; GL.trimmed = S.route; // waiting at a light: nothing to redraw
+    if (pr.on && S.route && !still) setRouteData({ type: 'LineString', coordinates: routeFrom(pr.pt, pr.i) });
     // while driving the accuracy ring only shows when the fix is poor (it hid the road around the car)
-    const src = map.getSource('acc'); if (src) src.setData({ type: 'FeatureCollection', features: (S.pos.acc || 0) > 30 ? [circle(GL.disp[0], GL.disp[1], S.pos.acc)] : [] });
+    const src = map.getSource('acc'), ring = (S.pos.acc || 0) > 30; if (src && (ring || GL.ring !== false)) src.setData({ type: 'FeatureCollection', features: ring ? [circle(GL.disp[0], GL.disp[1], S.pos.acc)] : [] });
+    GL.ring = ring;
   }
   if (car3d && use3d()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg);
   if (S.follow) {
     GL.z = GL.z == null ? map.getZoom() : GL.z + (GL.zoom - GL.z) * (1 - Math.exp(-dt / 1.2));
     // chase camera: locked behind the car (heading up), or north up when chosen with the compass button
     const tp = S.northUp ? 35 : 60; GL.p = GL.p == null ? tp : GL.p + (tp - GL.p) * (1 - Math.exp(-dt / 0.6));
-    map.jumpTo({ center: GL.disp, bearing: S.northUp ? 0 : GL.hdg, pitch: GL.p, zoom: GL.z, padding: { top: Math.round((GL.top || innerHeight * 0.32) * (S.northUp ? 0.45 : 1)), bottom: 0, left: 0, right: 0 } });
-  }
+    const brg = S.northUp ? 0 : GL.hdg, top = Math.round((GL.top || innerHeight * 0.32) * (S.northUp ? 0.45 : 1)), q = GL.sent;
+    // standing still, nothing moves on screen: let the map (and the phone) rest instead of drawing the same picture again
+    if (!q || gDist(q.at, GL.disp) > 0.02 || Math.abs(((brg - q.brg + 540) % 360) - 180) > 0.05 || Math.abs(q.z - GL.z) > 0.001 || Math.abs(q.p - GL.p) > 0.05 || q.top !== top) {
+      GL.sent = { at: GL.disp.slice(), brg, z: GL.z, p: GL.p, top };
+      map.jumpTo({ center: GL.disp, bearing: brg, pitch: GL.p, zoom: GL.z, padding: { top, bottom: 0, left: 0, right: 0 } });
+    }
+  } else GL.sent = null;
 }
 requestAnimationFrame(glide);
 function updateHeadingMarker() {

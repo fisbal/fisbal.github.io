@@ -1,0 +1,147 @@
+/* GPS OS speed guard: measures how fast this device really draws the map and picks the picture quality that keeps
+   it smooth. Four levels, from everything on (0) to the lightest picture (3):
+     0 best      everything
+     1 balanced  a little less sharp, 30 pictures a second, no hills in 3D, no moving dashes
+     2 light     less sharp again, no weather animation, relief shading or trees
+     3 fastest   flat roads and flat buildings, 20 pictures a second
+   Automatic (the default) works in three steps:
+     - the very first start guesses from the memory and graphics chip,
+     - every start then times a few real pictures of the map (the "speed test") and corrects the guess,
+     - while you drive or move the map, the real pictures per second are counted: too few for 8 seconds → one level
+       lighter at once. Going back up only happens at a later start, never in the middle of a trip. */
+(() => {
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('gpsos.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('gpsos.' + k, JSON.stringify(v)); } catch {} }
+};
+const LEVELS = [
+  { ratio: 9, gap: 0, slow: 26, limit: 22 },
+  { ratio: 1.5, gap: 33, slow: 19, limit: 30 },
+  { ratio: 1.2, gap: 33, slow: 15, limit: 42 },
+  { ratio: 1, gap: 50, slow: 0, limit: Infinity }
+]; // sharpness (screen pixels per point), ms between pictures, too slow below this fps, longest picture in the speed test (ms)
+const MANUAL = { best: 0, balanced: 1, light: 2, fast: 3 };
+const WEEK = 7 * 864e5;
+
+/* first start: a guess, corrected by the speed test a few seconds later */
+function guess() {
+  let gpu = '';
+  try {
+    const gl = document.createElement('canvas').getContext('webgl'), x = gl?.getExtension('WEBGL_debug_renderer_info');
+    gpu = gl ? String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '';
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {}
+  if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) return 2;
+  if (/Adreno \(TM\) [3-5]\d\d|Adreno \(TM\) 6[01]\d|Mali-(4|T|G3|G5[127])|PowerVR/i.test(gpu)) return 2;
+  return (navigator.deviceMemory || 8) <= 3 || (navigator.hardwareConcurrency || 8) <= 2 ? 2 : 0;
+}
+let mode = store.get('quality', 'auto'); if (mode !== 'auto' && !(mode in MANUAL)) mode = 'auto';
+let mem = store.get('speed', null); // { level, ms, fps, floor, floorAt }: what was learned about this device
+const auto = () => mem?.level ?? (mem = { level: guess() }).level;
+let level = mode === 'auto' ? auto() : MANUAL[mode], map = null, S = null;
+const keep = () => store.set('speed', mem);
+const floor = () => (mem?.floor && Date.now() - mem.floorAt < WEEK ? mem.floor : 0); // too slow on the road lately: do not go above this
+
+/* ---------- applying a level ---------- */
+const paint0 = new Map(); // layer → its own opacity, to put back
+function dress() { // map layers that depend on the level; called again whenever layers are added
+  if (!map?.style?._loaded) return;
+  for (const id of map.getLayersOrder()) {
+    const l = map.getLayer(id); if (!l || l.type !== 'fill-extrusion') continue;
+    const house = l.sourceLayer === 'building' || id === 'houses-3d', tree = id === 'trees';
+    if (!house && !tree) continue;
+    try {
+      // see-through walls are drawn twice; solid ones once
+      if (!paint0.has(id)) paint0.set(id, map.getPaintProperty(id, 'fill-extrusion-opacity') ?? 1);
+      const want = level ? 1 : paint0.get(id);
+      if (JSON.stringify(map.getPaintProperty(id, 'fill-extrusion-opacity') ?? 1) !== JSON.stringify(want)) map.setPaintProperty(id, 'fill-extrusion-opacity', want);
+      const vis = (tree || S.buildings) && level < (tree ? 2 : 3) ? 'visible' : 'none';
+      if ((map.getLayoutProperty(id, 'visibility') || 'visible') !== vis) map.setLayoutProperty(id, 'visibility', vis);
+    } catch {}
+  }
+  // the map's own flat footprints normally stop where the 3D buildings begin
+  try { const b = map.getLayer('building'); if (b?.type === 'fill') { const max = level > 2 ? 24 : 14; if (b.maxzoom !== max) map.setLayerZoomRange('building', 13, max); } } catch {}
+}
+function apply() {
+  document.documentElement.classList.toggle('lite', level > 0);
+  if (!map) return;
+  const want = Math.min(devicePixelRatio || 1, LEVELS[level].ratio);
+  if (Math.abs(map.getPixelRatio() - want) > 0.01) map.setPixelRatio(want);
+  dress(); dispatchEvent(new Event('gps-perf')); show();
+}
+function set(n) { n = Math.max(0, Math.min(3, n)); if (n === level) return; level = n; if (mode === 'auto') { mem.level = n; keep(); } wins.length = 0; slowRun = 0; apply(); }
+
+/* ---------- the speed test: a few real pictures of the map, timed until the graphics chip has finished them ---------- */
+function time() {
+  const gl = map.painter.context.gl, px = new Uint8Array(4), t = [];
+  for (let i = 0; i < 7; i++) { const a = performance.now(); map.redraw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); t.push(performance.now() - a);
+    if (i > 1 && t[i] > 250) break; } // very slow: no need to make the person wait for all seven
+  return t.slice(1).sort((a, b) => a - b)[t.length > 4 ? 1 : 0]; // the first one only warms up; the best ones show what the chip can do
+}
+function test() {
+  if (mode !== 'auto' || !map || document.hidden || S.nav || map.isMoving()) return false;
+  try {
+    let ms = time();
+    if (ms > LEVELS[level].limit) while (level < 3 && ms > LEVELS[level].limit) { set(level + 1); ms = time(); }
+    else while (level > floor() && ms < LEVELS[level - 1].limit * 0.6) { // clearly fast: try the next nicer picture
+      set(level - 1); const up = time(); if (up > LEVELS[level].limit) { set(level + 1); break; } ms = up; }
+    mem.ms = Math.round(ms); keep(); show(); return true;
+  } catch (e) { console.warn('speed test', e); return true; }
+}
+
+/* ---------- on the road: pictures per second, counted only while the map is moving ---------- */
+const wins = []; let last = 0, sum = 0, n = 0, slowRun = 0, lastDrop = 0;
+function frame() {
+  const now = performance.now(), dt = now - last; last = now;
+  const moving = map.isMoving() || (S.nav && S.follow && S.mode === 'car' && (S.pos?.spd || 0) > 2);
+  if (!moving || document.hidden || dt > 1500 || now < 15000) { if (!moving) sum = n = 0; return; } // a pause, or still starting
+  sum += dt; n++;
+  if (sum < 4000) return;
+  const fps = n * 1000 / sum; sum = n = 0; wins.push(fps); if (wins.length > 30) wins.shift();
+  if (mode !== 'auto') return show();
+  mem.fps = Math.round(fps);
+  slowRun = fps < LEVELS[level].slow ? slowRun + 1 : 0;
+  if (slowRun >= 2 && level < 3 && now - lastDrop > 12000) { lastDrop = now; mem.floor = level + 1; mem.floorAt = Date.now(); set(level + 1); }
+  show();
+}
+function attach(m, s) {
+  map = m; S = s;
+  map.on('render', frame);
+  map.on('style.load', () => { paint0.clear(); setTimeout(dress, 0); });
+  apply();
+  let tries = 0; // when the first picture is complete and nobody is touching the map
+  const go = () => setTimeout(() => { if (!test() && mode === 'auto' && tries++ < 5) map.once('idle', go); }, 1200);
+  map.once('idle', go);
+}
+
+/* ---------- Layers → Speed and picture quality ---------- */
+const fr = () => /^fr/.test(window.gpsI18n?.lang || document.documentElement.lang || '');
+const NAMES = () => fr() ? ['Plus belle image', 'Équilibré', 'Léger', 'Le plus rapide'] : ['Best picture', 'Balanced', 'Light', 'Fastest'];
+let sel = null, note = null, head = null;
+function show() {
+  if (!sel) return;
+  const N = NAMES(), f = wins.length ? Math.round(wins.slice(-3).reduce((a, b) => a + b, 0) / Math.min(3, wins.length)) : mode === 'auto' ? mem?.fps : 0;
+  head.textContent = fr() ? 'Vitesse et qualité d\u2019image' : 'Speed and picture quality';
+  sel.setAttribute('aria-label', head.textContent);
+  [...sel.options].forEach((o, i) => { o.textContent = i ? N[i - 1] : fr() ? 'Automatique' : 'Automatic'; }); sel.value = mode;
+  const using = fr() ? `En cours : ${N[level]}.` : `Now using: ${N[level]}.`;
+  const seen = f ? (fr() ? ` Mesuré en mouvement : ${f} images par seconde.` : ` Measured while moving: ${f} pictures per second.`) : '';
+  note.textContent = (mode === 'auto' ? (fr() ? 'L\u2019appli mesure la vitesse de cet appareil et s\u2019ajuste. ' : 'The app measures this device\u2019s speed and adjusts itself. ') : '') + using + seen;
+}
+function panel() {
+  const at = document.getElementById('vehGrid')?.previousElementSibling; if (!at) return;
+  head = document.createElement('h3'); const row = document.createElement('label'); row.className = 'field'; row.style.display = 'block';
+  sel = document.createElement('select'); sel.id = 'optQuality'; for (const v of ['auto', ...Object.keys(MANUAL)]) sel.append(new Option(v, v)); row.append(sel);
+  note = document.createElement('p'); note.id = 'qualityNote'; note.className = 'muted small';
+  at.before(head, row, note);
+  sel.addEventListener('change', () => { mode = sel.value; store.set('quality', mode); wins.length = 0; slowRun = 0;
+    if (mode === 'auto') { mem = { level: guess() }; keep(); level = mem.level; apply(); map?.once('idle', () => setTimeout(test, 600)); map?.triggerRepaint(); } // measure again from the start
+    else { level = MANUAL[mode]; apply(); } });
+  document.getElementById('btnLayers')?.addEventListener('click', show);
+  document.getElementById('optLang')?.addEventListener('change', () => setTimeout(show, 0));
+  show();
+}
+panel();
+document.documentElement.classList.toggle('lite', level > 0);
+window.gpsPerf = { attach, dress, test, get level() { return level; }, get gap() { return LEVELS[level].gap; }, info: () => ({ mode, level, ...mem, wins: wins.slice(-5).map(x => +x.toFixed(1)) }) };
+})();

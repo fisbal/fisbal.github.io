@@ -582,3 +582,6 @@ body.hudOn #wxRoadAlert{top:calc(var(--hudTop,170px) + 16px + var(--safe-t))}
 /* the search header must not swallow taps on the round buttons beside it */
 #top{pointer-events:none}#top form,#top #results,#top #plDrop,#top #plSmart,#top button,#top input{pointer-events:auto}
 .me.stale{opacity:.55;filter:grayscale(.7)}
+/* slower devices (perf.js): blurring what is behind each panel redraws the map under it every time */
+html.lite *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.lite .me s,html.lite .wxBig,html.lite .wxNow::after{animation:none}

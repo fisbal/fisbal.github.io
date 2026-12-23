@@ -96,7 +96,7 @@ function layers() {
   num('house-nums', 'house-nums', ['get', 'n']);
   // no connection and nothing saved here yet: the numbers inside the saved street map itself
   if (base) num('house-nums-map', base, ['get', 'housenumber'], { 'source-layer': 'housenumber' });
-  shown = ''; push(); drawTarget();
+  shown = ''; push(); drawTarget(); window.gpsPerf?.dress();
 }
 const hereTile = () => { const p = S.nav && S.pos ? [S.pos.lng, S.pos.lat] : map.getCenter().toArray(), [x, y] = tileOf(p[0], p[1]); return TILES.get(Math.floor(x) + '/' + Math.floor(y)); };
 let shown = '';
@@ -233,6 +233,7 @@ body.houseOn #hudThen{display:none}
 body.houseOn #hudAlert,body.houseOn #hudThen:not([hidden])~#hudAlert{top:calc(var(--hudTop,100px) + 118px + var(--safe-t,0px))}
 @media (min-width:760px){#houseHint{left:16px;right:auto;width:420px;box-sizing:border-box;top:calc(var(--hudTop,100px) + 26px + var(--safe-t,0px))}body.houseOn #hudAlert,body.houseOn #hudThen:not([hidden])~#hudAlert{left:16px;top:calc(var(--hudTop,100px) + 126px + var(--safe-t,0px))}body.houseOn #wxRoadAlert{top:calc(var(--hudTop,100px) + 126px + var(--safe-t,0px))}}`;
 document.head.append(css);
+window.gpsPerf?.dress();
 window.gpsHouses = { refine, arriveText, address, get target() { return tgt; }, tiles: TILES };
 if (map.isStyleLoaded()) layers();
 })();
