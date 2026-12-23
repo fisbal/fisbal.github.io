@@ -97,6 +97,8 @@ function add(elements) { // Overpass answer: stop nodes + the roads they stand o
   for (const e of elements) if (e.type === 'node' && e.tags?.highway === 'stop') read(e, by.get(e.id) || []).forEach((s, i) => out.push([e.id + (i ? '/' + i : ''), s]));
   put(out); return out;
 }
+// signs that ship with the app: [id, place, code], the code is explained in factory/gps-world/signs.mjs
+function packed(list) { put(list.map(([id, p, c]) => { const dir = c < 240 ? c * 1.5 : null; return [id, { p, dir, at: dir != null ? go(p, dir + 90, 5.2) : p, w: word(p), hidden: c === 251 }]; })); }
 function put(list) { let n = 0; for (const [id, s] of list) if (!all.has(id)) { all.set(id, s); n++; } if (n) refresh(); }
 
 /* ---------- which ones to show now ---------- */
@@ -143,5 +145,5 @@ map.on('style.load', () => setTimeout(ensure, 350));
 if (map.isStyleLoaded()) ensure(); else map.once('idle', ensure);
 // while driving the map moves every frame: look at most once a second
 let t = 0; map.on('moveend', () => { if (!t) t = setTimeout(() => { t = 0; refresh(); }, 1000); });
-window.gpsStops = { add, put, refresh, word, shown: () => shown, count: () => all.size };
+window.gpsStops = { add, put, packed, refresh, word, shown: () => shown, count: () => all.size };
 })();
