@@ -1,8 +1,8 @@
 /* GPS OS service worker: app shell offline + map tile cache (stale-while-revalidate). */
-const SHELL = 'gpsos-shell-v76', TILES = 'gpsos-tiles-v1', MAX_TILES = 20000;
-const SHELL_FILES = ['./', 'index.html', 'style.css', 'packs.js', 'pack-worker.js', 'worldmap.js', 'world/countries.json', 'app.js', 'offline.js', 'navui.js', 'roads3d.js', 'clipper.js', 'traffic.js', 'tools.js', 'modes.js', 'safety.js', 'places.js', 'watch.js', 'weather.js', 'houses.js', 'houses-worker.js', 'airports.json', 'i18n.js', 'drivelog.js', 'router-worker.js', 'car3d.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'models/ferrari.glb', 'models/walker.glb', 'models/ferrari_ao.png',
+const SHELL = 'gpsos-shell-v77', TILES = 'gpsos-tiles-v1', MAX_TILES = 20000;
+const SHELL_FILES = ['./', 'index.html', 'maplibre-gl.css', 'style.css', 'packs.js', 'pack-worker.js', 'worldmap.js', 'world/countries.json', 'app.js', 'offline.js', 'navui.js', 'roads3d.js', 'clipper.js', 'traffic.js', 'tools.js', 'modes.js', 'safety.js', 'places.js', 'watch.js', 'weather.js', 'houses.js', 'houses-worker.js', 'airports.json', 'i18n.js', 'drivelog.js', 'router-worker.js', 'car3d.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'models/ferrari.glb', 'models/walker.glb', 'models/ferrari_ao.png',
   ...['sport','black','pearl','blue','taxi','police','concept','gclass','jeep','jeepblk','jeepred','holo'].map(k => `models/thumbs/${k}.png`),
-  'https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js', 'https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css'];
+  'https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js'];
 const TILE_HOSTS = ['tiles.openfreemap.org', 'tiles.maps.eox.at', 's3.amazonaws.com', 'fonts.gstatic.com', 'fonts.googleapis.com'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
