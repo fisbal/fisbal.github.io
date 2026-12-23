@@ -1623,7 +1623,7 @@ function turnsAt(R) {
 /* Has the car gone past this turn? true / false, or null when it can't be told (then the distance decides, as before).
    Waiting at the light 20-35 m before a turn is not past it, however weak the GPS fix is. */
 function turnPassed(R, k) {
-  if (S.mode !== 'car' || R.trip || !S.snapped || !S.snapPt || S.routeIdx == null || S.wrong || S.aside || R.steps[k]?.maneuver?.type === 'arrive') return null;
+  if (S.mode !== 'car' || R.trip || !S.snapped || !S.snapPt || S.routeIdx == null || S.aside || R.steps[k]?.maneuver?.type === 'arrive') return null;
   const at = (R.turnAt || (R.turnAt = turnsAt(R)))[k]; if (at == null) return null;
   const on = R.cum[S.routeIdx] + gDist(R.geometry.coordinates[S.routeIdx], S.snapPt) - at;
   return on >= 3 && on < 150;
