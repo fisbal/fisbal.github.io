@@ -88,8 +88,10 @@ function went(dest) { // remember where the person asked to go
 }
 // typed text that matches a saved place ("home", "maison", "marc") shows it first in the search list
 function match(q) {
-  q = q.trim().toLowerCase(); if (q.length < 2) return [];
-  const hit = s => String(s || '').toLowerCase().includes(q);
+  // accents and hyphens do not matter: "872 rue philippe paradis" finds "872 Rue Philippe-Paradis"
+  const plain = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[-\u2019',.\s]+/g, ' ').trim();
+  q = plain(q); if (q.length < 2) return [];
+  const hit = s => plain(s).includes(q);
   return all().filter(p => hit(title(p)) || hit(p.name) || hit(KIND[p.kind].en) || hit(KIND[p.kind].fr) || hit(p.label))
     .slice(0, 4).map(p => ({ name: `${KIND[p.kind].i} ${title(p)}`, addr: [p.name, p.addr].filter(Boolean).join(', ') || L('Saved place', 'Lieu enregistré'), lng: p.lng, lat: p.lat }));
 }

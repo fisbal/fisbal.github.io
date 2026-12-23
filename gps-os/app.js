@@ -999,7 +999,7 @@ $('q').addEventListener('keydown', e => {
 });
 $('searchForm').addEventListener('submit', e => { e.preventDefault(); if (results.length) pick(results[Math.max(sel, 0)]); else search(true); });
 function hideResults() { $('results').hidden = true; results = []; sel = -1; }
-let photonDown = false;
+let photonDown = 0; // when the search server last failed: tried again after 30 s
 async function nominatim(q, c) {
   const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=7&q=${encodeURIComponent(q)}&viewbox=${c.lng - 1},${c.lat + 1},${c.lng + 1},${c.lat - 1}`;
   const j = await (await fetch(url)).json();
@@ -1011,20 +1011,23 @@ async function search(submitted) {
   if (q.length < 2) { hideResults(); return; }
   searchCtl?.abort(); searchCtl = new AbortController();
   const c = S.pos ? { lat: S.pos.lat, lng: S.pos.lng } : map.getCenter();
-  const offline = async () => { const r = await window.gpsOffline?.search(q, c); if (r?.length) { results = r; sel = -1; renderResults(); return true; } return false; };
+  // your own places show at once, before the search server answers, and still show when it does not
+  const mine = window.gpsPlaces?.match(q) || [];
+  if (mine.length) { results = mine; sel = -1; renderResults(); }
+  const offline = async () => { const r = [...mine, ...(await window.gpsOffline?.search(q, c) || [])]; if (r.length) { if ($('q').value.trim() === q) { results = r; sel = -1; renderResults(); } return true; } return false; };
   if (!navigator.onLine) { if (!(await offline())) { results = []; renderResults(); toast('No connection, and no saved area has that name. Download areas in Layers → Offline maps.'); } return; }
-  if (photonDown) { if (submitted) { try { await nominatim(q, c); } catch { if (!(await offline())) toast('Search needs a connection'); } } return; }
+  if (Date.now() - photonDown < 30e3) { if (submitted) { try { await nominatim(q, c); } catch { if (!(await offline())) toast('Search needs a connection'); } } return; }
   const lang = (navigator.language || 'en').slice(0, 2);
   const url = `${PHOTON}/api/?q=${encodeURIComponent(q)}&limit=7&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}${['en', 'de', 'fr', 'it'].includes(lang) ? '&lang=' + lang : ''}`;
   try {
     const r = await fetch(url, { signal: searchCtl.signal });
     const j = await r.json();
-    results = [...(window.gpsPlaces?.match(q) || []), ...(j.features || []).map(f => ({ name: f.properties.name || f.properties.street || q, addr: describe(f.properties), lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], extent: f.properties.extent }))];
+    results = [...mine, ...(j.features || []).map(f => ({ name: f.properties.name || f.properties.street || q, addr: describe(f.properties), lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], extent: f.properties.extent }))];
     sel = -1; renderResults();
   } catch (err) {
     if (err.name === 'AbortError') return;
     if (!navigator.onLine || await offline()) return;
-    photonDown = true; toast('Switching to backup search: press Enter to search');
+    photonDown = Date.now(); toast('Switching to backup search: press Enter to search');
     if (submitted) try { await nominatim(q, c); } catch {}
   }
 }

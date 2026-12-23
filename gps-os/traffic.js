@@ -340,10 +340,11 @@ function addLayers() {
   vis();
 }
 function vis() {
+  const put = (id, x) => { if (map.getLayer(id) && (map.getLayoutProperty(id, 'visibility') || 'visible') !== x) map.setLayoutProperty(id, 'visibility', x); };
   const v = cfg.show ? 'visible' : 'none';
-  for (const id of ['tq-line', 'tq-pt', 'tq-pt-x']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v);
+  for (const id of ['tq-line', 'tq-pt', 'tq-pt-x']) put(id, v);
   const a = S.nav && !askOpen ? 'none' : 'visible';
-  for (const id of ['route-alts', 'route-alts-casing', 'route-alts-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', a);
+  for (const id of ['route-alts', 'route-alts-casing', 'route-alts-label']) put(id, a);
 }
 const qcData = () => fc(qc.feats.map(f => ({ type: 'Feature', properties: { kind: f.kind, id: f.id }, geometry: { type: 'LineString', coordinates: f.coords } })));
 const qcPts = () => fc(qc.feats.map(f => ({ type: 'Feature', properties: { kind: f.kind, id: f.id }, geometry: { type: 'Point', coordinates: f.coords[Math.floor(f.coords.length / 2)] } })));
