@@ -359,7 +359,7 @@ const DASH = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.
 let dashStep = -1;
 function flow(ts) {
   // each step makes the map redraw, so slower devices get still dashes and the loop only runs while a route is up
-  if (!S.route || lite()) return void setTimeout(() => requestAnimationFrame(flow), 500);
+  if (!S.route || lite() || S.nav) return void setTimeout(() => requestAnimationFrame(flow), 500);
   const n = Math.floor(ts / 60) % DASH.length;
   if (n !== dashStep && S.route && map.getLayer('route-flow') && !matchMedia('(prefers-reduced-motion: reduce)').matches) { dashStep = n; map.setPaintProperty('route-flow', 'line-dasharray', DASH[n]); }
   requestAnimationFrame(flow);
@@ -1029,7 +1029,7 @@ function glide(now) {
   requestAnimationFrame(glide);
   // slower devices: a steady 30 (or 20) pictures a second leaves room for taps, GPS and the voice
   const gap = window.gpsPerf?.gap || 0; if (gap && now - GL.last < gap - 6) return;
-  const dt = GL.last ? Math.min(0.1, (now - GL.last) / 1000) : 0.016; GL.last = now;
+  const dt = GL.last ? Math.min(0.1, (now - GL.last) / 1000) : 0.016; GL.last = now; window.gpsPerf?.camera?.();
   const pr = predicted(now);
   if (!GL.disp || gDist(GL.disp, pr.pt) > 80) { GL.disp = pr.pt.slice(); GL.hdg = pr.brg ?? routeBrg(now) ?? 0; }
   const a = 1 - Math.exp(-dt / 0.2);
@@ -1058,7 +1058,7 @@ function glide(now) {
     const src = map.getSource('acc'), ring = (S.pos.acc || 0) > 30; if (src && (ring || GL.ring !== false)) src.setData({ type: 'FeatureCollection', features: ring ? [circle(GL.disp[0], GL.disp[1], S.pos.acc)] : [] });
     GL.ring = ring;
   }
-  if (car3d && use3d()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg);
+  if (car3d && use3d()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg, true);
   if (S.follow && !LOOK.held) {
     GL.z = GL.z == null ? map.getZoom() : GL.z + (GL.zoom - GL.z) * (1 - Math.exp(-dt / 1.2));
     // chase camera: locked behind the car (heading up), or north up when chosen with the compass button

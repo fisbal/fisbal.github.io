@@ -1,6 +1,6 @@
 /* GPS OS speed guard: measures how fast this device really draws the map and picks the picture quality that keeps
    it smooth. Four levels, from everything on (0) to the lightest picture (3):
-     0 best      everything
+     0 best      everything, 30 pictures a second while driving
      1 balanced  a little less sharp, 30 pictures a second, no hills in 3D, no moving dashes
      2 light     less sharp again, no weather animation, relief shading or trees
      3 fastest   flat roads and flat buildings, 20 pictures a second
@@ -15,7 +15,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('gpsos.' + k, JSON.stringify(v)); } catch {} }
 };
 const LEVELS = [
-  { ratio: 9, gap: 0, slow: 26, limit: 22 },
+  { ratio: 9, gap: 33, slow: 21, limit: 22 },
   { ratio: 1.5, gap: 33, slow: 19, limit: 30 },
   { ratio: 1.2, gap: 33, slow: 15, limit: 42 },
   { ratio: 1, gap: 50, slow: 0, limit: Infinity }
@@ -65,7 +65,8 @@ function dress() { // map layers that depend on the level; called again whenever
 function apply() {
   document.documentElement.classList.toggle('lite', level > 0);
   if (!map) return;
-  const want = Math.min(devicePixelRatio || 1, LEVELS[level].ratio);
+  // on automatic, a very sharp screen (3 or more pixels per point) is drawn at 2: hard to tell apart, half the work and heat
+  const want = Math.min(devicePixelRatio || 1, mode === 'auto' ? Math.min(2, LEVELS[level].ratio) : LEVELS[level].ratio);
   if (Math.abs(map.getPixelRatio() - want) > 0.01) map.setPixelRatio(want);
   dress(); dispatchEvent(new Event('gps-perf')); show();
 }
@@ -104,8 +105,21 @@ function frame() {
   if (slowRun >= 2 && level < 3 && now - lastDrop > 12000) { lastDrop = now; mem.floor = level + 1; mem.floorAt = Date.now(); set(level + 1); }
   show();
 }
+/* A real limit on the redraws of a trip. The camera kept to 30 pictures a second, but fading labels and the car asked for
+   more in between, so the map was drawn at every screen refresh (up to 120 a second): a hot phone and an empty battery.
+   Now those wait for the next camera picture. A finger on the map gets every picture. */
+let pass = 0, drawnAt = 0, later = 0;
+function limit() {
+  const real = map.triggerRepaint.bind(map);
+  map.on('render', () => { drawnAt = performance.now(); });
+  map.triggerRepaint = () => {
+    const now = performance.now(), wait = drawnAt + LEVELS[level].gap + 12 - now;
+    if (now < pass || wait <= 0 || !(S.nav && S.follow && S.mode === 'car') || window.LOOK?.held) { clearTimeout(later); later = 0; return real(); }
+    if (!later) later = setTimeout(() => { later = 0; real(); }, wait);
+  };
+}
 function attach(m, s) {
-  map = m; S = s;
+  map = m; S = s; limit();
   map.on('render', frame);
   map.on('style.load', () => { paint0.clear(); setTimeout(dress, 0); });
   apply();
@@ -143,5 +157,5 @@ function panel() {
 }
 panel();
 document.documentElement.classList.toggle('lite', level > 0);
-window.gpsPerf = { attach, dress, test, get level() { return level; }, get gap() { return LEVELS[level].gap; }, info: () => ({ mode, level, ...mem, wins: wins.slice(-5).map(x => +x.toFixed(1)) }) };
+window.gpsPerf = { attach, dress, test, get level() { return level; }, get gap() { return LEVELS[level].gap; }, camera() { pass = performance.now() + 6; }, info: () => ({ mode, level, ...mem, wins: wins.slice(-5).map(x => +x.toFixed(1)) }) };
 })();
