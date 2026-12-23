@@ -29,7 +29,7 @@
 
   const styleName = () => (window.gpsS && window.gpsS.style) || 'streets';
   // every map style with road data gets the 3D roads (the plain satellite photo has no roads to build from)
-  const wanted = () => map.getZoom() >= 15 && styleName() !== 'satellite';
+  const wanted = () => map.getZoom() >= 15 && styleName() !== 'satellite' && !(window.gpsPerf?.level > 2); // the fastest picture keeps the flat roads
 
 /* The geometry engine runs in a background worker (so the car keeps gliding while roads are built); it is plain
    functions with no map access, and also runs in the page if workers are unavailable. */
@@ -726,13 +726,15 @@ function ENGINE() {
     } catch (e) { console.warn(e); return false; }
     return true;
   }
+  // only touched when it really changes: setting it again makes the map prepare every road piece again
+  const show = (id, v) => { try { const want = v ? 'visible' : 'none'; if (map.getLayer(id) && (map.getLayoutProperty(id, 'visibility') || 'visible') !== want) map.setLayoutProperty(id, 'visibility', want); } catch {} };
   function setVisible(v) {
     on = v; window.gpsRoadLift = v ? H : 0;
-    for (const id of ['r3d-mask', 'r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...BRIDGE_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v && !(id === 'r3d-mask' && styleName() === 'hybrid') ? 'visible' : 'none');
+    for (const id of ['r3d-mask', 'r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...BRIDGE_IDS]) show(id, v && !(id === 'r3d-mask' && styleName() === 'hybrid'));
     // the flat ground roads stay underneath as a fallback far away, but their kerb and curb lines would show as
     // extra lines beside the raised slab, so those step aside while the 3D roads are up
     // the flat band drawn under the route is hidden too: it lay on top of the slab and hid its lane lines and kerbs
-    for (const l of map.getStyle().layers) if (/^drv-(kerb|curb|edge)-|^drv-route-asphalt$/.test(l.id)) try { map.setLayoutProperty(l.id, 'visibility', v ? 'none' : 'visible'); } catch {}
+    for (const id of map.getLayersOrder()) if (/^drv-(kerb|curb|edge)-|^drv-route-asphalt$/.test(id)) show(id, !v);
   }
   /* The worker is built from text: the geometry library is fetched by the page and put inside the worker itself.
      (In the Android app the files come from the app package, and a worker's own importScripts request is not
@@ -806,7 +808,9 @@ function ENGINE() {
     }
     return out;
   }
-  map.on('moveend', () => { if (map.getZoom() >= 12 && styleName() !== 'satellite') bridgeTypes(map.getCenter()); });
+  let btAt = 0; // while driving the map "stops" at every picture: once a second is plenty
+  map.on('moveend', () => { const now = performance.now(); if (now - btAt < 1000) return; btAt = now; if (map.getZoom() >= 12 && styleName() !== 'satellite') bridgeTypes(map.getCenter()); });
+  addEventListener('gps-perf', () => { if (!wanted()) { if (on) setVisible(false); } else if (!on) { origin = null; schedule(200); } });
   function run() {
     timer = 0;
     if (!wanted()) { if (on) setVisible(false); return; }
@@ -814,7 +818,7 @@ function ENGINE() {
     if (!ensureLayers()) return;
     const st = map.getStyle(), src = Object.keys(st.sources).find(k => st.sources[k].type === 'vector' && k !== SRC);
     if (!src) return;
-    const c = map.getCenter(), radius = map.getPitch() > 55 ? 650 : 450;
+    const c = map.getCenter(), radius = window.gpsPerf?.level > 1 ? 450 : map.getPitch() > 55 ? 650 : 450;
     const feats = [];
     for (const f of map.querySourceFeatures(src, { sourceLayer: 'transportation' })) {
       const p = f.properties || {}; if (!(CLASSES.includes(p.class) || ((p.class === 'rail' || p.class === 'transit') && p.brunnel === 'bridge')) || p.brunnel === 'tunnel') continue;
@@ -855,13 +859,14 @@ function ENGINE() {
   // weather) refresh every second, and rebuilding all the roads for each of them never let the phone rest.
   map.on('sourcedata', e => { if (e.sourceId !== SRC && e.isSourceLoaded && e.tile && map.getSource(e.sourceId)?.type === 'vector' && wanted()) schedule(700); });
   map.on('style.load', () => { origin = null; on = false; busy = false; pending = null; lastRun = 0; window.gpsRoadLift = 0; schedule(400); });
-  map.on('zoomend', () => schedule(200));
+  // the driving camera changes zoom a little all the time with the speed: only crossing street level (15) needs a rebuild
+  map.on('zoomend', () => { if (wanted() !== !!on || (wanted() && !origin)) schedule(200); });
   let topSrc = null, topFull = false; // nothing on a bridge and nothing drawn: leave the map alone
   // the stretches of the route that run on a bridge, redrawn above the bridge deck (once a second while a route is up)
   setInterval(() => {
     const src = map.getSource('route-top'), R = window.gpsS && window.gpsS.route; if (!src) return;
     // keep the bridges (and the route on them) above the 3D car, which can be re-added after a style change
-    try { const ids = map.getStyle().layers.map(l => l.id), car = ids.findIndex(id => /car/i.test(id) && map.getLayer(id).type === 'custom');
+    try { const ids = map.getLayersOrder(), car = ids.findIndex(id => /car/i.test(id) && map.getLayer(id).type === 'custom');
       if (car > ids.indexOf('r3d-bridge')) for (const id of BRIDGE_IDS) if (map.getLayer(id)) map.moveLayer(id); } catch {}
     const feats = [];
     if (on && R && R.lane && DECKS.length) {

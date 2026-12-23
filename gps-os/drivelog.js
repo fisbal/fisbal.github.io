@@ -20,13 +20,13 @@
     }, err, opt);
   }
   // frames per second and map loading, every 2 s while driving
-  let frames = 0; const tick = () => { frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+  let frames = 0; const tick = () => { if (!S()?.nav) return void setTimeout(tick, 1000); frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
   setInterval(() => {
     const s = S(), m = M(), fps = frames / 2; frames = 0;
     if (!s?.nav || !m) return;
     let tiles = null;
     try { const sc = (m.style.sourceCaches || m.style.tileManagers).openmaptiles; const t = sc._inViewTiles.getAllTiles(); tiles = [t.filter(x => x.state === 'loaded').length, t.length]; } catch {}
-    LOG.perf.push([Date.now(), fps, tiles, +m.getZoom().toFixed(2), Math.round(m.getPitch()), s.stepIdx, s.snapped ? 1 : 0, window.gpsRoads3d ? (window.gpsRoads3d.mode || '-') + (window.gpsRoads3d.on ? '+' : '') : '']);
+    LOG.perf.push([Date.now(), fps, tiles, +m.getZoom().toFixed(2), Math.round(m.getPitch()), s.stepIdx, s.snapped ? 1 : 0, window.gpsRoads3d ? (window.gpsRoads3d.mode || '-') + (window.gpsRoads3d.on ? '+' : '') : '', window.gpsPerf?.level ?? null]);
     if (LOG.perf.length > MAX / 2) LOG.perf.splice(0, LOG.perf.length - MAX / 2);
   }, 2000);
   // the route of each trip

@@ -81,7 +81,8 @@ async function net(url, signal, ms) {
 }
 async function load(url, signal) {
   const m = url.match(TILE), id = m && PK.packFor(+m[1], +m[2], +m[3]), have = id && reg[id];
-  if (have && have.v === latest) { const b = await PK.tile(+m[1], +m[2], +m[3]); if (b) return b; } // up to date: no download needed
+  // up to date, or a slower device: the copy on the phone at once (older packs are renewed in the background)
+  if (have && (have.v === latest || window.gpsPerf?.level)) { const b = await PK.tile(+m[1], +m[2], +m[3]); if (b) return b; }
   let err = null;
   if (navigator.onLine) {
     // a saved copy is waiting: don't hang on a weak signal
@@ -197,7 +198,7 @@ async function run(id) {
     job = { id, n, p: 0 };
     w.onmessage = ({ data }) => { if (data.id !== n) return; alive(); if (data.p != null) { job.p = data.p; paint(); return; } clearTimeout(t); res(data); };
     w.onerror = e => { clearTimeout(t); w.terminate(); worker = null; res({ ok: false, error: e.message || 'worker failed' }); };
-    w.postMessage({ id: n, ...p, tpl, v: latest, conns: 10 });
+    w.postMessage({ id: n, ...p, tpl, v: latest, conns: [10, 4, 2, 2][window.gpsPerf?.level || 0] }); // slower devices save maps gently, so the app stays quick
   });
 }
 const halt = () => { if (job && worker) worker.postMessage({ stop: job.n }); };
@@ -228,9 +229,13 @@ async function work() {
 /* ---- search by name with no connection ---- */
 let names = null;
 const fold = s => /^[\x00-\x7f]*$/.test(s) ? s.toLowerCase() : s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const loadNames = () => names ||= (async () => {
+let namesAt = null; // slower devices keep only the names near you, so they are read again after 40 km
+const loadNames = () => { const here = anchors()[0]; if (names && namesAt && here && km(namesAt, here) > 40) names = null; if (!names) namesAt = window.gpsPerf?.level > 1 && here ? here : null; return names ||= readNames(); };
+const readNames = async () => {
   const seen = new Set(), out = [];
-  for (const id of Object.keys(reg).sort().reverse()) { // streets, then roads, then world
+  // slower devices have little memory: the names near you, plus the cities of the whole world
+  const as = window.gpsPerf?.level > 1 ? anchors() : [], close = id => { const p = parts(id); return p.kind === 'world' || near(mid(p.kind, p.x, p.y), as) < (p.kind === 'streets' ? 80 : 600); };
+  for (const id of Object.keys(reg).filter(id => !as.length || close(id)).sort().reverse()) { // streets, then roads, then world
     const r = await (await caches.open(PK.CACHE)).match('https://gpsos.local/pack/' + id); if (!r) continue;
     try {
       const b = await (await PK.parse(await r.blob())).get('names'); if (!b) continue;
@@ -241,7 +246,7 @@ const loadNames = () => names ||= (async () => {
     } catch {}
   }
   return out;
-})();
+};
 const BIG = { continent: 0, country: 0, state: 5, province: 5, city: 10, town: 45, village: 80 };
 async function search(q, c) {
   const words = fold(q).split(/[\s,-]+/).filter(Boolean), hits = []; if (!words.length) return [];

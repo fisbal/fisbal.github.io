@@ -186,8 +186,9 @@ const flake = (() => { const c = document.createElement('canvas'); c.width = c.h
   gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.42, 'rgba(255,255,255,.95)'); gr.addColorStop(0.58, 'rgba(70,84,110,.22)'); gr.addColorStop(1, 'rgba(70,84,110,0)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32); return c; })();
 const sky = Array.from({ length: 7 }, () => ({ x: Math.random(), y: rand(0.02, 0.2), s: rand(0.6, 1.3), v: rand(0.6, 1.4) }));
 
+addEventListener('gps-perf', () => { if (!(window.gpsPerf?.level > 1)) wake(); });
 let running = false, last = 0, bolt = null, nextBolt = 3;
-function wake() { if (!running && !reduced) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
+function wake() { if (!running && !reduced && !(window.gpsPerf?.level > 1)) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
 function frame(ts) {
   const real = clamp((ts - last) / 1000, 0, 1), dt = Math.min(0.05, real); last = ts;
   if (document.hidden) { running = false; return; }
@@ -198,7 +199,8 @@ function frame(ts) {
   const nav = S.nav ? 0.6 : 1; // keep the road readable while driving
   draw(dt, nav);
   const busy = ['rain', 'snow', 'hail', 'fog', 'dark', 'storm', 'sun', 'cloud'].some(k => FX[k] > 0.02 || target[k] > 0.02);
-  if (busy) requestAnimationFrame(frame); else { running = false; g.clearRect(0, 0, Wpx, Hpx); veil.style.opacity = '0'; }
+  const lv = window.gpsPerf?.level || 0; // slower devices: a calmer sky, then none (the forecast and road warnings stay)
+  if (busy && lv < 2) lv ? setTimeout(() => requestAnimationFrame(frame), 60) : requestAnimationFrame(frame); else { running = false; g.clearRect(0, 0, Wpx, Hpx); veil.style.opacity = '0'; }
 }
 
 function draw(dt, nav) {
@@ -478,7 +480,9 @@ function routeWarn() {
     toast(`${p.ic} ${msg}`, 6000); say(msg); break;
   }
 }
-setInterval(() => { routeWeather(); routeWarn(); if (W.route && !S.route) { W.route = null; map.getSource(RSRC)?.setData(routeFC()); } else map.getSource(RSRC)?.setData(routeFC()); }, 4000);
+let wxSent = {};
+setInterval(() => { routeWeather(); routeWarn(); if (W.route && !S.route) W.route = null;
+  const src = map.getSource(RSRC), d = src && routeFC(), k = d && JSON.stringify(d); if (src && (k !== wxSent.k || src !== wxSent.src)) { src.setData(d); wxSent = { k, src }; } }, 4000); // only when it changed: each update redraws the map
 
 /* ---------------- button + panel ---------------- */
 const fab = document.createElement('button'); fab.id = 'btnWx'; fab.className = 'fab'; fab.title = L('Weather', 'Météo');

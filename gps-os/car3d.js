@@ -227,7 +227,9 @@ function create(map) {
   return {
     layer, st, setKind,
     setSpeed(v) { st.speed = v || 0; },
-    setPose(lng, lat, hdg) { st.lng = lng; st.lat = lat; if (hdg != null) st.hdg = hdg; st.visible = true; map.triggerRepaint(); },
+    setPose(lng, lat, hdg) {
+      if (st.visible && st.lng != null && Math.abs(lng - st.lng) + Math.abs(lat - st.lat) < 1e-7 && (hdg == null || Math.abs(((hdg - st.hdg + 540) % 360) - 180) < 0.05)) return; // same spot: no new picture
+      st.lng = lng; st.lat = lat; if (hdg != null) st.hdg = hdg; st.visible = true; map.triggerRepaint(); },
     hide() { st.visible = false; map.triggerRepaint(); }
   };
 }
