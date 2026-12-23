@@ -34,9 +34,25 @@ async function clear() {
   try { const reg = await navigator.serviceWorker.getRegistration(); (await reg?.getNotifications({ tag: 'gpsos-live' }) || []).forEach(n => n.close()); } catch {}
 }
 const txt = id => ($(id) && !$(id).hidden ? $(id).textContent.trim() : '');
+// the turn as a big colour arrow at the very start of the title: a watch shows it before any text, so the
+// direction is read at a glance (watches show emoji in colour; a drawn picture would need the Android shell)
+function arrow() {
+  const st = S.route?.steps?.[Math.min(S.stepIdx ?? 1, (S.route?.steps?.length || 1) - 1)], m = st?.maneuver || {};
+  const t = m.type || '', d = m.modifier || '';
+  if (t === 'arrive') return '🏁';
+  if (/roundabout|rotary/.test(t)) return '🔄';
+  if (d === 'uturn') return '↩️';
+  if (d === 'sharp left') return '↙️';
+  if (d === 'sharp right') return '↘️';
+  if (d === 'slight left') return '↖️';
+  if (d === 'slight right') return '↗️';
+  if (d === 'left') return '⬅️';
+  if (d === 'right') return '➡️';
+  return st ? '⬆️' : '';
+}
 function live() {
-  const dist = txt('hudDist'), road = txt('hudRoad');
-  const title = [dist, road].filter(Boolean).join(' · ') || 'GPS OS';
+  const dist = txt('hudDist'), road = txt('hudRoad'), a = arrow();
+  const title = ((a ? a + ' ' : '') + [dist, road].filter(Boolean).join(' · ')).trim() || 'GPS OS';
   const more = [txt('hudToward'), txt('hudArr') && `ETA ${txt('hudArr')}`, txt('hudKm') && `${txt('hudKm')} km`].filter(Boolean).join(' · ');
   return { title, more };
 }
