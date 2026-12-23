@@ -374,7 +374,7 @@ for (const id of ['near-pill', 'near-dot']) {
 /* ---------------- panel ---------------- */
 const panel = document.createElement('section'); panel.id = 'nearPanel'; panel.className = 'card'; panel.hidden = true; panel.setAttribute('aria-label', 'Nearby');
 panel.innerHTML = `<div class="npHead"><b id="npTitle"></b><button id="npRefresh" class="npIcon" aria-label="Refresh" title="Refresh">&#8635;</button><button id="npClose" class="npIcon" aria-label="Close">&times;</button></div>
-<div id="npChips" role="tablist"></div><div id="npCtx" class="seg"></div><div id="npOpts"></div><p id="npInfo" class="muted small"></p><ul id="npList"></ul><div id="npDriver" hidden></div>`;
+<div id="npStop" class="npCar" hidden></div><div id="npChips" role="tablist"></div><div id="npCtx" class="seg"></div><div id="npOpts"></div><p id="npInfo" class="muted small"></p><ul id="npList"></ul><div id="npDriver" hidden></div>`;
 document.body.appendChild(panel);
 const fab = document.createElement('button'); fab.id = 'btnNear'; fab.className = 'fab'; fab.title = 'Nearby'; fab.setAttribute('aria-label', 'Nearby: gas, food, parking, driver tools');
 fab.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 3h8a1 1 0 0 1 1 1v7h1a2 2 0 0 1 2 2v3a1 1 0 0 0 2 0V8.4l-2.3-2.3 1.4-1.4 2.6 2.6c.2.2.3.5.3.7v8a3 3 0 0 1-6 0v-3h-1v6h1v2H3v-2h1V4a1 1 0 0 1 1-1Zm1 2v5h6V5H6Z"/></svg>';
@@ -408,7 +408,13 @@ function setCat(k) {
   if (drv) { T.gen++; T.busy = false; T.items = []; draw(); renderDriver(); hotspots(); }
   else search();
 }
+function renderStop() { // the stop of the trip under way, and the way to take it off
+  const v = S.nav && S.route?.stop, el = $('npStop'); el.hidden = !v; if (!v) return;
+  el.innerHTML = `<div class="npRow"><div class="npMain"><small>${L('Next stop', 'Prochain arrêt')}</small><b>${esc(v.name || '')}</b></div><button class="chip">${L('Remove', 'Retirer')}</button></div>`;
+  el.querySelector('button').addEventListener('click', () => { el.hidden = true; window.gpsDropStop?.(); toast(L('Stop removed', 'Arrêt retiré')); });
+}
 function renderCtx() {
+  renderStop();
   const has = !!S.route, opts = [['here', L('Around me', 'Autour de moi')]];
   if (has && T.cat !== 'driver') opts.push(T.cat === 'park' ? ['dest', L('At destination', 'À destination')] : ['route', L('On my route', 'Sur mon trajet')]);
   if (T.ctx !== 'here' && !opts.some(o => o[0] === T.ctx)) T.ctx = 'here';
@@ -540,8 +546,7 @@ async function addStop(it) {
   try {
     const j = await (await fetch(`${ROUTER}${p.lng},${p.lat};${it.lng},${it.lat};${d.lng},${d.lat}?overview=full&geometries=geojson&steps=true`)).json();
     if (j.code !== 'Ok') throw 0;
-    // the stop is not the end of the trip: the screen and the voice call it by its name
-    const a = j.routes[0].legs[0].steps.at(-1); a.stop = true; a.name = it.name; a.text = L(`Arrive at your stop: ${it.name}`, `Arrivée à votre arrêt : ${it.name}`);
+    window.gpsMarkStop?.(j.routes[0], { lng: it.lng, lat: it.lat, name: it.name }); S.backup = null; window.gpsTraffic?.show(null); // kept when the route is made again (app.js)
     window.gpsUseRoute?.(j.routes[0], true); close();
     const extra = Math.max(0, Math.round((j.routes[0].duration - (S.route?.duration || 0)) / 60));
     toast(`${L('Stop added', 'Arrêt ajouté')}: ${it.name}`); say(L(`Stop added: ${it.name}`, `Arrêt ajouté : ${it.name}`));
