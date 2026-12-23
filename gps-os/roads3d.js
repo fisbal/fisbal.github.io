@@ -393,9 +393,18 @@ function ENGINE() {
         const push = q => { const l = o[o.length - 1]; if (!l || Math.hypot(q[0] - l[0], q[1] - l[1]) > 0.05) o.push(q); };
         if (!o.length) push(pt(Math.max(x0, a0))); push(pt(Math.min(x1, a1))); } return o; }; // no zero-length steps: they bend the offset strips
       const band = (line, r0, r1) => { const X = offset(line, r1), Y = offset(line, r0).reverse(), ring = X.concat(Y).map(toLL); ring.push(ring[0]); return [ring]; };
+      // the paint matches the road it carries on from (see paint() below), so the lines run on across the join:
+      // the same edge lines (yellow on the median side of a divided highway), and the same dashed lane lines
+      const dsg = keys[0] === s.ka ? -1 : 1; // which side is the median (left of the traffic) of a one-way road
+      const lanes = Math.max(1, Math.round(2 * rw / 3.5)), divs = [];
+      if (two) { const per = Math.max(1, Math.floor(lanes / 2)), lw = rw / per; for (let k = 1; k < per; k++) divs.push(k * lw, -k * lw); }
+      else for (let j = 1; j < lanes; j++) divs.push((j / lanes - 0.5) * 2 * rw);
       const paintAt = (mk, b) => { // edge lines, and the centre line of a two-way road (double yellow on big roads)
-        mk('bw', rw - 0.35, rw - 0.2, b); mk('bw', -rw + 0.2, -rw + 0.35, b);
-        if (two) { if (rank <= 3) { mk('by', 0.06, 0.18, b); mk('by', -0.18, -0.06, b); } else mk('by', -0.07, 0.07, b); } };
+        const e = rw - 0.3;
+        mk(!two && rank <= 2 ? 'by' : 'bw', dsg * e - 0.075, dsg * e + 0.075, b); mk('bw', -dsg * e - 0.075, -dsg * e + 0.075, b);
+        if (two) { if (rank <= 3) { mk('by', 0.04, 0.16, b); mk('by', -0.16, -0.04, b); } else mk('by', -0.07, 0.07, b); } };
+      const dashAt = (mk, b) => { for (const r of divs) mk('bw', r - 0.075, r + 0.075, b); };
+      const dashOn = d => (d % 12) < 3; // 3 m dash, 9 m gap, like the lane lines on the road
       // sizes follow Canadian highway overpasses (CHBDC S6 / MTO): at least 5.0 m clear under the girders, a
       // ~1.15 m deep concrete girder line under a 0.25 m deck, an 0.85 m concrete barrier wall topped by a steel
       // rail, and a pier of round columns on a cap beam, set between the roads below rather than on them
@@ -410,6 +419,8 @@ function ENGINE() {
         B('bv', -hw - 0.03, hw + 0.03, top - DEPTH, top - DEPTH + 0.14); // a thin violet line along the girders
         rails(B, top);
         paintAt((k, r0, r1, b) => add(k, band(mid, r0, r1), b, b + 0.03), top);
+        if (divs.length) for (let x = d0 - (d0 % 12); x < d1; x += 12) { const a = Math.max(x, d0), b2 = Math.min(x + 3, d1); if (b2 - a < 0.3) continue;
+          const l = sub(a, b2); if (l.length > 1) dashAt((k, r0, r1, b) => add(k, band(l, r0, r1), b, b + 0.03), top); }
         for (let d = d0 + 1.2; d < d1 - 0.6; d += 2.5) { const { c, u, n } = at(d); // rail posts
           for (const sg of [1, -1]) add('br', quad(c, u, n, -0.07, 0.07, sg * (hw - 0.3), sg * (hw - 0.18)), top + 0.85, top + 1.1); }
         // abutment walls where the span meets the embankment (or the bare end when no approach was found)
@@ -438,7 +449,8 @@ function ENGINE() {
           if (h > 0.5) Q('be', -hw - 0.4, hw + 0.4, 0, h - 0.25);
           Q('bd', -hw, hw, Math.max(0, h - 0.25), h);
           if (h > 0.9) rails(Q, h);
-          paintAt((k, r0, r1, b) => add(k, quad(c, u, nn, -hf, hf, r0, r1), b, b + 0.03), h); } };
+          const pk = (k, r0, r1, b) => add(k, quad(c, u, nn, -hf, hf, r0, r1), b, b + 0.03);
+          paintAt(pk, h); if (dashOn(dm)) dashAt(pk, h); } };
       if (dA) ramp(d0 - dA, d0);
       if (dB) ramp(d1, d1 + dB);
       // what kind of bridge this is, from OpenStreetMap's bridge:structure (beam when not tagged)
@@ -697,7 +709,7 @@ function ENGINE() {
       bex('r3d-bridge-pillar', 'bc', N ? '#5d6478' : '#c4c3bd', true);
       bex('r3d-bridge-band', 'bf', N ? '#6e7488' : '#cfcec8', true);
       bex('r3d-bridge-violet', 'bv', N ? '#7b62ff' : '#8f86d9', false);
-      bex('r3d-bridge', 'bd', N ? '#1b2236' : '#4b4f56', true);
+      bex('r3d-bridge', 'bd', N ? '#161d2e' : '#45494f', true); // the same asphalt as the road it joins
       bex('r3d-bridge-side', 'bb', N ? '#8d93a8' : '#dcdbd5', true);
       bex('r3d-bridge-rail', 'br', N ? '#c7cde0' : '#9aa0a8', false);
       // steel, towers and cables in strong contrast so the big bridges read at a glance (day: dark steel against the
@@ -755,23 +767,46 @@ function ENGINE() {
   }
   /* What kind of bridge each one is (beam, truss, arch, suspension, cable-stayed) is not in the map tiles, only in
      OpenStreetMap's own bridge:structure tag, so it is asked from Overpass once per ~2.5 km square and kept. */
+  // Asked once for the whole 3 x 3 block of squares around the map (it used to be nine separate questions, each one
+  // waiting its turn on a busy server), as soon as the map is at street level (zoom 12, before the 3D bridges are
+  // even drawn), and kept on the phone for 60 days so the next time the bridges are whole at once
   const BS = new Map(); // cell -> [{ t, c: [[lng, lat], ...] }] or 'wait'
+  const BT_KEY = 'gpsos.bridgeTypes', BT_AGE = 60 * 864e5;
+  try { const j = JSON.parse(localStorage.getItem(BT_KEY) || '{}'), now = Date.now();
+    for (const k in j) if (now - j[k].t < BT_AGE) BS.set(k, j[k].l); } catch {}
+  const btSave = () => { try { const j = {}, now = Date.now(); let n = 0;
+    for (const [k, v] of BS) if (Array.isArray(v) && n++ < 400) j[k] = { t: v.t || now, l: v };
+    localStorage.setItem(BT_KEY, JSON.stringify(j)); } catch {} };
+  // the big landmark bridges are known in the app itself, so they are whole the very first time, even with no signal
+  // (lines from the OpenStreetMap map tiles; kinds as tagged in OpenStreetMap)
+  const SEED = [
+    { t: 'suspension', c: [[-71.28756, 46.74046], [-71.29315, 46.74979]] }, // Pont Pierre-Laporte (A-73), both decks
+    { t: 'suspension', c: [[-71.29331, 46.74974], [-71.28771, 46.74042]] },
+    { t: 'truss', c: [[-71.29044, 46.74984], [-71.28612, 46.74265], [-71.28551, 46.74163]] } // Pont de Québec (175), cantilever truss
+  ];
   function bridgeTypes(c) {
-    const cx = Math.floor(c.lng * 30), cy = Math.floor(c.lat * 40), out = [];
+    const cx = Math.floor(c.lng * 30), cy = Math.floor(c.lat * 40), miss = [];
+    const out = SEED.filter(b => b.c.some(([lng, lat]) => Math.abs(lng - c.lng) < 0.1 && Math.abs(lat - c.lat) < 0.07));
     for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) {
       const k = x + ':' + y, v = BS.get(k);
-      if (v === undefined && window.gpsOverpass) {
-        BS.set(k, 'wait');
-        const bb = [y / 40, x / 30, (y + 1) / 40, (x + 1) / 30].map(n => n.toFixed(5)).join(',');
-        window.gpsOverpass(`[out:json][timeout:25];way["highway"]["bridge"]["bridge:structure"](${bb});out tags geom;`)
-          .then(r => r.json()).then(j => {
-            const list = (j.elements || []).filter(e => e.geometry).map(e => ({ t: String(e.tags['bridge:structure']).toLowerCase(), c: e.geometry.map(g => [g.lon, g.lat]) }));
-            BS.set(k, list); if (list.length) { origin = null; lastRun = 0; schedule(200); }
-          }).catch(() => setTimeout(() => BS.delete(k), 15000));
-      } else if (Array.isArray(v)) out.push(...v);
+      if (v === undefined) miss.push([x, y, k]); else if (Array.isArray(v)) out.push(...v);
+    }
+    if (miss.length && window.gpsOverpass) {
+      for (const m of miss) BS.set(m[2], 'wait');
+      const x0 = Math.min(...miss.map(m => m[0])), x1 = Math.max(...miss.map(m => m[0])) + 1, y0 = Math.min(...miss.map(m => m[1])), y1 = Math.max(...miss.map(m => m[1])) + 1;
+      const bb = [y0 / 40, x0 / 30, y1 / 40, x1 / 30].map(n => n.toFixed(5)).join(',');
+      window.gpsOverpass(`[out:json][timeout:25];way["highway"]["bridge"]["bridge:structure"](${bb});out tags geom;`)
+        .then(r => r.json()).then(j => {
+          const list = (j.elements || []).filter(e => e.geometry).map(e => ({ t: String(e.tags['bridge:structure']).toLowerCase(), c: e.geometry.map(g => [g.lon, g.lat]) }));
+          const now = Date.now();
+          for (const [x, y, k] of miss) { // each square keeps the bridges that touch it
+            const l = list.filter(b => b.c.some(([lng, lat]) => Math.floor(lng * 30) === x && Math.floor(lat * 40) === y)); l.t = now; BS.set(k, l); }
+          btSave(); if (list.length) { origin = null; lastRun = 0; schedule(200); }
+        }).catch(() => setTimeout(() => { for (const m of miss) if (BS.get(m[2]) === 'wait') BS.delete(m[2]); }, 15000));
     }
     return out;
   }
+  map.on('moveend', () => { if (map.getZoom() >= 12 && styleName() !== 'satellite') bridgeTypes(map.getCenter()); });
   function run() {
     timer = 0;
     if (!wanted()) { if (on) setVisible(false); return; }
