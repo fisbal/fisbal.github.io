@@ -585,3 +585,116 @@ body.hudOn #wxRoadAlert{top:calc(var(--hudTop,170px) + 16px + var(--safe-t))}
 /* slower devices (perf.js): blurring what is behind each panel redraws the map under it every time */
 html.lite *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html.lite .me s,html.lite .wxBig,html.lite .wxNow::after{animation:none}
+
+/* ---------- phone turned sideways ----------
+   The screen is wide but only about 300 px tall, so everything that is stacked upright sits side by side here:
+   one narrow column on the left (turn card on top, trip bar at the bottom), small round buttons on the right edge,
+   and all the rest is road. The camera centres the car in that free part (app.js: drivePad()). */
+@media (orientation:landscape) and (max-height:500px) and (min-width:560px){
+  :root{--lw:clamp(250px,36vw,320px)}
+  /* driving */
+  body #hudTop{top:calc(8px + var(--safe-t));left:8px;right:auto;width:var(--lw);max-height:calc(100vh - 78px);padding:8px 10px;border-radius:18px;display:flex;flex-direction:column}
+  body #hudTop>*{flex:none}
+  body #hudMain{gap:10px}
+  body #hudArrow{width:50px;height:50px;border-radius:13px}
+  body #hudArrow svg{width:42px;height:42px}
+  body #hudDist{font-size:25px}
+  body #hudRoad{font-size:16px}
+  body #hudToward{font-size:12.5px}
+  body #hudSkip{margin-top:4px;padding:3px 8px;font-size:12.5px}
+  body #hudCount{margin-top:3px}
+  body #hudLanes{margin:6px -10px -8px;padding:3px 6px 4px;overflow:hidden}
+  body #hudLanes i{width:32px;height:32px}
+  body #hudLanes i svg{width:27px;height:27px}
+  body #hudJV{flex:0 1 104px;min-height:0;height:104px;width:calc(100% + 20px);margin:8px -10px -8px}
+  body #hudLanes:not([hidden])+#hudJV{margin-top:8px}
+  body #hudBar{left:8px;right:auto;bottom:calc(8px + var(--safe-b));transform:none;width:var(--lw);padding:6px;gap:6px;border-radius:18px}
+  body #hudBar button{width:42px;height:42px}
+  body #hudEnd{padding:0 14px}
+  body #hudEta>b{font-size:19px}
+  body #hudEta span{font-size:12.5px;white-space:nowrap}
+  body #hudEta{overflow:hidden}
+  body #hudSpeed{left:calc(var(--lw) + 18px);right:auto;bottom:calc(8px + var(--safe-b));gap:6px}
+  body #hudSpd{width:56px;height:56px}
+  body #hudSpd b{font-size:21px}
+  body #hudLimit{width:50px}
+  body #hudLimit b{font-size:22px}
+  body #hudThen{top:calc(8px + var(--safe-t));left:calc(var(--lw) + 18px);border-radius:14px}
+  body #hudThen span{max-width:max(90px,calc(100vw - var(--lw) - 396px))}
+  body #hudAlert,body #hudThen:not([hidden])~#hudAlert{top:calc(8px + var(--safe-t));left:auto;right:10px;max-width:calc(100vw - var(--lw) - 36px)}
+  body #hudThen:not([hidden])~#hudAlert{top:calc(50px + var(--safe-t))}
+  body #hudRoadChip{left:calc((100vw + var(--lw) + 100px)/2);bottom:calc(8px + var(--safe-b));max-width:calc(100vw - var(--lw) - 330px);font-size:13px;padding:5px 12px}
+  body.hudOn #tools{top:auto;right:8px;bottom:calc(8px + var(--safe-b));max-height:calc(100vh - 16px)!important}
+  body.hudOn #wxRoadAlert{top:calc(64px + var(--safe-t));bottom:auto;left:calc(var(--lw) + 18px);right:62px;width:auto;max-width:400px;padding:6px 8px;gap:8px;border-radius:16px}
+  body.hudOn #wxRoadAlert .ra-ic{font-size:22px}
+  body.hudOn #wxRoadAlert b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.hudOn #wxRoadAlert small{display:none}
+  body.hudOn #wxRoadAlert .ra-spd{width:40px;height:40px;border-width:4px}
+  body.hudOn #wxRoadAlert .ra-spd b{font-size:15px}
+  body.wxAlertOn #hudRoadChip{visibility:visible}
+  body.hudOn #netBadge{left:calc((100vw + var(--lw))/2);bottom:calc(46px + var(--safe-b))}
+  body #toast,body.hudOn #toast{left:calc((100vw + var(--lw))/2);bottom:calc(46px + var(--safe-b));max-width:calc(100vw - var(--lw) - 140px)}
+  body.hudOn #shiftChip{left:calc(var(--lw) + 18px);bottom:calc(74px + var(--safe-b))}
+  body #wxRadarChip,body.hudOn #wxRadarChip{left:calc(var(--lw) + 18px);bottom:calc(74px + var(--safe-b))}
+  body #beeline,body.hudOn #beeline{top:calc(8px + var(--safe-t));left:calc(var(--lw) + 18px);right:62px;width:auto;transform:none}
+  body #houseHint{top:calc(8px + var(--safe-t));left:calc(var(--lw) + 18px);right:62px;width:auto;padding:6px 12px}
+  body.houseOn #hudAlert,body.houseOn #hudThen:not([hidden])~#hudAlert,body.houseOn #wxRoadAlert{top:calc(98px + var(--safe-t));left:auto}
+  body #askCard{left:8px;right:auto;top:8px;bottom:8px;width:calc(var(--lw) + 30px);margin:0;overflow:auto}
+  body #askCard .askT{font-size:18px}
+  body #askCard button{min-height:52px}
+
+  /* round buttons */
+  .fab{width:42px;height:42px}
+  body #tools{top:calc(8px + var(--safe-t));right:8px;gap:7px;max-height:calc(100vh - 16px)!important}
+
+  /* search: one row across the top */
+  body #top{top:calc(8px + var(--safe-t));left:8px;right:110px;width:auto;max-width:none}
+  body #top form{width:var(--lw);height:44px}
+  body #results,body #plDrop{width:calc(var(--lw) + 60px);max-height:calc(100vh - 70px)}
+  body #plChips{position:absolute;top:3px;left:calc(var(--lw) + 8px);width:auto;max-width:calc(100vw - var(--lw) - 126px);padding:0 2px}
+  body #plSmart{position:fixed;left:calc(var(--lw) + 18px);right:110px;bottom:calc(8px + var(--safe-b));max-width:none;margin:0;padding:8px}
+
+  /* position, place and route card: the left column */
+  body #sheet,body.plSmartOn #sheet{left:8px!important;right:auto;top:auto!important;bottom:calc(8px + var(--safe-b));width:var(--lw);max-height:calc(100vh - 68px)!important;padding:10px 12px 12px;border-radius:18px;overflow:auto}
+  .android body #sheet{padding-bottom:12px}
+  /* choosing or checking a route: the card takes the whole column, the search bar steps aside */
+  body:has(#routeCard:not([hidden])) #top,body:has(#placeCard:not([hidden])) #top{display:none}
+  body:has(#routeCard:not([hidden])) #sheet,body:has(#placeCard:not([hidden])) #sheet{max-height:calc(100vh - 16px)!important}
+  body #sheet .modeSeg button{min-height:42px;font-size:11px}
+  body #modeSeg,body #modeSeg2{margin:0 0 4px}
+  body #routeSum{margin-top:0}
+  body #rTime{font-size:23px}
+  body #rFrom{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body #placeCard h2{font-size:19px}
+  body #placeCard p{margin:0 0 6px}
+  body #placeCard .btnrow button{padding:0 4px;font-size:14.5px}
+  body #routeCard>.btnrow{position:sticky;bottom:-12px;z-index:2;margin:4px -12px 0;padding:6px 12px 10px;background:light-dark(#fff,#141820)}
+  body.neon #routeCard>.btnrow{background:#080c1a}
+  /* the position card is one line; tap it for the details */
+  body:not(.posOpen) #gpsCard>:not(#gpsHead),body:not(.posOpen) #gpsCard:not([hidden])~#credit{display:none}
+  body #gpsHead{cursor:pointer}
+
+  /* panels */
+  body #nearPanel,body #wxPanel,body #safePanel,body #plPanel,body.hudOn #nearPanel{left:8px;right:auto;top:calc(8px + var(--safe-t));bottom:calc(8px + var(--safe-b));width:min(360px,46vw);max-height:none;border-radius:18px}
+  .android body #nearPanel,.android body #wxPanel,.android body #safePanel,.android body #plPanel,.android body #plSet{bottom:8px}
+  body.nearOn #wmAsk,body.wxOn #wmAsk,body.safeOn #wmAsk,body.plOn #wmAsk,body:has(#layerMenu:not([hidden])) #wmAsk{display:none}
+  body.nearOn #top,body.wxOn #top,body.safeOn #top,body.plOn #top{display:none}
+  body #layerMenu,body.nav #layerMenu,body.hudOn #layerMenu{top:calc(8px + var(--safe-t));right:112px;max-height:calc(100vh - 16px)}
+  body.hudOn #layerMenu{right:62px}
+  body #plSet{top:8px;bottom:8px;left:50%;right:auto;transform:translateX(-50%);width:min(440px,70vw);max-height:none}
+  body #plPick{top:calc(60px + var(--safe-t))}
+  body #wmAsk{left:calc(var(--lw) + 18px);right:110px;width:auto;max-width:400px;transform:none;bottom:calc(8px + var(--safe-b));padding:10px 14px}
+}
+@media (orientation:landscape) and (max-height:500px) and (min-width:760px){
+  body #hudThen:not([hidden])~#hudAlert{top:calc(8px + var(--safe-t))}
+}
+@media (orientation:landscape) and (max-height:500px) and (min-width:560px) and (max-width:759px){
+  body.hudOn.wxAlertOn #hudAlert,body.hudOn.wxAlertOn #hudThen:not([hidden])~#hudAlert{top:calc(122px + var(--safe-t))}
+}
+@media (orientation:landscape) and (max-height:500px) and (min-width:560px) and (max-width:720px){
+  body #hudBar button{width:36px;height:42px}
+  body #hudBar{gap:4px}
+  body #hudEnd{padding:0 11px}
+  body #hudEta span{font-size:12px}
+  body #hudRoadChip{display:none}
+}

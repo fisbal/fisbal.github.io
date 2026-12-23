@@ -209,6 +209,7 @@ async function search() {
 // show the results on the part of the map the panel does not cover
 function pad() {
   const r = panel.getBoundingClientRect(), wide = innerWidth >= 760;
+  if (window.gpsSide?.()) return { top: 50, bottom: 30, left: r.right + 30, right: 120 };
   return wide ? { top: 90, bottom: 60, left: r.right + 30, right: 80 } : { top: 100, bottom: innerHeight - r.top + 30, left: 40, right: 76 };
 }
 function unfollow() { S.follow = false; $('btnLocate')?.classList.remove('follow'); }
