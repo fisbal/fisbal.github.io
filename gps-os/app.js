@@ -903,7 +903,13 @@ function fitRoute(o) {
 /* The moment the screen changes size, the driving camera gets the spacing of the new size, before anything is drawn.
    With the upright spacing kept on a sideways screen the low camera looked past the horizon and asked for about 2,300
    tiles per layer instead of 17: the map froze when the phone was turned during a trip. */
-addEventListener('resize', () => { GL.sent = null; if (S.nav) try { map.setPadding(drivePad()); } catch {} });
+addEventListener('resize', () => { GL.sent = null; if (S.nav) try { fitMap(); map.setPadding(drivePad()); } catch {} });
+/* The same happens the other way (sideways back to upright): the spacing of the tall screen on a map that is still
+   short froze the app for 15 s. So the map always takes its new size first, with no spacing, and the spacing after. */
+function fitMap() {
+  const c = map.getContainer(), t = map.transform; if (!c.clientWidth || !c.clientHeight || (Math.abs(c.clientWidth - t.width) < 2 && Math.abs(c.clientHeight - t.height) < 2)) return;
+  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); map.resize();
+}
 // turning the phone: the car or the planned route comes back into the part of the screen that is free now
 SIDE.addEventListener('change', () => setTimeout(() => {
   map.resize();
@@ -1010,7 +1016,7 @@ function glide(now) {
     GL.z = GL.z == null ? map.getZoom() : GL.z + (GL.zoom - GL.z) * (1 - Math.exp(-dt / 1.2));
     // chase camera: locked behind the car (heading up), or north up when chosen with the compass button
     const tp = S.northUp ? 35 : 60; GL.p = GL.p == null ? tp : GL.p + (tp - GL.p) * (1 - Math.exp(-dt / 0.6));
-    const pad = drivePad(); pad.top = Math.round(pad.top * (S.northUp ? 0.45 : 1)); // from the screen as it is now, never a stored value (see the resize note above)
+    fitMap(); const pad = drivePad(); pad.top = Math.round(pad.top * (S.northUp ? 0.45 : 1)); // from the screen as it is now, never a stored value (see the resize note above)
     const brg = S.northUp ? 0 : GL.hdg, q = GL.sent, room = [pad.top, pad.left, pad.right, innerWidth, innerHeight].join();
     // standing still, nothing moves on screen: let the map (and the phone) rest instead of drawing the same picture again
     if (LOOK.back || !q || gDist(q.at, GL.disp) > 0.02 || Math.abs(((brg - q.brg + 540) % 360) - 180) > 0.05 || Math.abs(q.z - GL.z) > 0.001 || Math.abs(q.p - GL.p) > 0.05 || q.room !== room) {
