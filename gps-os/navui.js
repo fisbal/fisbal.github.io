@@ -270,12 +270,15 @@ function limitOf(ways, p, brg, name, ref) {
     return best;
   }).filter(Boolean).sort((a, b) => a.s - b.s);
   if (!L.length) return null;
+  // two roads side by side, none known by name, with different limits: say nothing rather than guess
+  if (!same(L[0].t) && L.some(x => x.turn <= 40 && x.s - L[0].s < 8 && x.t.maxspeed !== L[0].t.maxspeed)) return null;
   const own = parseMax(L[0].t.maxspeed); if (own) return own;
   const mine = L[0].t, sib = L.find(x => x.turn <= 40 && x.t.maxspeed && x.t.highway === mine.highway && ((mine.name && x.t.name === mine.name) || (!mine.name && mine.ref && x.t.ref === mine.ref)));
   return sib ? parseMax(sib.t.maxspeed) : null;
 }
 async function lookupLimit(lat, lng) {
   if (window.gpsS?.mode !== 'car') { SPD.limit = null; return; } // speed limits are for drivers (not walkers, riders or planes)
+  if (SPD.limit && SPD.okAt && hav([lng, lat], SPD.okAt) > 600) SPD.limit = null; // no signal or a slow server: an old limit goes away
   if (SPD.busy || !navigator.onLine) return;
   const S = window.gpsS, st = S.route?.steps?.[(S.stepIdx || 1) - 1] || {}, road = (st.name || '') + '|' + (st.ref || '');
   const age = Date.now() - SPD.t;
@@ -286,7 +289,7 @@ async function lookupLimit(lat, lng) {
     const r = await ovp(q);
     const j = await r.json(); const ways = j.elements || [];
     SPD.limit = limitOf(ways, [lng, lat], roadHeading(S), st.name || '', st.ref || ''); SPD.okAt = [lng, lat];
-  } catch { if (SPD.okAt && hav([lng, lat], SPD.okAt) > 400) SPD.limit = null; } // no limit shown rather than an old one
+  } catch { /* no limit shown rather than a guess; an old one is cleared above */ }
   SPD.busy = false; drawSpeed();
 }
 function drawSpeed() {
@@ -580,7 +583,7 @@ function update(dist) {
   $('hudMin').textContent = remT >= 3600 ? `${Math.floor(remT / 3600)}:${String(Math.round(remT % 3600 / 60)).padStart(2, '0')}` : Math.max(1, Math.round(remT / 60));
   $('hudMinU').textContent = remT >= 3600 ? 'hr' : 'min';
   $('hudKm').textContent = remD >= 10000 ? Math.round(remD / 1000) : (remD / 1000).toFixed(1);
-  if (S.pos) { drawSpeed(); lookupLimit(S.pos.lat, S.pos.lng); }
+  if (S.pos) { lookupLimit(S.pos.lat, S.pos.lng); drawSpeed(); }
   if (r !== routeRef) { routeRef = r; loadAlerts(); }
   checkAlerts();
   document.body.style.setProperty('--hudTop', $('hudTop').offsetHeight + 'px');
@@ -617,7 +620,7 @@ addEventListener('gps-follow', e => {
   $('hud').classList.toggle('looking', !e.detail);
 });
 
-window.gpsHud = { limitOf, start, stop, update, alerts: () => AL.list, paint: () => PAINT, topPad: () => ($('hud').hidden ? 260 : $('hudTop').offsetHeight + 60), arrowSVG, maneuverSVG };
+window.gpsHud = { limitOf, lookupLimit, SPD, start, stop, update, alerts: () => AL.list, paint: () => PAINT, topPad: () => ($('hud').hidden ? 260 : $('hudTop').offsetHeight + 60), arrowSVG, maneuverSVG };
 }
 
 /* Every real traffic light on the map (OpenStreetMap highway=traffic_signals), not only along a route:
