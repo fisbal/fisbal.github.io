@@ -684,7 +684,7 @@ window.gpsHud = { limitOf, lookupLimit, SPD, start, stop, update, alerts: () => 
   const tile = (lng, lat, z) => { const n = 2 ** z, r = lat * Math.PI / 180; return [Math.floor((lng + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n)]; };
   const bounds = (x, y, z) => { const n = 2 ** z, lon = v => v / n * 360 - 180, lat = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI; return [lat(y + 1), lon(x), lat(y), lon(x + 1)]; };
   // squares already seen are kept on the device: instant next time, and there without a signal
-  const KEEP = 'gpsos-signs', url = k => 'https://gpsos.local/signs/1/' + k, MONTH = 30 * 864e5;
+  const KEEP = 'gpsos-signs', url = k => 'https://gpsos.local/signs/2/' + k, MONTH = 30 * 864e5;
   function use(k, d, save) {
     let n = 0; for (const [id, p] of d.lights) if (!pts.has(id)) { pts.set(id, p); n++; }
     if (n) flush();
@@ -699,13 +699,33 @@ window.gpsHud = { limitOf, lookupLimit, SPD, start, stop, update, alerts: () => 
     try { const r = await (await caches.open(KEEP)).match(url(k)); if (!r) return false;
       const d = await r.json(); use(k, d); window.gpsStops?.put(d.stops); return Date.now() - d.at < MONTH; } catch { return false; }
   }
+  /* All of Canada ships inside the app (world/signs.pack, made by factory/gps-world/signs.mjs): same signs on every phone,
+     no signal needed, and no question to the busy free server. The rest of the world still comes from there. */
+  let pack = null;
+  const openPack = () => pack ||= (async () => {
+    const r = await fetch('world/signs.pack'); if (!r.ok) throw new Error('signs missing');
+    let b = new Uint8Array(await r.arrayBuffer());
+    if (b[0] === 0x1f && b[1] === 0x8b) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    if (String.fromCharCode(...b.subarray(0, 4)) !== 'GSG1') throw new Error('signs damaged');
+    const [n, c] = new Uint32Array(b.buffer, 4, 2), o = 12 + c * 4;
+    return { n, cells: new Set(new Uint32Array(b.buffer, 12, c)), x: new Int32Array(b.buffer, o, n), y: new Int32Array(b.buffer, o + n * 4, n), k: b.subarray(o + n * 8) };
+  })().catch(e => { console.warn('signs', e); setTimeout(() => { pack = null; }, 60000); return null; });
+  async function builtIn(k) { // true = this square is complete in the app
+    const P = await openPack(); if (!P) return false;
+    const [x, y] = k.split('/').map(Number); if (!P.cells.has((x >> 4) * 1024 + (y >> 4))) return false;
+    const key = i => { const t = tile(P.x[i] / 1e6, P.y[i] / 1e6, 14); return t[0] * 16384 + t[1]; }, want = x * 16384 + y;
+    let a = 0, b = P.n; while (a < b) { const m = (a + b) >> 1; if (key(m) < want) a = m + 1; else b = m; }
+    const lights = [], stops = [];
+    for (; a < P.n && key(a) === want; a++) { const p = [P.x[a] / 1e6, P.y[a] / 1e6]; if (P.k[a] === 255) lights.push(['b' + a, p]); else stops.push(['b' + a, p, P.k[a]]); }
+    use(k, { lights }); window.gpsStops?.packed(stops); return true;
+  }
   async function load() {
     if (map.getZoom() < 14.5 || busy) return;
     const c = map.getCenter(), b = map.getBounds(), want = [];
     for (const p of [[c.lng, c.lat], [b.getWest(), b.getNorth()], [b.getEast(), b.getNorth()], [b.getWest(), b.getSouth()], [b.getEast(), b.getSouth()]]) {
       const [x, y] = tile(p[0], p[1], 14), k = x + '/' + y; if (!done.has(k) && !want.includes(k)) want.push(k);
     }
-    busy++; try { for (const k of want) if (await saved(k)) done.add(k); } finally { busy--; }
+    busy++; try { for (const k of want) if (await builtIn(k) || await saved(k)) done.add(k); } finally { busy--; }
     if (!navigator.onLine) return;
     for (const k of want.filter(k => !done.has(k)).slice(0, 3)) {
       done.add(k); busy++;
@@ -713,7 +733,7 @@ window.gpsHud = { limitOf, lookupLimit, SPD, start, stop, update, alerts: () => 
       try {
         // traffic lights, plus stop signs with the roads they stand on (to know which way each sign faces)
         const q = `[out:json][timeout:20];node[highway=traffic_signals](${bb});out 2000;node[highway=stop](${bb})->.s;.s out 2000;way(bn.s)[highway];out body geom;`;
-        const j = await (await window.gpsOverpass(q)).json();
+        const j = await (await window.gpsOverpass(q)).json(); if (j.remark) throw new Error(j.remark); // the server gave up half way: ask again, never keep it as "no signs here"
         const lights = (j.elements || []).filter(e => e.type === 'node' && e.tags?.highway === 'traffic_signals').map(e => [e.id, [e.lon, e.lat]]);
         use(k, { lights, stops: window.gpsStops?.add(j.elements || []) || [] }, true);
       } catch { done.delete(k); } finally { busy--; }
