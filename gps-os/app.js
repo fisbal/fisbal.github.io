@@ -1543,7 +1543,7 @@ function navTick() {
     // Time to the turn: live speed, or the road's own average speed from the route when slow or unknown.
     const prev = r.steps[S.stepIdx - 1], vRoad = prev && prev.duration > 0 ? prev.distance / prev.duration : 13.9;
     const v = (S.pos.spd || 0) > 3 ? S.pos.spd * 0.7 + vRoad * 0.3 : vRoad, secs = d / Math.max(2, v);
-    const nth = skipCount(step, prev, d), isExit = /ramp|exit/.test(step.maneuver.type) || !!step.exits || /motorway|trunk/.test(prev?.intersections?.[0]?.classes?.join() || '');
+    const nth = step.maneuver.type === 'end of road' ? 0 : skipCount(step, prev, d), /* the road ends there: no wrong street to take */ isExit = /ramp|exit/.test(step.maneuver.type) || !!step.exits || /motorway|trunk/.test(prev?.intersections?.[0]?.classes?.join() || '');
     const skip = nth ? (I0 => I0 ? I0.t('skip')(nth, isExit) : `Not the first ${isExit ? 'exit' : 'street'}: take the ${['', '', 'second', 'third', 'fourth'][nth]} one`)(window.gpsI18n) : '';
     S.toStep = { d, secs, skip };
     showStep(d);
@@ -1552,7 +1552,7 @@ function navTick() {
     const tell = (key, txt) => { if (!S.spoken[S.stepIdx + key]) { S.spoken[S.stepIdx + key] = 1; say(txt); } };
     const sx = skip ? '. ' + skip : '';
     // at the end: which side of the street the house is on, and its number (houses.js)
-    const door = step.maneuver.type === 'arrive' && !r.trip && window.gpsHouses?.arriveText() || '', dx = door ? '. ' + door : '';
+    const door = step.maneuver.type === 'arrive' && !step.stop && !r.trip && window.gpsHouses?.arriveText() || '', dx = door ? '. ' + door : '';
     if (d < MD[0]) tell('now', door || stepText(step));
     else if (d < MD[1] && secs > 25) tell('soon', inTxt(fmtDist(d), stepText(step)) + sx + dx);
     else if (d < MD[1]) { S.spoken[S.stepIdx + 'soon'] = 1; tell('last', inTxt(fmtDist(d), stepText(step)) + sx + dx); }

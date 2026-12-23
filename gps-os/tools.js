@@ -27,6 +27,8 @@ const toast = (m, ms) => window.gpsToast?.(m, ms);
 const say = t => { if (S.voice) window.gpsSay?.(t); };
 const ROUTER = 'https://routing.openstreetmap.de/routed-car/route/v1/driving/';
 const REGIE = 'https://regieessencequebec.ca/stations.geojson.gz';
+// the same official file, copied by GitHub every half hour (.github/workflows/gas-prices.yml), for phones that can't open the first address
+const REGIE2 = 'https://raw.githubusercontent.com/fisbal/fisbal.github.io/gas-prices/stations.geojson.gz';
 
 /* ---------------- categories ---------------- */
 const CATS = [
@@ -149,17 +151,22 @@ function openNow(oh, d = new Date()) {
 let regie = null, regieAt = 0, regieTried = 0;
 const fuelKey = t => /bio/i.test(t) ? 'bio' : /diesel/i.test(t) ? 'dsl' : /sup|prem|plus|inter/i.test(t) ? 'sup' : /gul|reg|ordin/i.test(t) ? 'reg' : t.toLowerCase();
 const FUELS = { reg: ['Regular', 'Ordinaire'], sup: ['Super', 'Super'], dsl: ['Diesel', 'Diesel'], bio: ['Biodiesel', 'Biodiesel'] };
+async function regieFile(url) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 12000);
+  try {
+    const r = await fetch(url, { cache: 'no-store', signal: ac.signal }); if (!r.ok) throw new Error(r.status);
+    const buf = new Uint8Array(await r.arrayBuffer());
+    const g = JSON.parse(buf[0] === 0x1f && buf[1] === 0x8b ? await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text() : new TextDecoder().decode(buf));
+    if (!g.features?.length) throw new Error('empty');
+    return g;
+  } finally { clearTimeout(t); }
+}
 async function loadRegie(force) {
   if (regie && !force && Date.now() - regieAt < 10 * 60e3) return regie;
-  if (!force && !regie && Date.now() - regieTried < 60e3) return null;
+  if (!force && !regie && Date.now() - regieTried < 15e3) return null;
   regieTried = Date.now();
   try {
-    const r = await fetch(REGIE, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status);
-    const buf = new Uint8Array(await r.arrayBuffer());
-    let txt;
-    if (buf[0] === 0x1f && buf[1] === 0x8b && 'DecompressionStream' in window) txt = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-    else txt = new TextDecoder().decode(buf);
-    const g = JSON.parse(txt);
+    let g; try { g = await regieFile(REGIE); } catch (e) { console.warn('gas prices: main address failed', e); g = await regieFile(REGIE2); }
     const list = [];
     for (const f of g.features || []) {
       const c = f.geometry?.coordinates; if (!c) continue;
@@ -533,6 +540,8 @@ async function addStop(it) {
   try {
     const j = await (await fetch(`${ROUTER}${p.lng},${p.lat};${it.lng},${it.lat};${d.lng},${d.lat}?overview=full&geometries=geojson&steps=true`)).json();
     if (j.code !== 'Ok') throw 0;
+    // the stop is not the end of the trip: the screen and the voice call it by its name
+    const a = j.routes[0].legs[0].steps.at(-1); a.stop = true; a.name = it.name; a.text = L(`Arrive at your stop: ${it.name}`, `Arrivée à votre arrêt : ${it.name}`);
     window.gpsUseRoute?.(j.routes[0], true); close();
     const extra = Math.max(0, Math.round((j.routes[0].duration - (S.route?.duration || 0)) / 60));
     toast(`${L('Stop added', 'Arrêt ajouté')}: ${it.name}`); say(L(`Stop added: ${it.name}`, `Arrêt ajouté : ${it.name}`));

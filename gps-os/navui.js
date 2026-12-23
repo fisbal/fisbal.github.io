@@ -16,7 +16,7 @@ let ovpFirst = 0;
 async function ovp(q) {
   for (let n = 0; n < OVP.length; n++) {
     const i = (ovpFirst + n) % OVP.length;
-    try { const r = await fetch(OVP[i], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    try { const r = await fetch(OVP[i], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout?.(25000) }); // a stuck server must not block the next question
       if (r.ok) { ovpFirst = i; return r; } } catch {}
   }
   throw new Error('overpass unavailable');
@@ -237,26 +237,56 @@ function showJV(s, idx) {
 }
 
 /* ---------- speed ---------- */
-const SPD = { limit: null, at: null, t: 0, busy: false };
+const SPD = { limit: null, at: null, t: 0, busy: false, road: null, okAt: null };
 function parseMax(v) {
   if (!v) return null; v = String(v).trim();
   const m = v.match(/^(\d+)\s*(mph)?/i); if (m) return { n: +m[1], mph: !!m[2] };
   const zone = { 'CA:urban': 50, 'CA:rural': 80, 'US:urban': 25, 'CA:ON:urban': 50, 'CA:ON:rural': 80, 'CA:QC:urban': 50 }[v];
   return zone ? { n: zone, mph: v.startsWith('US') } : null;
 }
+// the way the car's road runs here: the route's own line when on it, else the driving direction
+function roadHeading(S) {
+  const c = S.route?.geometry?.coordinates, i = S.routeIdx;
+  if (S.snapped && i != null && c?.[i + 1]) return bearing(c[i], c[i + 1]);
+  return (S.pos?.spd || 0) > 3 && S.pos.hdg != null && !isNaN(S.pos.hdg) ? S.pos.hdg : null;
+}
+function bearing(a, b) { return (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 180 / Math.PI + 360) % 360; }
+/* The limit of the road the car is ON. Near an overpass, a ramp or a crossing several roads are within a few metres (a 100 km/h
+   autoroute over a 50 km/h boulevard): the closest one that runs the same way, by name first, is ours. If that road has no
+   limit on the map, another piece of the same road may tell it; a neighbour never does. */
+function limitOf(ways, p, brg, name, ref) {
+  const k = Math.cos(p[1] * Math.PI / 180) * 111320, ky = 110540, same = t => (name && t.name === name) || (!!ref && !!t.ref && ref.split(/\s*;\s*/).some(r => t.ref.split(/\s*;\s*/).includes(r)));
+  const L = ways.map(w => {
+    const g = w.geometry || [], t = w.tags || {}; let best = null;
+    for (let i = 0; i < g.length - 1; i++) {
+      if (!g[i] || !g[i + 1]) continue;
+      const ax = (g[i].lon - p[0]) * k, ay = (g[i].lat - p[1]) * ky, dx = (g[i + 1].lon - g[i].lon) * k, dy = (g[i + 1].lat - g[i].lat) * ky, q = dx * dx + dy * dy;
+      const f = q ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / q)) : 0, d = Math.hypot(ax + f * dx, ay + f * dy);
+      let turn = 0;
+      if (brg != null) { turn = Math.abs(((bearing([g[i].lon, g[i].lat], [g[i + 1].lon, g[i + 1].lat]) - brg + 540) % 360) - 180); if (t.oneway === '-1') turn = 180 - turn; else if (t.oneway !== 'yes' && t.highway !== 'motorway') turn = Math.min(turn, 180 - turn); }
+      const s = d + (turn > 40 ? 45 : turn / 4) - (same(t) ? 20 : 0);
+      if (!best || s < best.s) best = { s, turn, t };
+    }
+    return best;
+  }).filter(Boolean).sort((a, b) => a.s - b.s);
+  if (!L.length) return null;
+  const own = parseMax(L[0].t.maxspeed); if (own) return own;
+  const mine = L[0].t, sib = L.find(x => x.turn <= 40 && x.t.maxspeed && x.t.highway === mine.highway && ((mine.name && x.t.name === mine.name) || (!mine.name && mine.ref && x.t.ref === mine.ref)));
+  return sib ? parseMax(sib.t.maxspeed) : null;
+}
 async function lookupLimit(lat, lng) {
   if (window.gpsS?.mode !== 'car') { SPD.limit = null; return; } // speed limits are for drivers (not walkers, riders or planes)
   if (SPD.busy || !navigator.onLine) return;
-  if (SPD.at && Date.now() - SPD.t < 20000 && hav([lng, lat], SPD.at) < 250) return;
-  SPD.busy = true; SPD.t = Date.now(); SPD.at = [lng, lat];
+  const S = window.gpsS, st = S.route?.steps?.[(S.stepIdx || 1) - 1] || {}, road = (st.name || '') + '|' + (st.ref || '');
+  const age = Date.now() - SPD.t;
+  if (SPD.at && age < (road !== SPD.road ? 3000 : 20000) && hav([lng, lat], SPD.at) < 250) return; // a new road is asked at once
+  SPD.busy = true; SPD.t = Date.now(); SPD.at = [lng, lat]; SPD.road = road;
   try {
-    const q = `[out:json][timeout:8];way(around:18,${lat.toFixed(6)},${lng.toFixed(6)})[highway][maxspeed];out tags 4;`;
+    const q = `[out:json][timeout:8];way(around:25,${lat.toFixed(6)},${lng.toFixed(6)})[highway][highway!~"^(footway|path|cycleway|steps|pedestrian|corridor|proposed|construction)$"];out geom 25;`;
     const r = await ovp(q);
     const j = await r.json(); const ways = j.elements || [];
-    const name = (window.gpsS?.route?.steps?.[(window.gpsS.stepIdx || 1) - 1]?.name) || '';
-    const w = ways.find(x => name && x.tags.name === name) || ways[0];
-    SPD.limit = w ? parseMax(w.tags.maxspeed) : null;
-  } catch { /* no limit shown rather than a guess */ }
+    SPD.limit = limitOf(ways, [lng, lat], roadHeading(S), st.name || '', st.ref || ''); SPD.okAt = [lng, lat];
+  } catch { if (SPD.okAt && hav([lng, lat], SPD.okAt) > 400) SPD.limit = null; } // no limit shown rather than an old one
   SPD.busy = false; drawSpeed();
 }
 function drawSpeed() {
@@ -554,6 +584,7 @@ function update(dist) {
   if (r !== routeRef) { routeRef = r; loadAlerts(); }
   checkAlerts();
   document.body.style.setProperty('--hudTop', $('hudTop').offsetHeight + 'px');
+  document.body.classList.toggle('thenOn', !!thenOn);
 }
 function start() {
   routeRef = window.gpsS?.route; loadAlerts(); $('hud').hidden = false; document.body.classList.add('hudOn');
@@ -586,7 +617,7 @@ addEventListener('gps-follow', e => {
   $('hud').classList.toggle('looking', !e.detail);
 });
 
-window.gpsHud = { start, stop, update, alerts: () => AL.list, paint: () => PAINT, topPad: () => ($('hud').hidden ? 260 : $('hudTop').offsetHeight + 60), arrowSVG, maneuverSVG };
+window.gpsHud = { limitOf, start, stop, update, alerts: () => AL.list, paint: () => PAINT, topPad: () => ($('hud').hidden ? 260 : $('hudTop').offsetHeight + 60), arrowSVG, maneuverSVG };
 }
 
 /* Every real traffic light on the map (OpenStreetMap highway=traffic_signals), not only along a route:
