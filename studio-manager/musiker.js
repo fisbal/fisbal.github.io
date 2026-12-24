@@ -2,7 +2,7 @@
 // Pictures and clips can come from Google's engines on the person's own key; the price is on every button that spends.
 const TRANS = { fade: 'Dissolve', cut: 'Cut', dark: 'Through black', flash: 'Light flash', slide: 'Slide', zoom: 'Zoom through' }, FILTER = { none: 'Natural', warm: 'Warm gold', cool: 'Cool blue', mono: 'Black and white', film: 'Old film', vivid: 'Vivid' }, MOVE = { in: 'Move closer', out: 'Move away', left: 'Drift left', right: 'Drift right', still: 'Still' };
 const TEMPLATES = {
-  gold: ['Golden worship', ['sea', 'dawn', 'rays'], { font: 'classic', cap: 'lower', vis: 'bars' }, 'fade', 'none'], night: ['Night prayer', ['night', 'rays'], { font: 'soft', cap: 'lower', vis: 'ring' }, 'dark', 'cool'], sing: ['Sing along', ['dawn', 'sea'], { font: 'clean', cap: 'scroll', vis: 'none' }, 'fade', 'warm'],
+  gold: ['Golden light', ['sea', 'dawn', 'rays'], { font: 'classic', cap: 'lower', vis: 'bars' }, 'fade', 'none'], night: ['Quiet night', ['night', 'rays'], { font: 'soft', cap: 'lower', vis: 'ring' }, 'dark', 'cool'], sing: ['Sing along', ['dawn', 'sea'], { font: 'clean', cap: 'scroll', vis: 'none' }, 'fade', 'warm'],
   bold: ['Big words', ['rays', 'night'], { font: 'clean', cap: 'big', vis: 'none' }, 'cut', 'mono'], film: ['Old film', ['sea', 'dawn'], { font: 'classic', cap: 'lower', vis: 'none' }, 'dark', 'film'], album: ['Photo album', ['dawn', 'rays'], { font: 'soft', cap: 'lower', vis: 'none' }, 'slide', 'warm']
 };
 const PRICE = { pic: .05, clip: .7 }, MODELS = { pic: ['gemini-nano-banana-3', 'gemini-nano-banana-2.1'], clip: ['gemini-omni-1.2-flash', 'gemini-omni-1.1-flash'] };

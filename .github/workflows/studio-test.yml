@@ -1,0 +1,46 @@
+name: Studio singer test
+
+# Studio Manager Producer OS on a real Windows machine: the desktop bridge refuses what it must, the page's own
+# button downloads and checks the singer (4.5 GB), and one short text becomes a sung song (kept as an artifact).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["studio-manager/**", "factory/electron/studio*.js", "factory/tests/studio*.js", ".github/workflows/studio-test.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 160
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: What the bridge accepts and refuses
+        run: node factory/tests/studio-guard.js
+      - name: Prepare the Windows app
+        shell: bash
+        run: |
+          python factory/build.py source studio-manager src
+          python factory/build.py electron studio-manager src build-windows
+          cd build-windows && npm install --no-audit --no-fund
+          mkdir -p ../t && cp ../factory/tests/studio-sing.js ../t/ && cd ../t && npm init -y > /dev/null
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-audit --no-fund playwright@1.48.2
+      - name: Set up the singer and sing
+        shell: bash
+        run: node t/studio-sing.js "$PWD/build-windows/node_modules/electron/dist/electron.exe" "$PWD/build-windows" out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-sing
+          path: out
+          retention-days: 7

@@ -1,5 +1,5 @@
 // Studio tools: added instruments, clip tools, effects on a track, each part played its own way, and separate files.
-const ROLE = { pad: 'Long chords', arp: 'Broken chords', low: 'Low notes', solo: 'Answers the singer' }, MELODIC = Object.fromEntries(Object.entries(E.INST).filter(([k]) => k !== 'drums'));
+const ROLE = { pad: 'Long chords', arp: 'Broken chords', low: 'Low notes', solo: 'Answers the singer' }, MELODIC = Object.fromEntries(Object.entries(E.INST).filter(([k]) => k !== 'drums' && !E.SYNTH.includes(k)));
 const trackOf = id => S.tracks.find(t => t.id === id), selClip = () => find(sel);
 async function addLayer() {
   const ins = $('#ly-ins').value, role = $('#ly-role').value, part = `x-${ins}-${role}`; if (S.sung) return toast('A finished song has its own band. Play it with the studio band to add instruments.'); if (S.tracks.some(t => t.part === part)) return toast('That instrument already plays this way.');

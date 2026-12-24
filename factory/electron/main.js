@@ -17,6 +17,8 @@ const connect = cfg.diagnostics ? require("./connect") : null;
 if (connect) connect.init(cfg);
 // Same opt-in: automatic mode (background checks, safe auto-repairs, nightly maintenance task).
 const auto = cfg.diagnostics && process.platform === "win32" ? require("./auto") : null;
+// Same opt-in idea for Studio Manager Producer OS (`electron.studio`): its AI singer runs on this computer.
+const studio = cfg.studio && !cfg.url ? require("./studio") : null;
 const START_HIDDEN = !!(auto && auto.startedHidden());
 const shield = cfg.diagnostics && process.platform === "win32" ? require("./shield") : null;
 const BAR = 36;
@@ -87,7 +89,7 @@ function createWindow() {
       contextIsolation: true, sandbox: true, nodeIntegration: false,
       // Only this one app's view gets a preload, and it exposes exactly three
       // IPC calls (scan / security / listFixes / fix) — see diagnostics-preload.js.
-      ...(diagnostics ? { preload: path.join(__dirname, "diagnostics-preload.js") } : {})
+      ...(diagnostics ? { preload: path.join(__dirname, "diagnostics-preload.js") } : studio ? { preload: path.join(__dirname, "studio-preload.js") } : {})
     }
   });
   view.setBackgroundColor(cfg.bg || "#0B0A08");
@@ -96,6 +98,7 @@ function createWindow() {
 
   const wc = view.webContents;
   wc.loadURL(HOME);
+  if (studio) wc.on("did-start-navigation", (e) => { if (e.isMainFrame && !e.isSameDocument) studio.stopAll(); }); // a reloaded page starts clean
 
   // Links to other sites open in the normal browser; the app itself stays in its window.
   wc.setWindowOpenHandler(({ url }) => {
@@ -214,6 +217,8 @@ if (diagnostics) {
     return connect.handle(String(op || ""), payload && typeof payload === "object" ? payload : {}, send);
   });
 }
+
+if (studio) studio.init({ getView: () => view, home: "app://local/" });
 
 // Closing the app installs a downloaded update quietly, so the next start is the new version.
 app.on("before-quit", () => {
