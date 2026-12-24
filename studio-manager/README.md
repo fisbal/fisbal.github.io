@@ -3,7 +3,7 @@
 Write a song, play it with a full band, record a voice, master it, make the video and pack the release.
 Static page, no build step: open `index.html` from a web server. Rooms: Lyrics, SUNMusic, Studio, Master, Musiker, DiskFix.
 
-Songs and recordings stay in the browser. In this version Claude's writing help is not connected. The AI singer (ACE-Step 1.5, MIT) runs in the Windows app, as a free download started from SUNMusic.
+Songs and recordings stay in the browser. In the Windows app Claude can write lyrics with your own API key; in the web and Android versions lyrics go through claude.ai by copy and paste. The AI singer (ACE-Step 1.5, MIT) runs in the Windows app, as a free download started from SUNMusic.
 
 ## Credits
 

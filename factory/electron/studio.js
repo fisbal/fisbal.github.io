@@ -76,12 +76,14 @@ function singer(cmd, args) {
   const exe = inside(cmd);
   if (fold(exe) !== fold(path.join(ROOT, "engine", WIN ? "ace-server.exe" : "ace-server"))) no("program");
   const files = new Set(["--lm", "--embedding", "--dit", "--vae"]), words = { "--host": /^127\.0\.0\.1$/, "--port": /^\d{4,5}$/, "--mp3-bitrate": /^\d+$/, "--sleep": /^\d+$/ };
+  const ranges = { "--vae-chunk": [64, 1024], "--vae-overlap": [8, 64] }; // how the last step cuts the song: smaller overlap, less to compute
   const out = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--no-fa") out.push(a);
     else if (files.has(a)) out.push(a, inside(String(args[++i])));
     else if (words[a] && words[a].test(String(args[i + 1]))) out.push(a, args[++i]);
+    else if (ranges[a] && /^\d{1,4}$/.test(String(args[i + 1])) && +args[i + 1] >= ranges[a][0] && +args[i + 1] <= ranges[a][1]) out.push(a, args[++i]);
     else no("singer option");
   }
   if (!out.includes("--host")) no("singer option"); // it must only listen on this computer

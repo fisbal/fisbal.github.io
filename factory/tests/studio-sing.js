@@ -13,6 +13,13 @@ const [exe, dir, out] = process.argv.slice(2);
   const toast = () => js("document.querySelector('#toast').textContent");
   await nap(6000); log("engine state", await js("inst"), "own:", await js("G.own"));
   if (process.platform === "win32") { const secret = "test-key-" + "a1b2c3"; log("key kept and read back:", await js(`(async()=>{await home();await keepKey('server','${secret}');delete keys.server;const k=await key('server');EN.server=false;saveEN();return k==='${secret}'})()`)); }
+  // A made-up key must reach Anthropic and come back refused: that proves the connection without any real key.
+  await js("document.querySelectorAll('#nav button')[0].click();S.make.text='My sister walked home in the rain and sang to stay warm.';draw();0"); await nap(800);
+  log("make the lyrics:", await js("(()=>{const b=document.querySelector('[data-a=noWrite]');if(b)b.click();return b?b.textContent:'no button'})()")); await nap(800); await shot("0-key.png");
+  await js("document.querySelector('#ck').value='sk-ant-'+'x'.repeat(30);document.querySelector('[data-a=keySave]').click();0");
+  let said1 = ""; for (let i = 0; i < 40 && !/did not/.test(said1); i++) { await nap(1000); said1 = await js("document.querySelector('#ck-say').textContent"); }
+  log("made-up key:", said1); if (!/did not accept the key/.test(said1)) throw new Error("Claude's answer to a made-up key was not understood."); log("key file left behind:", await js("desk.fs.exists?desk.fs.exists(P2(dir(),'claude.key')):desk.fs.stat(P2(dir(),'claude.key')).then(()=>true,()=>false)"));
+  await js("document.querySelector('#dlg').close();S.make.text='';draw();0");
   await js("document.querySelectorAll('#nav button')[1].click()"); await nap(1000); await shot("1-before.png");
   if (!(await js("G.own"))) { await js("document.querySelector('[data-a=enSetup]').click()"); await nap(1500); await wait("setup", 40); log(await toast()); }
   if (!(await js("G.own"))) throw new Error("The singer is not set up.");
