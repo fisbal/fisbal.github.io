@@ -1635,7 +1635,7 @@ async function startNav() {
   applyTerrain();
   try { map.setProjection({ type: 'mercator' }); } catch {} // flat earth up close: a clean horizon in the low driving view
   window.gpsHud?.start(); showStep(); followCam();
-  say(stepText(S.route.steps[0]));
+  say(stepText(S.route.steps[0]), false, { turn: true });
 }
 /* Screen stays on while you are on the road (the Android app also keeps it on by itself): a trip, or driving
    without one. The browser drops the lock when the app is hidden, so it is taken again on return. */
@@ -1819,16 +1819,18 @@ function navTick() {
     showStep(d);
     // Spoken reminders: about 2 minutes before, about 1 minute before, then close (400 m) and at the turn.
     const I = window.gpsI18n, inTxt = (w, t) => I ? I.t('in')(w, t) : `In ${w}, ${t}`;
-    const tell = (key, txt) => { if (!S.spoken[S.stepIdx + key]) { S.spoken[S.stepIdx + key] = 1; say(txt); } };
+    // said by voice.js, maybe a few seconds later: the words are made again then, with the distance left, or dropped if this turn is behind
+    const at = S.stepIdx, tell = (key, make) => { if (S.spoken[at + key]) return; S.spoken[at + key] = 1;
+      say(() => { if (S.route !== r || S.stepIdx !== at) return ''; const left = hav([S.pos.lng, S.pos.lat], step.maneuver.location); return key !== 'now' && left < MD[0] ? '' : make(left); }, false, { turn: true, now: key === 'now' }, make(d)); };
     const sx = skip ? '. ' + skip : '';
     // at the end: which side of the street the house is on, and its number (houses.js)
     const door = step.maneuver.type === 'arrive' && !step.stop && !r.trip && window.gpsHouses?.arriveText() || '', dx = door ? '. ' + door : '';
-    if (d < MD[0]) tell('now', door || stepText(step));
-    else if (d < MD[1] && secs > 25) tell('soon', inTxt(fmtDist(d), stepText(step)) + sx + dx);
-    else if (d < MD[1]) { S.spoken[S.stepIdx + 'soon'] = 1; tell('last', inTxt(fmtDist(d), stepText(step)) + sx + dx); }
+    if (d < MD[0]) tell('now', () => door || stepText(step));
+    else if (d < MD[1] && secs > 25) tell('soon', d => inTxt(fmtDist(d), stepText(step)) + sx + dx);
+    else if (d < MD[1]) { S.spoken[S.stepIdx + 'soon'] = 1; tell('last', d => inTxt(fmtDist(d), stepText(step)) + sx + dx); }
     else if (S.mode === 'plane') { /* flights: the progress card speaks, not turn reminders */ }
-    else if (secs <= 65) tell('1min', inTxt(I ? I.t('min')(1) : 'one minute', stepText(step)) + ` (${fmtDist(d)})` + sx);
-    else if (secs <= 125 && d > 1500) tell('2min', inTxt(I ? I.t('min')(2) : '2 minutes', stepText(step)));
+    else if (secs <= 65) tell('1min', d => inTxt(I ? I.t('min')(1) : 'one minute', stepText(step)) + ` (${fmtDist(d)})` + sx);
+    else if (secs <= 125 && d > 1500) tell('2min', () => inTxt(I ? I.t('min')(2) : '2 minutes', stepText(step)));
   }
   const off = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates);
   // react fast: 2 fixes off the route (about 2 s) trigger a new route. Driving away from the route (another street,
@@ -1854,19 +1856,27 @@ function navTick() {
     routeTo(r.dest, true).then(ok => { if (S.route && ok !== false) { S.stepIdx = 1; S.spoken = {}; showStep(); } });
   }
 }
-function say(text, force) {
-  if (!force) window.gpsWatch?.alert(text); // the same words on your watch, with a buzz
+/* Everything spoken goes through here, then waits its turn in voice.js. text may be a function (see tell); shown = the same words as of now */
+function say(text, force, how, shown) {
+  if (!force) window.gpsWatch?.alert(shown || text); // the same words on your watch, with a buzz
   if (!S.voice && !force) return;
-  const lang = window.gpsI18n ? gpsI18n.tts() : (navigator.language || 'en-US'), rate = store.get('voiceRate', 1), pick = store.get('voiceName', '');
-  // installed Android app: the phone's own voice (Android's web view has no speechSynthesis)
-  if (window.MBVoice) { try { MBVoice.stop(); MBVoice.speak(text, lang, pick === 'm' ? 'm' : 'f', pick === 'm' ? 0.9 : 1, rate, 1); } catch {} return; }
-  if (!('speechSynthesis' in window)) return;
-  try {
-    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = rate;
-    const v = speechSynthesis.getVoices().find(x => x.voiceURI === pick) || bestVoice(lang); if (v) u.voice = v;
-    speechSynthesis.speak(u);
-  } catch {}
+  gpsVoice.say(text, { ...how, force: !!force });
 }
+gpsVoice.use({
+  speak(text, done) {
+    const lang = window.gpsI18n ? gpsI18n.tts() : (navigator.language || 'en-US'), rate = store.get('voiceRate', 1), pick = store.get('voiceName', '');
+    // installed Android app: the phone's own voice (Android's web view has no speechSynthesis); it answers in __mbVoice
+    if (window.MBVoice) { try { MBVoice.speak(text, lang, pick === 'm' ? 'm' : 'f', pick === 'm' ? 0.9 : 1, rate, 1); } catch { done(); } return; }
+    if (!('speechSynthesis' in window)) return done();
+    try {
+      const u = this.u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = rate; // kept in this.u: Chrome forgets the end of one nobody holds
+      const v = speechSynthesis.getVoices().find(x => x.voiceURI === pick) || bestVoice(lang); if (v) u.voice = v;
+      u.onend = u.onerror = done;
+      speechSynthesis.speak(u);
+    } catch { done(); }
+  },
+  stop() { try { window.MBVoice ? MBVoice.stop() : speechSynthesis.cancel(); } catch {} }
+});
 // the most natural voice the device has for a language: neural/online voices first, then the exact region
 function bestVoice(lang) {
   const vs = (window.speechSynthesis?.getVoices() || []).filter(v => v.lang.replace('_', '-').toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));

@@ -628,7 +628,7 @@ $('hudOverview').addEventListener('click', () => {
     map.fitBounds(b, { padding: want, pitch: 0, bearing: 0, duration: 1200 });
   }
 });
-$('hudMute').addEventListener('click', () => { const S = window.gpsS; if (!S) return; S.voice = !S.voice; $('hudMute').classList.toggle('off', !S.voice); const o = $('optVoice'); if (o) o.checked = S.voice; try { localStorage.setItem('gpsos.voice', JSON.stringify(S.voice)); } catch {} try { speechSynthesis.cancel(); window.MBVoice?.stop(); } catch {} });
+$('hudMute').addEventListener('click', () => { const S = window.gpsS; if (!S) return; S.voice = !S.voice; $('hudMute').classList.toggle('off', !S.voice); const o = $('optVoice'); if (o) o.checked = S.voice; try { localStorage.setItem('gpsos.voice', JSON.stringify(S.voice)); } catch {} window.gpsVoice?.stop(); });
 $('hudEnd').addEventListener('click', () => window.gpsEndRoute?.());
 $('hudTop').addEventListener('click', () => { if (overview) window.gpsFollow(true); });
 // the map was moved by hand (or the whole route is shown): offer the way back to the car, in place of the street name
