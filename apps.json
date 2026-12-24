@@ -272,6 +272,23 @@
       "iconBg": "#060605"
     },
     {
+      "id": "studio-manager",
+      "name": "Studio Manager Producer OS",
+      "os": true,
+      "file": "StudioManager",
+      "pkg": "com.martinb.studiomanager",
+      "desc": "Write a song, play it with a full band, record, master, make the video and pack the release.",
+      "factory": true,
+      "source": {
+        "local": "studio-manager"
+      },
+      "web": "/studio-manager/",
+      "code": "https://github.com/fisbal/fisbal.github.io/tree/main/studio-manager",
+      "icon": "icons/studio-manager.png",
+      "bg": "#0b0a08",
+      "iconBg": "#060605"
+    },
+    {
       "id": "holochrono",
       "name": "HoloChrono",
       "file": "HoloChrono",

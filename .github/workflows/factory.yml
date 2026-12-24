@@ -19,6 +19,7 @@ on:
       - budgetplus/**
       - eden-solitaire/**
       - gps-os/**
+      - studio-manager/**
       - .github/workflows/factory.yml
   schedule:
     - cron: "17 */6 * * *"
