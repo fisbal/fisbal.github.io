@@ -66,7 +66,7 @@ const readyPanel = () => { const r = S.rel; return `<section class="panel maker 
   <label>Artist<input id="q-artist" data-k="artist" value="${esc(S.artist)}"></label><label>Sung by<input id="q-perf" data-k="rel.performer" value="${esc(r.performer)}" placeholder="${r.ai.voice === 'all' ? 'AI voice' : 'Name of the singer'}"></label><label class="full">Songwriters: legal name and share, one per row<textarea id="q-writer" data-k="rel.writer" rows="2" placeholder="First Last 100%">${esc(r.writer)}</textarea></label></div></div>
   <h2>Download the song</h2>${songSound() ? downPanel() : '<p>Make the song first, then take it in every format.</p>'}<button class="wide big" data-a="go" data-v="release">Go to ${ROOMS.release}</button></section>`; };
 async function moreTitles() {
-  if (!ask) return toast('Claude is not connected in this version.'); toast('Looking for titles.');
+  if (!ask) return noAsk('Claude is not connected in this version.'); toast('Looking for titles.');
   try { const x = await askBig(`Name this song and an album for it. Title: the words people will search for and remember, 1 to 5 words, in the language of the lyrics (${S.rel.lang}), taken from or true to the lyrics, not a title already famous, no year, no brackets, no artist name. Current title: ${S.title}.\n\n${words(true)}\n\nAnswer with JSON only: {"titles":["6 titles, best first"],"albums":["4 album names it could belong to"]}`); S.make.titles = (x?.titles || []).map(String).slice(0, 6); S.make.albums = (x?.albums || []).map(String).slice(0, 4); commit({ quiet: true, own: false }); draw(); } catch (e) { toast(e.message || 'Claude did not answer.'); }
 }
 Object.assign(A, { moreTitles, pickTitle: d => { S.title = d.v; commit(); }, pickAlbum: d => { setAlbum(d.v); commit(); },
