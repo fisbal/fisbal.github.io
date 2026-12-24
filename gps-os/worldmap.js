@@ -423,6 +423,6 @@ conn?.addEventListener?.('change', () => { nudge = false; if (blocked() === 'cel
 setInterval(() => { if (S.nav && !tripGo) { halt(); $('wmAsk')?.remove(); } else work(); }, 60e3);
 fetch('world/countries.json').then(r => r.json()).then(j => { lands = j; labels(); }).catch(() => {}).finally(() => setTimeout(async () => { try { await navigator.storage?.persist?.(); } catch {} work(); }, store.get('packs', null) ? 8000 : 4000));
 labels();
-Object.assign(window.gpsWorld, { gapWarn, tripLine, tripShown, search, nearest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
+Object.assign(window.gpsWorld, { saved: streetsAt, gapWarn, tripLine, tripShown, search, nearest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
 }
 })();

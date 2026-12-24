@@ -102,6 +102,7 @@ function go(p) {
 
 /* ---------- route preferences (car): avoid tolls / highways / ferries through Valhalla ---------- */
 const avoiding = () => S.mode === 'car' && (P.prefs.avoidTolls || P.prefs.avoidHighways || P.prefs.avoidFerries);
+const avoids = () => avoiding() ? { tolls: P.prefs.avoidTolls, highways: P.prefs.avoidHighways } : null; // the offline planner follows them too
 function avoidText() {
   if (!avoiding()) return '';
   const w = [P.prefs.avoidTolls && L('tolls', 'péages'), P.prefs.avoidHighways && L('highways', 'autoroutes'), P.prefs.avoidFerries && L('ferries', 'traversiers')].filter(Boolean);
@@ -488,5 +489,5 @@ document.addEventListener('visibilitychange', () => { const now = Date.now();
   if (document.hidden) awayAt = now; else if (awayAt && now - awayAt > 20 * 60e3) { smartDone = false; stillFrom = 0; drove = false; } });
 
 renderChips(); drawMarks();
-window.gpsPlaces = { went, match, avoiding, avoidText, planAvoid, open: openPanel, close: closePanel, home, all };
+window.gpsPlaces = { went, match, avoids, avoiding, avoidText, planAvoid, open: openPanel, close: closePanel, home, all };
 })();
