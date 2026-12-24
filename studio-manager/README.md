@@ -9,4 +9,5 @@ Songs and recordings stay in the browser. In this version Claude's writing help 
 
 - Piano: Salamander Grand Piano V3 by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), trimmed and re-encoded.
 - Other instruments: rendered from GeneralUser GS 1.471 by S. Christian Collins, licence v2.0.
+- MP3 writing: lamejs, a JavaScript port of [LAME](https://lame.sourceforge.net), LGPL, unmodified and in its own file (`vendor/lame.js`, `vendor/lame-LICENSE.txt`).
 - MP4 writing: mp4-muxer by Vanilagy, MIT (`vendor/mp4-muxer-LICENSE.txt`).

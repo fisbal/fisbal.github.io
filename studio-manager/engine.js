@@ -26,13 +26,53 @@ const STYLES = {
   worship:   { name: 'Worship',       bpm: 74,  key: 7,  scale: MAJ, verse: [0, 4, 5, 3], chorus: [3, 0, 4, 5], bridge: [5, 3, 0, 4], add: 1, swing: 0,   drums: 'ballad', keys: 'arp',  bass: 'long', ...I('piano', 'strings', 'choir', 'flute') },
   gospel:    { name: 'Gospel',        bpm: 92,  key: 5,  scale: MAJ, verse: [0, 5, 1, 4], chorus: [3, 4, 2, 5], bridge: [3, 2, 1, 4], add: 6, swing: .16, drums: 'soul',   keys: 'stab', bass: 'walk', ...I('piano', 'hammond', 'choir', 'oboe') },
   acoustic:  { name: 'Acoustic',      bpm: 80,  key: 2,  scale: MAJ, verse: [0, 3, 0, 4], chorus: [3, 4, 0, 5], bridge: [5, 4, 3, 3], add: 1, swing: 0,   drums: 'ballad', keys: 'arp',  bass: 'long', ...I('guitar', 'strings', 'choir', 'flute') },
-  cathedral: { name: 'Cathedral',     bpm: 66,  key: 2,  scale: MAJ, verse: [0, 3, 4, 0], chorus: [3, 4, 5, 3], bridge: [5, 1, 4, 0], add: 0, swing: 0,   drums: '',       keys: 'hold', bass: 'long', ...I('organ', 'strings', 'choir', 'oboe', 'keys strings choir melody') },
-  scripture: { name: 'Scripture bed', bpm: 60,  key: 0,  scale: MAJ, verse: [0, 3, 5, 4], chorus: [3, 0, 5, 4], bridge: [5, 3, 0, 4], add: 1, swing: 0,   drums: '',       keys: 'sparse', bass: 'long', calm: 1, ...I('harp', 'strings', 'choir', 'flute', 'keys strings choir') },
+  cathedral: { name: 'Hymn',          bpm: 66,  key: 2,  scale: MAJ, verse: [0, 3, 4, 0], chorus: [3, 4, 5, 3], bridge: [5, 1, 4, 0], add: 0, swing: 0,   drums: '',       keys: 'hold', bass: 'long', ...I('organ', 'strings', 'choir', 'oboe', 'keys strings choir melody') },
+  scripture: { name: 'Calm bed', bpm: 60,  key: 0,  scale: MAJ, verse: [0, 3, 5, 4], chorus: [3, 0, 5, 4], bridge: [5, 3, 0, 4], add: 1, swing: 0,   drums: '',       keys: 'sparse', bass: 'long', calm: 1, ...I('harp', 'strings', 'choir', 'flute', 'keys strings choir') },
   afro:      { name: 'Afrobeat',      bpm: 106, key: 9,  scale: MIN, verse: [0, 5, 2, 6], chorus: [5, 6, 0, 2], bridge: [3, 5, 6, 0], add: 6, swing: .06, drums: 'afro',   keys: 'offs', bass: 'sync', ...I('guitar', 'hammond', 'choir', 'flute') },
   cinematic: { name: 'Cinematic',     bpm: 80,  key: 2,  scale: MIN, verse: [0, 5, 3, 6], chorus: [5, 2, 6, 0], bridge: [3, 0, 5, 4], add: 1, swing: 0,   drums: 'epic',   keys: 'arp',  bass: 'long', ...I('harp', 'strings', 'choir', 'oboe') },
   lofi:      { name: 'Lo-fi',         bpm: 78,  key: 0,  scale: MAJ, verse: [1, 4, 0, 5], chorus: [3, 2, 1, 4], bridge: [5, 1, 4, 0], add: 6, swing: .22, drums: 'boom',   keys: 'stab', bass: 'walk', ...I('piano', 'strings', 'choir', 'flute', 'drums bass keys strings melody') }
 };
-const INST = { piano: 'Piano', guitar: 'Guitar', organ: 'Church organ', hammond: 'Hammond organ', harp: 'Harp', strings: 'Strings', choir: 'Choir', flute: 'Flute melody', oboe: 'Oboe melody', bass: 'Bass', drums: 'Drums' };
+/* More rhythms, written as grids of one bar. Drums: 1 to 9 is how hard, a dot is silence. k kick, s snare, r rim, c clap, h hat, o open hat, q shaker,
+   d ride, m tambourine, p and P high and low conga, u muted conga, b cowbell, v claves, t and T timbales, g guiro, a maracas.
+   Bass: 0 root, 3 third, 5 fifth, 6 sixth, 7 seventh, 8 octave, - keeps holding. Chords (k for keys, h for the second instrument): X long, x short, n the next broken note, l low note.
+   Capital letters D, B, K, H are used instead (or added) when the chorus opens up. */
+const R = (name, bpm, key, minor, verse, chorus, bridge, inst, g, more = {}) => ({ name, bpm, key, scale: minor ? MIN : MAJ, verse, chorus, bridge, add: 6, swing: 0, inst: { drums: 'drums', bass: 'bass', choir: 'choir', melody: 'flute', ...inst }, parts: 'drums bass keys strings choir melody'.split(' '), g, ...more });
+const LINE = '9.6.9.6.9.6.9.6.', ALL = '7353735373537353', TWO4 = '....8.......8...', FLOOR = '9...9...9...9...', CLAVE = '7..7..7...7.7...';
+Object.assign(STYLES, {
+  afrobeats: R('Afrobeats', 103, 9, 1, [0, 5, 2, 6], [5, 6, 0, 0], [3, 4, 5, 6], { keys: 'epiano', strings: 'eguitar', bass: 'sub', melody: 'marimba' }, { d: { k: '9.....6.8.....5.', r: '...7..7...7.7...', q: ALL, u: '..3..4....3..4..' }, D: { c: '............6...', p: '.....5.....5..5.', o: '..............4.' }, b: '0--0..5-..7.8...', k: '..x..x....x..x..', h: 'n.nn.n..n.nn.n..' }, { add: 6, sing: 1 }),
+  amapiano:  R('Amapiano', 112, 5, 1, [0, 5, 3, 4], [5, 6, 2, 0], [3, 3, 5, 6], { keys: 'epiano', strings: 'warm', bass: 'log', melody: 'sax' }, { d: { k: '6...6...6...6...', q: '6263626362636263', r: '..5..5....5..5..' }, D: { c: '....6.......6...', p: '...4..5....4..5.', o: '..4...4...4...4.' }, b: '......0-....0.3.', B: '...0..0.0..5..30', k: 'X-....x-..X---..', h: '' }, { sing: 1 }),
+  highlife:  R('Highlife', 116, 5, 0, [0, 3, 4, 0], [3, 0, 4, 0], [1, 4, 3, 4], { keys: 'eguitar', strings: 'brass', melody: 'sax' }, { d: { k: '8...7...8...7...', s: '....5.......5..3', b: CLAVE, h: LINE, u: '..4...44..4...44' }, D: { p: '..5..5....5..55.', m: '5.5.5.5.5.5.5.5.' }, b: '0.0.3.5.6.5.3.5.', k: 'n.nnn.n.n.nnn.n.', h: '', H: 'x..x..X-....x.x.' }, { add: 0, sing: 1 }),
+  soukous:   R('Soukous', 128, 7, 0, [0, 3, 4, 3], [0, 3, 4, 3], [5, 3, 4, 4], { keys: 'eguitar', strings: 'mute', melody: 'sax' }, { d: { k: FLOOR, s: '7..6..7...6.7...', h: '..7...7...7...7.', a: ALL }, D: { m: '6.6.6.6.6.6.6.6.', p: '..5..55...5..55.', o: '..............5.' }, b: '0.0.3.5...5.3.5.', k: 'n.nnn.nnn.nnn.nn', K: 'nnnnnnnnnnnnnnnn', h: 'x..x..x...x.x...' }, { add: 0, sing: 1 }),
+  rumba:     R('Congolese rumba', 92, 0, 0, [0, 3, 4, 0], [3, 4, 0, 5], [5, 1, 4, 4], { keys: 'eguitar', strings: 'mute', melody: 'sax' }, { loud: 1.7, d: { k: '7.......6.......', v: CLAVE, u: '5.4.4...5.4.4...', p: '......66......66', a: ALL }, D: { s: '....4.......4..3', b: '6...6...6...6...' }, b: '0---..5-8---..5-', k: 'n.n.n.nnn.n.n.nn', h: '..x...x...x...x.' }, { add: 0 }),
+  coupe:     R('Coupé-décalé', 124, 9, 1, [0, 5, 6, 0], [5, 6, 0, 0], [3, 5, 6, 6], { keys: 'lead', strings: 'mute', bass: 'sub', melody: 'marimba' }, { d: { k: FLOOR, s: '...7..7....7..7.', a: ALL, p: '..5..5..5..5..5.' }, D: { c: TWO4, o: '..6...6...6...6.', T: '..............67' }, b: '0..0..0.5..5..7.', k: 'n..n..n.n..n..n.', h: '..x...x...x...x.' }, { add: 0 }),
+  reggae:    R('Reggae', 76, 9, 1, [0, 3, 0, 3], [5, 6, 0, 0], [3, 4, 5, 6], { keys: 'eguitar', strings: 'hammond', melody: 'sax' }, { d: { k: '....9.......9...', r: '....8.......8...', h: '6.4.7.4.6.4.7.5.' }, D: { k: '7...9...7...9...', s: '....7.......7...', o: '..............5.', q: '3.3.3.3.3.3.3.3.' }, b: '0-.0..3-5--...3.', k: '..x...x...x...x.', h: '..xx..xx..xx..xx' }, { add: 0, swing: .16 }),
+  dancehall: R('Dancehall', 98, 4, 1, [0, 0, 5, 6], [5, 6, 0, 0], [3, 3, 5, 6], { keys: 'lead', strings: 'warm', bass: 'sub', melody: 'marimba' }, { kit: 8, d: { k: '9..8....9..8....', s: '......8.......8.', h: '6.6.6.6.6.6.6.6.' }, D: { c: '......6.......6.', q: ALL, b: '............5...' }, b: '0--0--0-5--5--7.', k: '..x..x....x..x..', h: '' }, { add: 0 }),
+  kompa:     R('Kompa', 108, 2, 1, [0, 3, 4, 0], [5, 6, 2, 0], [3, 6, 2, 4], { keys: 'mute', strings: 'accordion', melody: 'sax' }, { d: { k: '8.....6.8.....6.', b: '7...5.5.7...5.5.', u: '5..5....5..5....', p: '......66......66', h: '4.4.4.4.4.4.4.4.' }, D: { s: '....6..5....6..5', T: '..............56', m: '5...5...5...5...' }, b: '0---..5-0---3.5.', k: 'x.xx.xx.x.xx.xx.', h: '', H: 'X-----x-X-----x-' }, { add: 6 }),
+  zouk:      R('Zouk', 94, 7, 0, [5, 3, 0, 4], [3, 4, 2, 5], [1, 4, 0, 5], { keys: 'epiano', strings: 'warm', melody: 'sax' }, { d: { k: '8.......8.......', r: '7..7..7.7..7..7.', q: ALL, h: '..5...5...5...5.' }, D: { k: '8...6...8...6...', c: TWO4, p: '.....5.5.....5.5' }, b: '0--0..5-8--5..3.', k: 'X--x--x-X--x--x-', h: '' }),
+  soca:      R('Soca', 126, 0, 0, [0, 3, 4, 4], [0, 3, 4, 0], [5, 3, 1, 4], { keys: 'mute', strings: 'brass', melody: 'lead' }, { d: { k: FLOOR, s: '...8..8....8..8.', o: '..6...6...6...6.', b: '7.5.77.57.5.77.5' }, D: { c: TWO4, m: ALL, T: '.............677' }, b: '0..0..5.8..5..3.', k: '..x...x...x...x.', h: '', H: 'x..x..x.....X---' }, { add: 0 }),
+  blues:     R('Blues', 88, 4, 0, [0, 4, 3, 3, 0, 4, 0, 4], [3, 3, 0, 0, 4, 3, 0, 4], [3, 0, 3, 4], { keys: 'piano', strings: 'hammond', melody: 'eguitar' }, { d: { k: '9.....4.8.....4.', s: TWO4, d: '7...6.4.7...6.4.', h: '....5.......5...' }, D: { k: '9.....6.8.6...6.', o: '......4.......4.' }, b: '0.3.5.6.7.6.5.3.', k: 'l...x.x.l...x.x.', K: 'l.x.x.x.l.x.x.x.', h: '' }, { add: 6, swing: .333, dom: 1, mel: [0, 3, 4, 5, 7, 9, 10] }),
+  rnb:       R('R&B', 74, 1, 1, [5, 4, 0, 0], [3, 4, 5, 0], [5, 6, 2, 4], { keys: 'epiano', strings: 'warm', bass: 'sub', melody: 'eguitar' }, { kit: 8, d: { k: '9......5..8.....', s: TWO4, h: '6.6.6.66.6.6.666' }, D: { k: '9......5..8..5..', c: '....7.......7...', q: ALL }, b: '0-----..00---.5.', k: 'X-----..X-x-----', h: '' }, { sw16: .18 }),
+  soul:      R('Classic soul', 100, 10, 0, [0, 5, 3, 4], [3, 4, 0, 5], [5, 2, 3, 4], { keys: 'piano', strings: 'brass', melody: 'sax' }, { d: { k: '9.....5.7.9.....', s: TWO4, h: LINE, m: '....6.......6...' }, D: { m: '6.6.8.6.6.6.8.6.', c: '....5.......5...' }, b: '0...0.5.8...5.3.', k: 'x...x...x...x.x.', h: '', H: 'X---....x.x.X---' }, { sing: 1 }),
+  funk:      R('Funk', 104, 4, 1, [0, 0, 3, 3], [5, 6, 0, 0], [3, 3, 4, 4], { keys: 'mute', strings: 'brass', melody: 'sax' }, { d: { k: '9..6......8..5..', s: '....9..3.3..9..3', h: '7575757575757575' }, D: { o: '..............7.', m: '....6.......6...', b: '6...6...6...6...' }, b: '0..0..7.8.0..78.', k: 'x.xx..x..xx..x.x', h: '', H: 'x.......x..x....' }),
+  hiphop:    R('Hip-hop', 90, 2, 1, [0, 5, 3, 4], [5, 6, 0, 0], [3, 4, 5, 5], { keys: 'piano', strings: 'strings', bass: 'sub', melody: 'flute' }, { d: { k: '9......68.8.....', s: '....9.......9...', h: LINE }, D: { c: '....6.......6...', o: '......5.........', q: ALL }, b: '0-----.00.0-....', k: 'X-------x-..n.n.', h: '' }, { sw16: .22 }),
+  trap:      R('Trap', 140, 6, 1, [0, 0, 5, 4], [5, 6, 0, 0], [3, 3, 4, 4], { keys: 'piano', strings: 'warm', bass: 'sub', melody: 'marimba' }, { kit: 8, d: { k: '9.....6....7....', s: '........9.......', h: '7575757575757777' }, D: { c: '........7.......', o: '......5.......5.', k: '9.....6...87....' }, b: '0---------.0--..', k: 'n...n...n..n....', h: '' }, { add: 0 }),
+  jazz:      R('Jazz', 124, 5, 0, [1, 4, 0, 5], [3, 6, 2, 5, 1, 4, 0, 0], [5, 1, 4, 0], { keys: 'piano', strings: 'warm', melody: 'sax' }, { loud: 1.9, d: { d: '7...8.5.7...8.5.', h: '....6.......6...', k: '3...3...3...3...' }, D: { r: '......4....4....' }, b: '0---3---5---6---', k: '..x....x........', K: 'x.....x.....x...', h: '' }, { swing: .333 }),
+  shout:     R('Praise break', 148, 8, 0, [0, 0, 3, 4], [0, 3, 0, 4], [3, 3, 0, 4], { keys: 'hammond', strings: 'brass', melody: 'sax' }, { d: { k: FLOOR, s: '..7...7...7...7.', m: ALL, h: '6.6.6.6.6.6.6.6.' }, D: { c: '..8...8...8...8.', o: '..5...5...5...5.' }, b: '0.0.3.3.5.5.6.7.', k: 'x..x..x...x.x...', h: '', H: 'x.....x.x.....x.' }, { sing: 1 }),
+  pop:       R('Pop', 116, 0, 0, [5, 3, 0, 4], [0, 4, 5, 3], [3, 4, 5, 2], { keys: 'piano', strings: 'warm', melody: 'lead' }, { d: { k: '9.....6.8.......', s: TWO4, h: LINE }, D: { k: FLOOR, c: '....8.......8...', o: '..5...5...5...5.', q: ALL }, b: '0.0.0.0.0.0.0.0.', k: 'X-------X-------', K: 'X--x--x-X--x--x-', h: '' }, { add: 1 }),
+  popballad: R('Pop ballad', 70, 9, 0, [0, 5, 3, 4], [3, 4, 0, 5], [5, 2, 3, 4], { keys: 'piano', strings: 'strings', melody: 'oboe' }, { d: { k: '7.......5.......', r: '....4.......4...', h: '4...4...4...4...' }, D: { k: '9......5.68.....', s: TWO4, h: LINE }, b: '0-------0-----5-', k: 'ln.n.n.nn.n.n.n.', K: 'X---x---X---x---', h: '' }, { add: 1 }),
+  dance:     R('Dance', 124, 7, 1, [5, 6, 0, 2], [0, 5, 2, 6], [3, 5, 6, 6], { keys: 'piano', strings: 'warm', bass: 'sub', melody: 'lead' }, { kit: 8, d: { k: FLOOR, h: '..7...7...7...7.', q: ALL }, D: { c: '....9.......9...', o: '..8...8...8...8.' }, b: '..0...0...0...0.', k: 'x..x..x...x..x..', h: '' }, { add: 0 }),
+  rock:      R('Rock', 128, 4, 0, [0, 4, 5, 3], [0, 3, 4, 3], [5, 3, 0, 4], { keys: 'drive', strings: 'hammond', melody: 'lead' }, { d: { k: '9.....7.9.7.....', s: '....9.......9...', h: '8.6.8.6.8.6.8.6.' }, D: { o: '8.7.8.7.8.7.8.7.', h: '................' }, b: '0.0.0.0.0.0.0.0.', k: 'x.x.x.x.x.x.x.x.', K: 'X-------X-----x-', h: '' }, { add: 0, power: 1 }),
+  country:   R('Country', 104, 7, 0, [0, 3, 0, 4], [3, 0, 4, 0], [5, 3, 0, 4], { keys: 'guitar', strings: 'strings', melody: 'eguitar' }, { d: { k: '8.......8.......', s: '....6.......6...', h: '5.5.5.5.5.5.5.5.' }, D: { s: '4.4.8.444.4.8.44', m: '....5.......5...' }, b: '0-------5-------', k: 'l.x.xxx.l.x.xxx.', h: '' }, { add: 0 }),
+  eighties:  R('80s synth', 108, 9, 1, [0, 5, 2, 6], [5, 6, 0, 2], [3, 5, 6, 6], { keys: 'lead', strings: 'warm', bass: 'sub', melody: 'sax' }, { d: { k: '9.......9.......', s: '....9.......9...', h: '6.6.6.6.6.6.6.6.' }, D: { k: FLOOR, c: '....8.......8...', T: '..............78' }, b: '0.0.8.0.0.0.8.0.', k: 'n.n.n.n.n.n.n.n.', h: '' }, { add: 0 }),
+  salsa:     R('Salsa', 94, 9, 1, [0, 3, 4, 0], [3, 4, 0, 0], [5, 4, 3, 4], { keys: 'piano', strings: 'brass', melody: 'flute' }, { loud: 1.9, d: { v: CLAVE, u: '6.4.7...6.4.7...', p: '......77......77', a: '7.5.7.5.7.5.7.5.', t: '..4.4.4...4.4.4.' }, D: { b: '8.5.8.558.5.8.55', k: '......6.......6.', T: '..............67' }, b: '......5-....8---', k: 'n.nn.n.nn.nn.n.n', h: '', H: 'x..x..x.....x...' }, { add: 0 }),
+  bossa:     R('Bossa nova', 68, 5, 0, [0, 1, 4, 0], [3, 2, 1, 4], [5, 1, 4, 4], { keys: 'guitar', strings: 'strings', melody: 'flute' }, { loud: 1.25, d: { k: '6..36..36..36..3', r: '5..5..5...5..5..', h: '3333333333333333' }, D: { a: '4242424242424242', d: '4.4.4.4.4.4.4.4.' }, b: '0-----5-5-----0-', k: 'l.x.x..xl.x..x..', h: '' }),
+  bachata:   R('Bachata', 126, 9, 1, [0, 3, 4, 0], [5, 6, 2, 0], [3, 0, 4, 4], { keys: 'eguitar', strings: 'mute', melody: 'eguitar' }, { loud: 1.5, d: { g: '7.557.557.557.55', p: '5.5.5.5.5.5.....', T: '............8...', k: '6.......6.......' }, D: { b: '7...7...7...7...', s: '............6...' }, b: '0-----..3---5---', k: 'n.n.n.n.n.n.n.n.', h: '..x...x...x...x.' }, { add: 0 }),
+  reggaeton: R('Reggaeton', 94, 11, 1, [0, 5, 2, 6], [5, 2, 6, 0], [3, 5, 6, 6], { keys: 'mute', strings: 'warm', bass: 'sub', melody: 'marimba' }, { d: { k: FLOOR, s: '...8..8....8..8.', h: '5.5.5.5.5.5.5.5.' }, D: { c: '...6..6....6..6.', q: ALL, T: '..............6.' }, b: '0--0--0-5--5--7.', k: 'n..n..n.n..n..n.', h: '' }, { add: 0 })
+});
+Object.assign(STYLES.afro, { name: 'Afro gospel' });
+const SYNTH = ['sub', 'log'], EXTRA = 'dmpPubvtTga'; // 'perc' and 'drum808' are extra boxes of recorded drums
+const kits = style => { const g = STYLES[style].g; return !g ? [] : [...(g.kit ? ['drum808'] : []), ...([...EXTRA].some(v => !/[dm]/.test(v) && (g.d[v] || g.D?.[v])) ? ['perc'] : [])]; };
+const INST = { piano: 'Piano', guitar: 'Guitar', organ: 'Church organ', hammond: 'Hammond organ', harp: 'Harp', strings: 'Strings', choir: 'Choir', flute: 'Flute melody', oboe: 'Oboe melody', bass: 'Bass', drums: 'Drums', epiano: 'Electric piano', eguitar: 'Electric guitar', mute: 'Muted guitar', drive: 'Rock guitar', brass: 'Brass', sax: 'Saxophone', marimba: 'Marimba', accordion: 'Accordion', lead: 'Synth', warm: 'Warm pad', sub: 'Sub bass', log: 'Log drum' };
 
 /* ---------- chords: scale degrees by default, or the names the artist types ---------- */
 const NOTE = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'], ROOT = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -42,7 +82,7 @@ function parseChord(t) {
   const acc = x => x === '#' || x === '\u266f' ? 1 : x ? -1 : 0, r = (ROOT[m[1]] + acc(m[2]) + 12) % 12; return { r, iv: QUAL[m[3]], bass: m[4] ? (ROOT[m[4]] + acc(m[5]) + 12) % 12 : r, name: t.trim() };
 }
 const parseChart = t => { const a = String(t || '').split(/[\s|,]+/).filter(Boolean).map(parseChord); return a.length && a.every(Boolean) ? a : null; };
-function degree(st, key, d) { const at = k => st.scale[(d + k) % 7] + 12 * Math.floor((d + k) / 7) - st.scale[d], r = (key + st.scale[d]) % 12, iv = [0, at(2), at(4)]; return { r, iv: st.add ? [...iv, st.add === 1 ? at(8) : at(st.add)] : iv, bass: r, name: NOTE[r] + (iv[1] === 3 ? (iv[2] === 6 ? 'dim' : 'm') : '') }; }
+function degree(st, key, d) { const at = k => st.scale[(d + k) % 7] + 12 * Math.floor((d + k) / 7) - st.scale[d], r = (key + st.scale[d]) % 12, iv = st.dom ? [0, 4, 7] : st.power ? [0, 7, 12] : [0, at(2), at(4)]; if (st.dom) return { r, iv: [0, 4, 7, 10], bass: r, name: NOTE[r] + '7' }; return { r, iv: st.add ? [...iv, st.add === 1 ? at(8) : at(st.add)] : iv, bass: r, name: NOTE[r] + (at(2) === 3 ? (at(4) === 6 ? 'dim' : 'm') : '') }; }
 const chartKind = t => t === 'chorus' ? 'chorus' : t === 'bridge' ? 'bridge' : 'verse';
 const defaultChart = (style, key, kind) => STYLES[style][kind].map(d => degree(STYLES[style], key, d).name).join(' ');
 const ENERGY = { intro: .25, verse: .5, prechorus: .7, chorus: 1, bridge: .65, outro: .3 };
@@ -60,7 +100,7 @@ function plan(p) {
 }
 
 /* ---------- recorded instruments: BANK[name] = [{ m, L, R }], one entry per recorded key ---------- */
-const BANK = {}, TRIM = { piano: 1.45, guitar: 1.35, harp: 1.1, organ: .9, hammond: .38, strings: .72, choir: .9, flute: 1.05, oboe: 1.05, bass: 1.1, drums: 2.1 }, RELEASE = { drums: .05, piano: .35, guitar: .3, harp: .8, organ: .25, hammond: .1, strings: .7, choir: .7, flute: .12, oboe: .12, bass: .08 };
+const BANK = {}, TRIM = { piano: 1.45, guitar: 1.35, harp: 1.1, organ: .9, hammond: .38, strings: .72, choir: .9, flute: 1.05, oboe: 1.05, bass: 1.1, drums: 2.1, epiano: .68, eguitar: 1.15, mute: 2.9, drive: 1.05, brass: .95, sax: 1.05, marimba: 1, accordion: .45, lead: .85, warm: .55 }, RELEASE = { drums: .05, piano: .35, guitar: .3, harp: .8, organ: .25, hammond: .1, strings: .7, choir: .7, flute: .12, oboe: .12, bass: .08, epiano: .3, eguitar: .25, mute: .08, drive: .12, brass: .12, sax: .12, marimba: .5, accordion: .12, lead: .1, warm: .8 };
 function sampled(name, m, dur) {
   const rel = RELEASE[name]; let k = BANK[name][0]; for (const x of BANK[name]) if (Math.abs(x.m - m) < Math.abs(k.m - m)) k = x;
   const st = Math.pow(2, (m - k.m) / 12), n = Math.min(Math.round((dur + rel) * SR), Math.floor((k.L.length - 4) / st)), f = Math.round(rel * SR), g = TRIM[name];
@@ -98,6 +138,9 @@ function bassNote(m, dur) {
   for (let i = 0; i < n; i++) { p += TAU * f / SR; const e = Math.min(1, i / 240) * Math.min(1, (n - i) / 3600) * (.55 + .45 * Math.exp(-i / (SR * .5))); o[i] = Math.tanh((Math.sin(p) + .38 * Math.sin(2 * p) + .16 * Math.sin(3 * p) + .06 * Math.sin(5 * p)) * 1.3) * e * .6; }
   return o;
 }
+function subNote(m, dur) { const f = hz(m), n = Math.round((dur + .06) * SR), o = new Float32Array(n); let p = 0; for (let i = 0; i < n; i++) { const t = i / SR; p += TAU * f * (1 + .9 * Math.exp(-t * 60)) / SR; o[i] = Math.tanh(Math.sin(p) * 1.7 + .12 * Math.sin(2 * p)) * Math.exp(-t * .9) * Math.min(1, i / 90) * Math.min(1, (n - i) / 2400) * .62; } return o; }
+function logNote(m, dur) { const f = hz(m), n = Math.round((Math.max(dur, .3) + .1) * SR), o = new Float32Array(n); let p = 0; for (let i = 0; i < n; i++) { const t = i / SR; p += TAU * f * (1 + .35 * Math.exp(-t * 34)) / SR; o[i] = Math.tanh(1.8 * Math.sin(p + 2.2 * Math.exp(-t * 16) * Math.sin(p * 1.99) + .5 * Math.exp(-t * 60) * Math.sin(p * 5.1))) * Math.exp(-t * 3.4) * Math.min(1, i / 60) * Math.min(1, (n - i) / 2400) * .72; } return o; }
+const BASSES = { bass: bassNote, sub: subNote, log: logNote };
 function ooh(m, dur) { // sung "ooh/ah" guide voice: harmonics shaped by vowel formants, with delayed vibrato
   const f = hz(m), n = Math.round((dur + .12) * SR), o = new Float32Array(n), H = Math.min(22, Math.floor(9000 / f)), amp = [], fm = [[430, 90, 1], [980, 120, .55], [2550, 220, .2], [3300, 300, .1]];
   for (let h = 1; h <= H; h++) { let g = 0; for (const [c, w, a] of fm) g += a * Math.exp(-(((h * f - c) / (w * 2.2)) ** 2)); amp.push((g + .05) / Math.pow(h, .35)); }
@@ -135,12 +178,36 @@ function reverb(x, size, wet) { // Schroeder/Moorer: parallel damped combs, then
 /* ---------- arranger ---------- */
 function chordOf(ch, center) { return [...new Set(ch.iv.map(v => { let m = ch.r + v; while (m < center - 6) m += 12; while (m >= center + 6) m -= 12; return m; }))].sort((a, b) => a - b); }
 const PARTS = ['drums', 'bass', 'keys', 'strings', 'choir', 'melody'];
-const CENTER = { flute: 77, oboe: 72, harp: 74, piano: 74, guitar: 64, strings: 72, choir: 67, organ: 64, hammond: 64, bass: 38 };
+const CENTER = { epiano: 64, eguitar: 66, mute: 64, drive: 54, brass: 67, sax: 65, marimba: 74, accordion: 69, lead: 69, warm: 64, flute: 77, oboe: 72, harp: 74, piano: 74, guitar: 64, strings: 72, choir: 67, organ: 64, hammond: 64, bass: 38 };
 function generate(p, part) { // part: one of PARTS, or an added layer written x-instrument-role
   const st = STYLES[p.style], pl = plan(p), out = stereo(Math.ceil(pl.length * SR)), bar = pl.bar, e8 = bar / 8, e16 = bar / 16, key = p.key, seed = p.seed || 1;
   const [, xi, role] = part.startsWith('x-') ? part.split('-') : [], name = xi || st.inst[part], on = s => !(s.off || []).includes(part), turn = s => (s.seed || 0), cache = new Map(), note = (fn, m, d, x) => { d = Math.round(d * 50) / 50; const k = m + '|' + d + '|' + x; if (!cache.has(k)) { const a = fn(m, d, x); cache.set(k, a); TAG.set(a, [m, d]); } return cache.get(k); };
   const sw = i => (i % 2 ? st.swing * e8 : 0), last = pl.sections.length - 1;
   if (xi) { layer(); return reverb(out, .6, .6); }
+  // a grid of 16 (or 12) steps for one bar; longer grids run over several bars
+  const cells = (g, b) => { if (!g) return []; const per = g.length % 16 ? 12 : 16, k = b * per % g.length, st16 = bar / per; return [...g.slice(k, k + per)].map((c, i, a) => { let n = 1; while (a[i + n] === '-') n++; return { c, i, len: n * st16, t: i * st16 + (per === 16 ? (i % 4 === 2 ? st.swing * e8 : i % 2 ? (st.sw16 || 0) * e16 : 0) : 0) }; }).filter(x => x.c !== '.' && x.c !== '-'); };
+  const G = st.g, open = s => s.energy >= .85;
+  if (G && part === 'drums') {
+    const k = kit(), x = (box, m) => { const q = BANK[box]?.find(y => y.m === m); if (!q) return null; const c = a => a.map(v => v * 1.5); return q.R ? [c(q.L), c(q.R)] : c(q.L); }, e = G.kit ? { k: x('drum808', 36), s: x('drum808', 38), c: x('drum808', 39), h: x('drum808', 42), o: x('drum808', 46) } : {}, dr = m => { const q = BANK.drums?.find(y => y.m === m); return q ? q.L.map(v => v * TRIM.drums) : null; };
+    const V = { k: [e.k || k.kick, 36, .85, 0], s: [e.s || k.snare, 38, .8, .05], r: [k.rim, 37, .6, .15], c: [e.c || k.clap, 39, .6, -.1], h: [e.h || k.hat, 42, .3, .35], o: [e.o || k.open, 46, .26, .35], q: [k.shaker, 70, .34, .45], d: [dr(51) || k.hat, 51, .34, .4], m: [dr(54) || k.shaker, 54, .3, -.4], p: [x('perc', 63) || k.conH, 63, .42, -.35], P: [x('perc', 64) || k.conL, 64, .45, -.25], u: [x('perc', 62) || k.conH, 62, .34, -.3], b: [x('perc', 56) || k.rim, 56, .24, .3], v: [x('perc', 75) || k.rim, 75, .36, .35], t: [x('perc', 65) || k.tomH, 65, .3, .3], T: [x('perc', 66) || k.tomL, 66, .42, .2], g: [x('perc', 73) || k.shaker, 73, .3, .4], a: [x('perc', 69) || k.shaker, 70, .36, .45] }; for (const v of Object.values(V)) TAG.set(v[0], [v[1], .1]);
+    pl.sections.forEach((s, si) => { if (!on(s)) return; const R = rng(seed * 7 + si * 991 + 1 + turn(s) * 131), quiet = s.type === 'intro' || s.type === 'outro' && si === last, D = open(s) ? { ...G.d, ...G.D } : G.d; if (open(s) || si === 1) add(out, k.crash, s.start, open(s) ? .26 : .12, -.3);
+      for (let b = 0; b < s.bars; b++) { const t = s.start + b * bar, fill = b === s.bars - 1 && s.bars > 2 && si < last && !quiet; for (const [v, grid] of Object.entries(D)) { if (quiet && !/[qhadvg]/.test(v)) continue; const [snd, , g, pan] = V[v]; for (const z of cells(grid, b)) { if (fill && z.i >= 12 && /[sr]/.test(v)) continue; add(out, snd, Math.max(0, t + z.t + (R() - .5) * .007), (G.loud || 1) * g * z.c / 9 * (.88 + R() * .2) * (quiet ? .6 : 1), pan); } }
+        if (fill) for (const [i, g] of [[12, .4], [13, .32], [14, .5], [15, .58]]) if (R() < .85) add(out, i < 14 ? k.snare : k.tomL, t + i * e16, g * .8, i < 14 ? 0 : -.3); } });
+    return reverb(out, .25, G.kit ? .2 : .32);
+  }
+  if (G && part === 'bass') {
+    pl.sections.forEach((s, si) => { if (s.type === 'intro' || !on(s)) return; s.chords.forEach((d, b) => { const t = s.start + b * bar, low = name === 'sub' ? 28 : 31, root = (() => { let m = d.bass + 24; while (m < low) m += 12; while (m >= low + 12) m -= 12; return m; })(), sev = d.iv[3] === 11 ? 11 : 10, step = { 0: 0, 3: d.iv[1] > 4 ? 7 : d.iv[1], 5: d.iv.includes(6) ? 6 : 7, 6: 9, 7: sev, 8: 12 }, hit = (m, at, len, g) => add(out, note(BANK[name] ? play(name, bassNote) : BASSES[name] || bassNote, m, len), t + at, g, 0);
+      if (s.type === 'outro' && b === s.bars - 1) return hit(root, 0, bar * .95, .8); for (const z of cells(open(s) && G.B || G.b, b)) hit(root + step[z.c], z.t, Math.max(z.len * .94, name === 'log' ? .3 : e16 * 1.5), (z.c === '0' ? .74 : .6)); }); });
+    return out;
+  }
+  if (G && (part === 'keys' || part === 'strings' && (G.h || G.H))) {
+    const R = rng(seed * 11 + part.length), two = part === 'strings', lead = /[n]/;
+    pl.sections.forEach(s => { if (!on(s)) return; let at = 0; const grid = two ? (open(s) ? G.H || G.h : G.h) : open(s) && G.K || G.k; if (!grid) return; const thin = s.energy < .4, g0 = (two ? .24 : .3) + .24 * s.energy;
+      s.chords.forEach((d, b) => { const t = s.start + b * bar, c = chordOf(d, (CENTER[name] || 64) + [0, 4, -4][turn(s) % 3]), low = (() => { let m = d.bass + 36; while (m < 41) m += 12; return m; })(), run = [...c, ...c.map(m => m + 12)], hit = (m, q, len, g) => add(out, note(play(name, piano), m, len), t + q + R() * .006, g * (.86 + R() * .28), (two ? .35 : -.2) + (m - 64) / 60);
+        if (s.type === 'outro' && b === s.bars - 1) return [low, ...c].forEach((m, i) => hit(m, i * .03, bar * 1.05, g0));
+        for (const z of cells(grid, b)) { if (thin && z.i % 4 && grid.length === 16 && !/X/.test(z.c)) continue; if (z.c === 'l') hit(low, z.t, e8 * 1.8, g0); else if (z.c === 'n') hit(run[[0, 2, 1, 3, 2, 4, 3, 5, 4, 2, 3, 1][(at++ + turn(s)) % 12] % run.length], z.t, e8 * 1.3, g0 * (z.i % 4 ? .85 : 1.1)); else c.slice(0, name === 'mute' ? 3 : 4).forEach(m => hit(m, z.t, z.c === 'X' ? Math.max(z.len, e8) * .97 : e16 * (name === 'mute' ? 1 : 1.4), g0 * (z.c === 'X' ? .75 : .7))); } }); });
+    return reverb(out, .5, two ? .5 : .4);
+  }
   if (part === 'drums') {
     const k = kit(); Object.entries({ kick: 36, snare: 38, rim: 37, clap: 39, hat: 42, open: 46, shaker: 70, crash: 49, tomL: 45, tomH: 50, conL: 64, conH: 63 }).forEach(([n, m]) => TAG.set(k[n], [m, .1]));
     const R0 = rng(seed * 7 + 1); let R = R0; const hum = () => (R() - .5) * .006;
@@ -188,7 +255,7 @@ function generate(p, part) { // part: one of PARTS, or an added layer written x-
     return reverb(out, .8, .8);
   }
   function layer() {
-    const c0 = CENTER[name] || 66, sc = st.scale, R0 = rng(hash(part) + seed); let g = .5;
+    const c0 = CENTER[name] || 66, sc = st.mel || st.scale, R0 = rng(hash(part) + seed); let g = .5;
     pl.sections.forEach((s, si) => { if (!on(s)) return; const R = turn(s) ? rng(hash(part) + seed + si * 991 + turn(s) * 77) : rng(hash(part) + seed + si * 991); g = .34 + .3 * s.energy;
       if (role === 'pad') return s.chords.forEach((d, b) => chordOf(d, c0).slice(0, 3).forEach((m, i) => add(out, note(play(name, strings), m, bar, .6), s.start + b * bar, g * .7, (i - 1) * .5)));
       if (role === 'arp') return s.chords.forEach((d, b) => { const c = chordOf(d, c0), up = [...c, ...c.map(m => m + 12)]; for (let i = 0; i < 8; i++) add(out, note(play(name, piano), up[[0, 1, 2, 3, 4, 3, 2, 1][i] % up.length], e8 * 2), s.start + b * bar + i * e8 + sw(i), g * (i % 4 ? .7 : 1), (i % 2 ? .3 : -.3)); });
@@ -199,11 +266,11 @@ function generate(p, part) { // part: one of PARTS, or an added layer written x-
     });
   }
   if (part === 'choir') { // the choir waits, then opens up on the chorus
-    pl.sections.forEach((s, si) => { if (!on(s) || s.energy < .3 && !st.calm) return; if (s.type === 'verse' && si < 2 && !st.calm) return; s.chords.forEach((d, b) => { const t = s.start + b * bar, g = .08 + .26 * s.energy ** 1.6; chordOf(d, 65).slice(0, 3).forEach((m, i) => add(out, note(play(name, ooh), m, bar), t, g, (i - 1) * .55)); if (s.energy > .9) add(out, note(play(name, ooh), chordOf(d, 72)[0], bar), t, g * .7, .2); }); });
+    pl.sections.forEach((s, si) => { if (!on(s) || s.energy < .3 && !st.calm) return; if (s.type === 'verse' && si < 2 && !st.calm) return; s.chords.forEach((d, b) => { const t = s.start + b * bar, g = (.08 + .26 * s.energy ** 1.6) * (G && !st.sing ? .5 : 1); chordOf(d, 65).slice(0, 3).forEach((m, i) => add(out, note(play(name, ooh), m, bar), t, g, (i - 1) * .55)); if (s.energy > .9) add(out, note(play(name, ooh), chordOf(d, 72)[0], bar), t, g * .7, .2); }); });
     return reverb(out, .85, .9);
   }
   if (part === 'melody') {
-    const sc = st.scale;
+    const sc = st.mel || st.scale;
     pl.sections.forEach(s => {
       if (!on(s) || !s.lines || !s.lines.length) return; const slot = (s.end - s.start) / s.lines.length, hi = s.type === 'chorus' ? 2 : 0;
       s.lines.forEach((syl, li) => {
@@ -321,7 +388,7 @@ function midi(bpm, tracks) { // tracks: [{ name, ch, prog, notes: [{m,t,d,v}] }]
   const trk = t => { const ev = [], mx = Math.max(.01, ...t.notes.map(k => k.v)); for (const k of t.notes) { const m = Math.max(0, Math.min(127, Math.round(k.m))); ev.push([tick(k.t), 1, 0x90 | t.ch, m, Math.max(20, Math.min(120, Math.round(k.v / mx * 105)))], [Math.max(tick(k.t) + 30, tick(k.t + k.d)), 0, 0x80 | t.ch, m, 0]); } ev.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const nm = str(t.name), d = [0, 255, 3, ...vl(nm.length), ...nm, 0, 0xC0 | t.ch, t.prog]; let at = 0; for (const e of ev) { for (const v of vl(e[0] - at)) d.push(v); d.push(e[2], e[3], e[4]); at = e[0]; } d.push(0, 255, 47, 0); return chunk('MTrk', d); };
   const all = [chunk('MThd', [0, 1, 0, tracks.length + 1, Q >> 8, Q & 255]), chunk('MTrk', [0, 255, 81, 3, us >> 16 & 255, us >> 8 & 255, us & 255, 0, 255, 88, 4, 4, 2, 24, 8, 0, 255, 47, 0]), ...tracks.map(trk)]; const o = new Uint8Array(all.reduce((n, a) => n + a.length, 0)); let p = 0; for (const a of all) { o.set(a, p); p += a.length; } return o;
 }
-const GM = { piano: 0, guitar: 24, organ: 19, hammond: 16, harp: 46, strings: 48, choir: 52, flute: 73, oboe: 68, bass: 33, drums: 0 };
+const GM = { piano: 0, guitar: 24, organ: 19, hammond: 16, harp: 46, strings: 48, choir: 52, flute: 73, oboe: 68, bass: 33, drums: 0, epiano: 4, eguitar: 27, mute: 28, drive: 29, brass: 61, sax: 65, marimba: 12, accordion: 21, lead: 81, warm: 89, sub: 38, log: 117 };
 function score(p, part) { LOG = []; try { generate(p, part); return LOG; } finally { LOG = null; } }
 
 function run(m) {
@@ -335,7 +402,7 @@ function run(m) {
   return 'ready';
 }
 const need = style => [...new Set(STYLES[style].parts.map(p => STYLES[style].inst[p]))];
-const API = { TRIM, midi, GM, fx, hum: humNotes, score, notes, SR, STYLES, PARTS, INST, BANK, need, parseChart, chartKind, defaultChart, plan, generate, master, loudness, peaks4, maxOf, spectrum, run };
+const API = { SYNTH, kits, TRIM, midi, GM, fx, hum: humNotes, score, notes, SR, STYLES, PARTS, INST, BANK, need, parseChart, chartKind, defaultChart, plan, generate, master, loudness, peaks4, maxOf, spectrum, run };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else if (typeof window === 'undefined') self.onmessage = ({ data: m }) => { try { const ok = run(m); postMessage({ id: m.id, ok }, ok.L ? [ok.L.buffer, ok.R.buffer] : []); } catch (e) { postMessage({ id: m.id, err: String(e && e.message || e) }); } };
 else window.Engine = API;
