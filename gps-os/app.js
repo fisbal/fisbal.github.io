@@ -1390,8 +1390,10 @@ $('btnRoute').addEventListener('click', () => routeTo(S.place));
 // via: the stop to go through; false = none; left out = the one of the trip under way
 const joinRoutes = (a, b) => { const x = a.routes[0], y = b.routes[0];
   return { code: 'Ok', routes: [{ distance: x.distance + y.distance, duration: x.duration + y.duration, geometry: { type: 'LineString', coordinates: x.geometry.coordinates.concat(y.geometry.coordinates) }, legs: [...x.legs, ...y.legs] }] }; };
+let routeSeq = 0; // the car can leave the road again before the answer comes: only the last question counts
 async function routeTo(dest, quiet, via) {
   if (!dest) return;
+  const my = ++routeSeq, late = () => quiet && my !== routeSeq;
   const stop = via === false || !quiet || S.mode === 'transit' || S.mode === 'plane' ? null : via || (S.nav && S.route?.stop) || null;
   let from = S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, fromLabel = gpsL('From your location', 'Depuis votre position');
   // a new route while driving starts where the car will be when it arrives (~3 s ahead), facing the way it drives
@@ -1411,22 +1413,23 @@ async function routeTo(dest, quiet, via) {
         // cars: up to 3 routes timed with live traffic, closures and road works; the fastest wins (traffic.js)
         // your preferences (My places → Preferences): avoid tolls, highways or ferries (places.js, Valhalla)
         if (window.gpsPlaces?.avoiding()) try { j = stop ? await avoidVia(from, stop, dest) : await gpsPlaces.planAvoid(from, dest); tag = ' · ' + gpsPlaces.avoidText(); } catch {}
-        if (!j && !stop && S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest); } catch {}
+        if (!j && !stop && S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest, { quick: S.nav && quiet }); } catch {}
         if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); const m = j.code === 'Ok' && await stayOnMain(j.routes[0]); if (m) j.routes[0] = m; if (j.code === 'Ok' && S.mode === 'car') j.routes.forEach(r => window.gpsTraffic?.openRoad(r)); } catch {}
         return j;
       })();
-      // bars on the phone but nothing coming through: with saved streets, stop waiting after 9 s and plan on the device
-      j = await (saved ? Promise.race([asked, new Promise(r => setTimeout(r, 9000))]) : asked) || null;
+      // bars on the phone but nothing coming through: with saved streets, stop waiting after 9 s (3 s while driving) and plan on the device
+      j = await (saved ? Promise.race([asked, new Promise(r => setTimeout(r, S.nav && quiet ? 3000 : 9000))]) : asked) || null;
       if (j) fromLabel += tag;
     }
     if (!j || j.code !== 'Ok') {
       // no connection (or the route server is down): plan the trip on this device from the saved maps
       if (!saved) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : gpsL('Directions without internet need saved streets. Open Layers → Offline maps on Wi-Fi first.', 'Un itinéraire sans Internet demande des rues enregistrées. Ouvrez d’abord Couches → Cartes hors ligne en Wi-Fi.'));
       const h0 = S.mode === 'car' && S.pos && (S.pos.spd || 0) > 2 && S.pos.hdg != null && !isNaN(S.pos.hdg) ? S.pos.hdg : S.mode === 'car' ? course() : null, A = [from.lng, from.lat], B = [dest.lng, dest.lat], C = stop && [stop.lng, stop.lat];
-      try { j = stop ? joinRoutes(await gpsOffline.route(A, C, S.mode, h0), await gpsOffline.route(C, B, S.mode, null)) : await gpsOffline.route(A, B, S.mode, h0); fromLabel += gpsL(' · planned offline', ' · planifié hors ligne'); j.routes[0].offline = true; }
+      try { j = stop ? joinRoutes(await gpsOffline.route(A, C, S.mode, h0), await gpsOffline.route(C, B, S.mode, null)) : await gpsOffline.route(A, B, S.mode, h0, { quick: S.nav && quiet, back: refusing(dest) }); fromLabel += gpsL(' · planned offline', ' · planifié hors ligne'); j.routes[0].offline = true; }
       catch (e) { j = asked && await asked; if (j?.code !== 'Ok') throw new Error(e.message); fromLabel += tag; } // not on the saved map: a late answer is still welcome
     }
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route');
+    if (late()) return false;
     const r = j.routes[0]; if (stop) markStop(r, stop);
     useRoute(r, from, dest);
     S.backup = { list: j.routes.slice(1).filter(x => x?.geometry?.coordinates?.length > 1 && x.legs).map(x => ({ r: x, why: 'alt' })) };
@@ -1437,6 +1440,7 @@ async function routeTo(dest, quiet, via) {
       fitRoute();
     }
   } catch (err) {
+    if (late()) return false;
     if (stop) return routeTo(dest, quiet, false); // no way through the stop from here: at least the way to the destination
     toast((navigator.onLine ? gpsL('No route found: ', 'Itinéraire introuvable : ') : '') + gpsErr(err.message), 5500); }
 }
@@ -1724,16 +1728,35 @@ async function planMissed() {
     try {
       let j;
       if (navigator.onLine) j = await (await fetch(`${ROUTER(S.mode)}${P[0]},${P[1]};${r.dest.lng},${r.dest.lat}?overview=full&geometries=geojson&steps=true&bearings=${Math.round(brg)},60;`)).json();
-      else if (window.gpsOffline) j = await gpsOffline.route(P, [r.dest.lng, r.dest.lat], S.mode, brg);
+      else if (window.gpsOffline) j = await gpsOffline.route(P, [r.dest.lng, r.dest.lat], S.mode, brg, { quick: true });
       if (S.route === r && j?.code === 'Ok' && j.routes?.[0]) { const m = j.routes[0]; m.geometry.coordinates.unshift(L); B.list = B.list.filter(x => x.step !== k).concat({ r: m, why: 'missed', step: k }); }
     } catch {} finally { B.busy = false; }
     return; // one request per tick
   }
 }
+/* The driver decides. Leaving the route is not a mistake to correct: the road just turned down, and turning back, now
+   count as extra time (45 s the first time, 2½ min, then 5 min when the driver insists), so the new way goes on from
+   the road being driven unless turning back is really much shorter. Forgotten 8 minutes after the last time. */
+function leftRoute(r) {
+  const now = Date.now(), o = S.left; if (o && now - o.at < 4000) return;
+  const same = o && now - o.at < 48e4 && o.dest[0] === r.dest.lng && o.dest[1] === r.dest.lat, c = r.geometry.coordinates, gates = same ? o.gates.slice(-6) : [];
+  if (!S.wrong) for (let i = S.routeIdx ?? c.length, d = 0, want = [60, 200]; i < c.length - 1 && want.length; i++) { d += gDist(c[i], c[i + 1]); if (d >= want[0]) { want.shift(); gates.push([...c[i + 1], gBrg(c[i], c[i + 1])]); } }
+  const h = S.pos.hdg ?? course(); if (h != null && !isNaN(h)) gates.push([...(S.raw ? [S.raw.lng, S.raw.lat] : [S.pos.lng, S.pos.lat]), (h + 180) % 360]);
+  S.left = { at: now, n: same ? o.n + 1 : 1, dest: [r.dest.lng, r.dest.lat], gates };
+}
+const refusing = dest => { const o = S.left; if (S.mode !== 'car' || !S.nav || !o || Date.now() - o.at > 48e4 || (dest && (o.dest[0] !== dest.lng || o.dest[1] !== dest.lat))) return null; return { gates: o.gates, n: o.n, pen: [45, 150, 300][Math.min(o.n, 3) - 1] }; };
+window.gpsRefusing = refusing;
+// seconds to add to a route that goes back to a road the driver has just refused (looked for in its first 6 km)
+window.gpsBack = (c, dest) => {
+  const o = refusing(dest); if (!o) return 0;
+  for (let i = 1, d = 0; i < c.length && d < 6000; i++) { d += gDist(c[i - 1], c[i]); const b = gBrg(c[i - 1], c[i]); for (const g of o.gates) if (apart(b, g[2]) < 50 && Math.abs(g[1] - c[i][1]) < .02 && distToLine(g, [c[i - 1], c[i]]) < 22 && d > 25) return o.pen; }
+  return 0;
+};
 function useBackup(me) {
   const B = S.backup; if (!B?.list?.length || S.pos.hdg == null) return false;
   const raw = S.raw ? [S.raw.lng, S.raw.lat] : me, tol = Math.max(20, Math.min(S.pos.acc || 0, 35));
   for (const c of B.list) {
+    if ((S.left?.n || 0) > 1 && window.gpsBack(c.r.geometry.coordinates, S.route.dest)) continue; // the driver insists: no way back
     const g = c.r.geometry.coordinates; let bi = -1, bd = 1e9;
     for (let i = 0; i < g.length - 1; i++) { const d = distToLine(raw, [g[i], g[i + 1]]); if (d < bd) { bd = d; bi = i; } }
     if (bd > tol || bi < 0) continue;
@@ -1817,17 +1840,18 @@ function navTick() {
   // going the opposite way on the route's own street: never "off" the route, so it asks for a new one here
   // (again after 5 s, 10 s, 20 s... if there is no other way than turning round)
   const against = S.wrong && (S.pos.spd || 0) > 1.5; if (against) S.offCount = 2; else if (!S.wrong) S.wrongTry = 0;
-  const wait = against ? Math.min(60000, 5000 * 2 ** (S.wrongTry || 0)) : S.mode === 'transit' ? 60000 : 5000;
+  const wait = against ? Math.min(60000, 5000 * 2 ** (S.wrongTry || 0)) : S.mode === 'transit' ? 60000 : S.mode === 'car' ? 3000 : 5000;
   window.gpsModes?.tick(me);
   const nearEnd = hav(me, [r.dest.lng, r.dest.lat]) < 200 && !((S.pos.spd || 0) > 3); // looking for a spot by the destination: no new route
   const atStop = r.stop && hav(me, [r.stop.lng, r.stop.lat]) < 200 && !((S.pos.spd || 0) > 3); // looking for a spot or a pump
   planMissed();
+  if (S.offCount >= 2 && !nearEnd && S.mode === 'car') leftRoute(r);
   if (S.offCount >= 2 && !nearEnd && !r.stop && useBackup(me)) return;
   if (S.offCount >= 2 && !nearEnd && !atStop && Date.now() - S.lastReroute > wait) {
     if (against) S.wrongTry = (S.wrongTry || 0) + 1;
-    S.lastReroute = Date.now(); S.offCount = 0; { const t = window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t); }
+    S.lastReroute = Date.now(); S.offCount = 0; { const t = (refusing(r.dest)?.n || 0) > 1 ? gpsL('OK, going your way', 'D’accord, on suit votre chemin') : window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t); }
     if (r.stop) r.stop.miss = (r.stop.miss || 0) + 1;
-    routeTo(r.dest, true).then(() => { if (S.route) { S.stepIdx = 1; S.spoken = {}; showStep(); } });
+    routeTo(r.dest, true).then(ok => { if (S.route && ok !== false) { S.stepIdx = 1; S.spoken = {}; showStep(); } });
   }
 }
 function say(text, force) {
