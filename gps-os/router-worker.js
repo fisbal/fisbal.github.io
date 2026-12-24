@@ -62,7 +62,7 @@ function decodeTile(buf, tx, ty) {
 }
 
 /* ---------- travel rules ---------- */
-const CAR = { motorway: 90, trunk: 70, primary: 45, secondary: 40, tertiary: 35, minor: 28, service: 12, track: 10 };
+const CAR = { motorway: 90, trunk: 70, primary: 45, secondary: 40, tertiary: 35, minor: 28, service: 12 }; // no farm or forest tracks: the online server leaves them out too
 const JUNCTION = { car: 7, bike: 3, foot: 1 }; // seconds lost at each crossing (lights, stops, turns)
 function speed(mode, t) {
   const c = t.class, sub = t.subclass || '';
@@ -76,54 +76,14 @@ function speed(mode, t) {
     return CAR[c] ? 17 : 0;
   }
   if (c === 'motorway' || (c === 'trunk' && t.ramp)) return 0;
-  return CAR[c] || c === 'path' ? (sub === 'steps' ? 3 : 4.8) : 0;
-}
-
-/* The way is chosen with the careful speeds above; the arrival time then uses what traffic really does out of town: where
-   crossings are far apart, a main road is driven at 70 to 90, not at city speed, and side roads don't slow it down. */
-const OPEN = { motorway: 101, trunk: 88, primary: 80, secondary: 74, tertiary: 62 };
-function openRoad(edges) {
-  let a = 0, b = 0, len = 0, cross = 0; // a sliding window of about 1.2 km around each piece
-  const cum = [0]; for (const e of edges) cum.push(cum[cum.length - 1] + e.d);
-  const slow = edges.map((e, i) => {
-    const m = (cum[i] + cum[i + 1]) / 2;
-    while (b < edges.length && cum[b] < m + 600) { len += edges[b].d; if (edges[b].deg > 2) cross++; b++; }
-    while (cum[a + 1] < m - 600) { len -= edges[a].d; if (edges[a].deg > 2) cross--; a++; }
-    return cross / Math.max(0.6, len / 1000); // crossings per km
-  });
-  edges.forEach((e, i) => {
-    const v = OPEN[e.cls]; if (!v || (e.cls !== 'motorway' && slow[i] > 7)) return; // ramps ('motorway_ramp') keep theirs
-    e.w = Math.min(e.w, e.d / (v / 3.6));
-  });
+  return CAR[c] || c === 'path' || c === 'track' ? (sub === 'steps' ? 3 : 4.8) : 0;
 }
 
 /* ---------- graph ---------- */
-function build(tiles, mode) {
-  const id = new Map(), X = [], Y = [], adj = [], names = new Map();
+function build(tiles, mode, avoid) {
+  const id = new Map(), X = [], Y = [], adj = [];
   const node = (x, y) => { const k = x * WORLD + y; let i = id.get(k); if (i === undefined) { i = X.length; id.set(k, i); X.push(x); Y.push(y); adj.push([]); } return i; };
-  const key = (x, y) => x * WORLD + y;
   const ll = i => [X[i] / WORLD * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * Y[i] / WORLD))) * 180 / Math.PI];
-  // names: every vertex of a named line remembers the name
-  for (const t of tiles) for (const f of t.names) {
-    const n = f.tags['name:latin'] || f.tags.name || f.tags.ref; if (!n) continue;
-    for (const l of f.lines) for (const [x, y] of l) { const k = key(x, y); const s = names.get(k); if (!s) names.set(k, [n]); else if (!s.includes(n)) s.push(n); }
-  }
-  // fallback: the street name drawn closest to the middle of the road piece (labels are stored as separate lines)
-  const grid = new Map(), CELL = 48;
-  for (const t of tiles) for (const f of t.names) {
-    const n = f.tags['name:latin'] || f.tags.name || f.tags.ref; if (!n) continue;
-    for (const l of f.lines) for (let i = 0; i < l.length; i++) {
-      const [x, y] = l[i], [x2, y2] = l[Math.min(i + 1, l.length - 1)];
-      const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x, y2 - y) / CELL));
-      for (let j = 0; j < steps; j++) { const px = x + (x2 - x) * j / steps, py = y + (y2 - y) * j / steps, k = Math.floor(px / CELL) + ':' + Math.floor(py / CELL); let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(px, py, n); }
-    }
-  }
-  const near = (x, y) => {
-    let best = '', bd = 40 * 40; const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = grid.get((cx + i) + ':' + (cy + j)); if (c) for (let k = 0; k < c.length; k += 3) { const d = (c[k] - x) ** 2 + (c[k + 1] - y) ** 2; if (d < bd) { bd = d; best = c[k + 2]; } } }
-    return best;
-  };
-  const nameOf = (a, b) => { const A = names.get(key(X[a], Y[a])) || [], B = names.get(key(X[b], Y[b])) || []; return A.find(n => B.includes(n)) || (A.length === 1 && !B.length ? A[0] : !A.length && B.length === 1 ? B[0] : '') || near((X[a] + X[b]) / 2, (Y[a] + Y[b]) / 2); };
   // boundary points of clipped lines are matched with a small tolerance across neighbouring tiles
   const edgeNode = new Map();
   const bnode = (x, y, vert) => {
@@ -131,11 +91,14 @@ function build(tiles, mode) {
     for (const d of [0, -1, 1, -2, 2, -3, 3, -4, 4]) { const k = (vert ? 'v' : 'h') + fixed + ':' + (along + d); const i = edgeNode.get(k); if (i !== undefined) return i; }
     const i = node(x, y); edgeNode.set((vert ? 'v' : 'h') + fixed + ':' + along, i); return i;
   };
+  // which pieces are bridges or tunnels (and how high), which roads are gravel
+  const level = new Map(), high = new Set(), rough = new Set(), pair = (a, b) => a < b ? a * 67108864 + b : b * 67108864 + a; let lvl = 0, soft = false;
   for (const t of tiles) {
     const x0 = t.x * EXT, y0 = t.y * EXT, x1 = x0 + EXT, y1 = y0 + EXT;
     const inside = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
     for (const f of t.roads) {
-      const v = speed(mode, f.tags); if (!v) continue;
+      const v = speed(mode, f.tags); if (!v || (avoid && ((avoid.includes('h') && f.tags.class === 'motorway') || (avoid.includes('t') && f.tags.toll)))) continue;
+      const br = f.tags.brunnel; lvl = br === 'bridge' ? 10 + (+f.tags.layer || 1) : br === 'tunnel' ? -10 + (+f.tags.layer || -1) : 0; soft = f.tags.surface === 'unpaved';
       const ow = mode === 'foot' || (mode === 'bike' && f.tags.class === 'path') ? 0 : (f.tags.oneway | 0);
       const cls = f.tags.class + (f.tags.ramp && (f.tags.class === 'motorway' || f.tags.class === 'trunk') ? '_ramp' : '');
       for (const l of f.lines) {
@@ -180,51 +143,135 @@ function build(tiles, mode) {
   }
   function add(a, b, v, ow, cls) {
     if (a === b) return;
+    if (lvl) { level.set(pair(a, b), lvl); high.add(a); high.add(b); } if (soft) { rough.add(a); rough.add(b); }
     const d = metres(a, b), w = d / (v / 3.6);
     if (ow !== -1) adj[a].push(b, w, d, cls);
     if (ow !== 1) adj[b].push(a, w, d, cls);
   }
-  function metres(a, b) { return hav(ll(a), ll(b)); }
+  // flat distance at this latitude: exact to a few cm on pieces this short, and much faster than the sphere
+  function metres(a, b) { const c = 1 - (Y[a] + Y[b]) / WORLD, k = Math.exp(Math.PI * c); return Math.hypot(X[a] - X[b], Y[a] - Y[b]) * 40030228.9 / WORLD * 2 / (k + 1 / k); }
   stitch();
-  /* The map drops points it can draw without, often the very point where a side street or a ramp meets the main road:
-     the street then ends on the road (within about a metre) without being joined to it. Join every such loose end. */
+  /* The map drops points it can draw without, very often the point where two roads meet: a side street then ends on the
+     main road (within about a metre) without being joined to it, or two streets cross with no common point. Every place
+     where roads touch or cross on the same level is a junction; a bridge or tunnel is not joined to what it passes. */
   function stitch() {
-    const N = X.length, one = new Int32Array(N).fill(-1), C = 64, grid = new Map(), E = [], cuts = new Map(), R = 3;
+    const N = X.length, C = 128, Q = EXT / C, R = 3, E = [], tileOf = new Map(), one = new Int32Array(N).fill(-1), cuts = new Map();
+    const T = v => Math.floor(v / EXT), tix = (x, y) => { const k = T(x) * 65536 + T(y); let i = tileOf.get(k); if (i === undefined) tileOf.set(k, i = tileOf.size); return i; };
     const see = (a, b) => { one[a] = one[a] === -1 || one[a] === b ? b : -2; };
-    for (let a = 0; a < N; a++) for (let i = 0; i < adj[a].length; i += 4) { see(a, adj[a][i]); see(adj[a][i], a); }
-    const loose = new Set(); // grid squares with a loose end in or beside them: the only ones worth listing roads for
-    for (let a = 0; a < N; a++) if (one[a] >= 0) { const kx = Math.floor(X[a] / C), ky = Math.floor(Y[a] / C); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) loose.add((kx + i) * 4194304 + ky + j); }
-    for (let a = 0; a < N; a++) for (let i = 0; i < adj[a].length; i += 4) {
-      const b = adj[a][i]; if (a > b && adj[b].some((v, k) => k % 4 === 0 && v === a)) continue; // the same piece, other way
-      const id = E.push([a, b]) - 1, dx = X[b] - X[a], dy = Y[b] - Y[a], n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / C)); let last = -1;
-      for (let k = 0; k <= n; k++) { const q = Math.floor((X[a] + dx * k / n) / C) * 4194304 + Math.floor((Y[a] + dy * k / n) / C); if (q === last || !loose.has(q)) continue; last = q; const c = grid.get(q); if (c) c.push(id); else grid.set(q, [id]); }
-    }
-    for (let a = 0; a < N; a++) {
-      if (one[a] < 0) continue; const kx = Math.floor(X[a] / C), ky = Math.floor(Y[a] / C); let best = R + .01, at = null;
-      for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const id of grid.get((kx + i) * 4194304 + ky + j) || []) {
-        const [p, q] = E[id]; if (p === a || q === a) continue;
-        const dx = X[q] - X[p], dy = Y[q] - Y[p], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((X[a] - X[p]) * dx + (Y[a] - Y[p]) * dy) / l)) : 0, d = Math.hypot(X[a] - X[p] - t * dx, Y[a] - Y[p] - t * dy);
-        if (d < best) { best = d; at = [id, t]; }
+    for (let a = 0; a < N; a++) for (let i = 0; i < adj[a].length; i += 4) { const b = adj[a][i]; see(a, b); see(b, a); let two = false; if (a > b) for (let k = 0, e = adj[b]; k < e.length; k += 4) if (e[k] === a) { two = true; break; } if (!two) E.push(a, b); } // each piece once
+    // squares of ~50 m, each with the road pieces that pass within R of it
+    const n = E.length / 2, lv = new Int8Array(n), et = new Int32Array(n);
+    for (let e = 0; e < n; e++) { lv[e] = high.has(E[2 * e]) && level.get(pair(E[2 * e], E[2 * e + 1])) || 0; et[e] = tix((X[E[2 * e]] + X[E[2 * e + 1]]) / 2, (Y[E[2 * e]] + Y[E[2 * e + 1]]) / 2); }
+    const tx = [], ty = []; for (const [k, i] of tileOf) { tx[i] = Math.floor(k / 65536) * EXT; ty[i] = k % 65536 * EXT; }
+    const cells = (e, f) => {
+      const o = et[e] * Q * Q, x0 = tx[et[e]], y0 = ty[et[e]]; let ax = X[E[2 * e]] - x0, ay = Y[E[2 * e]] - y0, bx = X[E[2 * e + 1]] - x0, by = Y[E[2 * e + 1]] - y0; if (ax > bx) { [ax, bx] = [bx, ax]; [ay, by] = [by, ay]; }
+      const c0 = Math.max(0, Math.floor((ax - R) / C)), c1 = Math.min(Q - 1, Math.floor((bx + R) / C)), m = bx > ax ? (by - ay) / (bx - ax) : 0;
+      for (let c = c0; c <= c1; c++) {
+        const l = Math.max(ax, c * C - R), r = Math.min(bx, (c + 1) * C + R), yl = bx > ax ? ay + (l - ax) * m : ay, yr = bx > ax ? ay + (r - ax) * m : by;
+        const r0 = Math.max(0, Math.floor((Math.min(yl, yr) - R) / C)), r1 = Math.min(Q - 1, Math.floor((Math.max(yl, yr) + R) / C)); for (let q = r0; q <= r1; q++) f(o + c * Q + q);
       }
-      if (at) { const c = cuts.get(at[0]); if (c) c.push([at[1], a]); else cuts.set(at[0], [[at[1], a]]); }
+    };
+    const start = new Int32Array(tileOf.size * Q * Q + 1), inCell = [], who = []; for (let e = 0; e < n; e++) cells(e, c => { start[c + 1]++; inCell.push(c); who.push(e); });
+    for (let c = 1; c < start.length; c++) start[c] += start[c - 1];
+    const fill = start.slice(), list = new Int32Array(start[start.length - 1]); for (let i = 0; i < inCell.length; i++) list[fill[inCell[i]]++] = who[i];
+    const cut1 = (e, t, a) => { const c = cuts.get(e); if (!c) cuts.set(e, [[t, a]]); else if (!c.some(q => q[1] === a)) c.push([t, a]); };
+    const beside = (a, b) => { for (let i = 0, e = adj[a]; i < e.length; i += 4) if (e[i] === b) return true; for (let i = 0, e = adj[b]; i < e.length; i += 4) if (e[i] === a) return true; return false; };
+    const own = new Int8Array(N).fill(99); // level of a point: the bridge or tunnel all its pieces are on, 0 when it touches the ground
+    for (let i = 0; i < 2 * n; i++) { const a = E[i], l = lv[i >> 1]; own[a] = own[a] === 99 || own[a] === l ? l : 0; }
+    // 1. points that lie on another road
+    for (let a = 0; a < N; a++) {
+      const i = tileOf.get(T(X[a]) * 65536 + T(Y[a])); if (i === undefined || one[a] === -1) continue;
+      const c = i * Q * Q + Math.floor((X[a] - tx[i]) / C) * Q + Math.floor((Y[a] - ty[i]) / C), loose = one[a] >= 0, L = own[a]; let bestD = (loose ? R : 1.6) + .01, at = null;
+      for (let k = start[c]; k < start[c + 1]; k++) {
+        const e = list[k], p = E[2 * e], q = E[2 * e + 1]; if (p === a || q === a || lv[e] !== L) continue;
+        const dx = X[q] - X[p], dy = Y[q] - Y[p], l = dx * dx + dy * dy; if (!l) continue;
+        const t = Math.max(0, Math.min(1, ((X[a] - X[p]) * dx + (Y[a] - Y[p]) * dy) / l)), d = Math.hypot(X[a] - X[p] - t * dx, Y[a] - Y[p] - t * dy);
+        if (d >= bestD || (!loose && (beside(a, p) || beside(a, q)))) continue;
+        bestD = d; at = [e, t];
+      }
+      if (at) cut1(at[0], at[1], a);
+    }
+    // 2. roads that cross with no common point
+    for (let c = 0; c < start.length - 1; c++) for (let i = start[c]; i < start[c + 1]; i++) for (let j = i + 1; j < start[c + 1]; j++) {
+      const e = list[i], f = list[j]; if (lv[e] !== lv[f]) continue;
+      const a = E[2 * e], b = E[2 * e + 1], p = E[2 * f], q = E[2 * f + 1]; if (a === p || a === q || b === p || b === q) continue;
+      const ux = X[b] - X[a], uy = Y[b] - Y[a], vx = X[q] - X[p], vy = Y[q] - Y[p], D = ux * vy - uy * vx; if (!D) continue;
+      const t = ((X[p] - X[a]) * vy - (Y[p] - Y[a]) * vx) / D, w = ((X[p] - X[a]) * uy - (Y[p] - Y[a]) * ux) / D; if (t < 0 || t > 1 || w < 0 || w > 1) continue;
+      const x = X[a] + t * ux, y = Y[a] + t * uy, o = et[e]; if (o * Q * Q + Math.floor((x - tx[o]) / C) * Q + Math.floor((y - ty[o]) / C) !== c) continue; // each crossing once
+      const lu = Math.hypot(ux, uy), lvv = Math.hypot(vx, vy), near = (z, l) => z * l < 2 ? 0 : (1 - z) * l < 2 ? 1 : -1, ne = near(t, lu), nf = near(w, lvv);
+      if (ne >= 0 && nf < 0) cut1(f, w, ne ? b : a);
+      else if (nf >= 0 && ne < 0) cut1(e, t, nf ? q : p);
+      else if (ne >= 0) { const s1 = ne ? b : a, s2 = nf ? q : p; if (!beside(s1, s2)) cut1(f, w, s1); }
+      else { const m = node(Math.round(x), Math.round(y)); if (m !== a && m !== b) cut1(e, t, m); if (m !== p && m !== q) cut1(f, w, m); }
     }
     for (const [id, c] of cuts) {
-      const [p, q] = E[id]; c.sort((m, n) => m[0] - n[0]);
-      const chain = [p, ...c.map(e => e[1]), q], T = [0, ...c.map(e => e[0]), 1];
+      const p = E[2 * id], q = E[2 * id + 1]; c.sort((m, n) => m[0] - n[0]);
+      const chain = [p, ...c.map(e => e[1]), q], T = [0, ...c.map(e => e[0]), 1]; if (rough.has(p) && rough.has(q)) for (const e of c) rough.add(e[1]);
       for (const [from, to, seq, tt] of [[p, q, chain, T], [q, p, chain.slice().reverse(), T.map(t => 1 - t).reverse()]]) {
         const e = adj[from]; let i = 0; while (i < e.length && e[i] !== to) i += 4; if (i >= e.length) continue;
         const [, w, d, cls] = e.splice(i, 4);
-        for (let k = 1; k < seq.length; k++) { const f = tt[k] - tt[k - 1]; adj[seq[k - 1]].push(seq[k], w * f, d * f, cls); }
+        for (let k = 1; k < seq.length; k++) { const f = Math.max(0, tt[k] - tt[k - 1]); adj[seq[k - 1]].push(seq[k], w * f, d * f, cls); }
       }
     }
   }
-  // connected pieces of the network: trips start and end on the main network, not on an isolated path
-  const comp = new Int32Array(X.length).fill(-1), size = []; const undirected = Array.from({ length: X.length }, () => []);
-  for (let a = 0; a < adj.length; a++) for (let i = 0; i < adj[a].length; i += 4) { undirected[a].push(adj[a][i]); undirected[adj[a][i]].push(a); }
-  for (let s0 = 0; s0 < X.length; s0++) { if (comp[s0] >= 0 || !undirected[s0].length) continue; const c = size.length; let n = 0; const st = [s0]; comp[s0] = c; while (st.length) { const u = st.pop(); n++; for (const v of undirected[u]) if (comp[v] < 0) { comp[v] = c; st.push(v); } } size.push(n); }
-  const big = Math.max(0, ...size);
-  const main = a => comp[a] >= 0 && size[comp[a]] >= Math.min(200, big * 0.2);
-  return { X, Y, adj, ll, nameOf, main };
+  /* Everything the search needs in flat arrays, made once: a new way from another place on the same map (a missed turn)
+     reuses it and only takes the search itself. Two spare points at the end: the start and the destination. */
+  const N = X.length, S = 6; let M = 0; for (const e of adj) M += e.length / 4;
+  const cap = M + 10, head = new Int32Array(N + 2).fill(-1), nxt = new Int32Array(cap).fill(-1), src = new Int32Array(cap), to = new Int32Array(cap), cid = new Uint8Array(cap), len = new Float32Array(cap), sec = new Float32Array(cap);
+  const nb = new Int32Array(N * S).fill(-1), nr = new Uint8Array(N * S), dir = new Uint8Array(N * S), deg = new Uint8Array(N + 2), CN = [], CI = new Map(), up = new Int32Array(N).map((_, i) => i), size = new Int32Array(N).fill(1);
+  const root = a => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+  const see = (a, b, r, out) => { for (let k = 0; k < S; k++) { const i = a * S + k; if (nb[i] < 0) { nb[i] = b; deg[a]++; } if (nb[i] === b) { if (nr[i] < r) nr[i] = r; dir[i] |= out; return; } } };
+  for (let a = 0, e = 0; a < N; a++) { const A = adj[a]; for (let i = A.length - 4; i >= 0; i -= 4, e++) {
+    const b = A[i], c = A[i + 3]; let k = CI.get(c); if (k === undefined) { CI.set(c, k = CN.length); CN.push(c); }
+    src[e] = a; to[e] = b; sec[e] = A[i + 1]; len[e] = A[i + 2]; cid[e] = k; nxt[e] = head[a]; head[a] = e;
+    const r = rankOf(c) + 1; see(a, b, r, 1); see(b, a, r, 2);
+    const p = root(a), q = root(b); if (p !== q) { if (size[p] < size[q]) { up[p] = q; size[q] += size[p]; } else { up[q] = p; size[p] += size[q]; } }
+  } adj[a] = null; }
+  // trips start and end on the main network, not on an isolated path
+  let big = 0; for (let a = 0; a < N; a++) if (up[a] === a && head[a] >= 0 && size[a] > big) big = size[a];
+  const main = a => size[root(a)] >= Math.min(200, big * 0.2);
+  /* One-way pieces cut off by a gap in the map lead nowhere, or can't be reached: never start or end a trip there.
+     ok 1: the network can be reached from this point; 2: this point can be reached from the network. */
+  const ok = new Uint8Array(N), prev = new Int32Array(N).fill(-1), pn = new Int32Array(M); for (let e = 0; e < M; e++) { pn[e] = prev[to[e]]; prev[to[e]] = e; }
+  for (let k = 0, a = 0; k < 6; k++) {
+    a = Math.floor(N * (k + .5) / 6); for (let n = 0; n < N && !(deg[a] > 2 && size[root(a)] === big); n++) a = (a + 1) % N;
+    ok.fill(0); let both = 0;
+    for (const [bit, first, more, other] of [[2, head, nxt, to], [1, prev, pn, src]]) { const q = [a]; ok[a] |= bit; while (q.length) { const u = q.pop(); for (let e = first[u]; e >= 0; e = more[e]) { const v = other[e]; if (!(ok[v] & bit)) { ok[v] |= bit; q.push(v); if (ok[v] === 3) both++; } } } }
+    if (both > big * .5) break; if (k === 5) ok.fill(3);
+  }
+  const leaves = a => ok[a] & 1 || size[root(a)] !== big, reached = a => ok[a] & 2 || size[root(a)] !== big;
+  // how built-up it is: junctions per km², in squares of ~200 m and the 8 around
+  const C = 512, SC = 40075016.7 * Math.cos(ll(0)[1] * Math.PI / 180) / WORLD, cell = new Map(), area = (3 * C * SC / 1000) ** 2, dense = new Map();
+  const real = a => { let n = 0; for (let k = 0; k < deg[a]; k++) if (nr[a * S + k] > 1) n++; return n; }; // roads that meet here, parking lots and driveways aside
+  if (mode === 'car') for (let a = 0; a < N; a++) if (deg[a] > 2 && real(a) > 0) { const k = Math.floor(X[a] / C) * 4194304 + Math.floor(Y[a] / C); cell.set(k, (cell.get(k) || 0) + 1); }
+  const built = a => {
+    const cx = Math.floor(X[a] / C), cy = Math.floor(Y[a] / C), k = cx * 4194304 + cy; let v = dense.get(k); if (v !== undefined) return v;
+    let n = 0; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) n += cell.get((cx + i) * 4194304 + cy + j) || 0;
+    v = DENSE.findIndex(x => n / area < x); if (v < 0) v = DENSE.length; dense.set(k, v); return v;
+  };
+  return { X, Y, N, M, S, head, nxt, src, to, cid, CN, len, sec, nb, nr, dir, deg, real, built, ll, main, leaves, reached, rough, tiles };
+}
+/* Street names, read only around the chosen way: the vertices of named lines, else the closest label. */
+function namer(g, path, mode) {
+  const CELL = 48, X = g.X, Y = g.Y, key = (x, y) => x * WORLD + y, want = new Set(), names = new Map(), grid = new Map(), ck = (cx, cy) => cx * 16777216 + cy;
+  for (let i = 1; i < path.length; i++) { const a = path[i - 1], b = path[i], n = Math.max(1, Math.ceil(Math.hypot(X[b] - X[a], Y[b] - Y[a]) / CELL)); for (let s = 0; s <= n; s++) { const cx = Math.floor((X[a] + (X[b] - X[a]) * s / n) / CELL), cy = Math.floor((Y[a] + (Y[b] - Y[a]) * s / n) / CELL); for (let p = -1; p < 2; p++) for (let q = -1; q < 2; q++) want.add(ck(cx + p, cy + q)); } }
+  const sq = new Set(); for (const a of path) { const x = Math.floor(X[a] / EXT), y = Math.floor(Y[a] / EXT); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) sq.add((x + i) * 65536 + y + j); }
+  for (const t of g.tiles) if (sq.has(t.x * 65536 + t.y)) for (const f of t.names) {
+    if (mode === 'car' && /path|track|rail|ferry|pier/.test(f.tags.class || '')) continue; // a bike path beside the road does not name it
+    const n = f.tags['name:latin'] || f.tags.name || f.tags.ref; if (!n) continue;
+    for (const l of f.lines) for (let i = 0; i < l.length; i++) {
+      const [x, y] = l[i], [x2, y2] = l[Math.min(i + 1, l.length - 1)], steps = Math.max(1, Math.ceil(Math.hypot(x2 - x, y2 - y) / CELL));
+      if (want.has(ck(Math.floor(x / CELL), Math.floor(y / CELL)))) { const k = key(x, y), s = names.get(k); if (!s) names.set(k, [n]); else if (!s.includes(n)) s.push(n); }
+      for (let j = 0; j < steps; j++) { const px = x + (x2 - x) * j / steps, py = y + (y2 - y) * j / steps, k = ck(Math.floor(px / CELL), Math.floor(py / CELL)); if (!want.has(k)) continue; let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(px, py, n, i + 1 < l.length ? Math.atan2(y2 - y, x2 - x) : null); }
+    }
+  }
+  // the closest label, first of all one that runs the same way as the road (h), so a crossing street does not lend its name
+  const near = (x, y, h, max = 40) => {
+    let best = '', bd = max * max; const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = grid.get(ck(cx + i, cy + j)); if (c) for (let k = 0; k < c.length; k += 4) { if (h != null && (c[k + 3] == null || Math.abs(Math.cos(c[k + 3] - h)) < .85)) continue; const d = (c[k] - x) ** 2 + (c[k + 1] - y) ** 2; if (d < bd) { bd = d; best = c[k + 2]; } } }
+    return best;
+  };
+  return (a, b) => { const A = names.get(key(X[a], Y[a])) || [], B = names.get(key(X[b], Y[b])) || []; const mx = (X[a] + X[b]) / 2, my = (Y[a] + Y[b]) / 2, h = Math.atan2(Y[b] - Y[a], X[b] - X[a]); return A.find(n => B.includes(n)) || near(mx, my, h, 28) || (A.length === 1 && !B.length ? A[0] : !A.length && B.length === 1 ? B[0] : '') || near(mx, my); };
 }
 function hav(a, b) {
   const R = 6371008.8, r = Math.PI / 180, dLat = (b[1] - a[1]) * r, dLng = (b[0] - a[0]) * r;
@@ -233,58 +280,131 @@ function hav(a, b) {
 }
 const toWorld = ([lng, lat]) => { const s = Math.sin(lat * Math.PI / 180); return [(lng + 180) / 360 * WORLD, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * WORLD]; };
 
-/* nearest point on any usable road: returns a temporary node joined to both ends of that road piece */
-function snap(g, p, asStart, hdg) {
-  const [px, py] = toWorld(p); let best = null;
+/* The nearest point on any usable road. The start and the destination become two extra points of the graph, taken off again by clean(). */
+function near(g, p, hdg, end) {
+  const [px, py] = toWorld(p), { X, Y, src, to, M } = g; let best = null, lim = Infinity;
   // moving car: a road piece going against the way the car drives counts as ~15 m farther (other carriageway)
-  const pen = asStart && hdg != null ? 15 / (40075016 * Math.cos(p[1] * Math.PI / 180) / WORLD) : 0;
-  const against = (ax, ay, bx, by) => { if (!pen) return false; const b = (Math.atan2(bx - ax, ay - by) * 180 / Math.PI + 360) % 360; return Math.abs(((b - hdg + 540) % 360) - 180) > 110; };
-  for (let a = 0; a < g.adj.length; a++) {
-    const e = g.adj[a]; if (!g.main(a)) continue;
-    for (let i = 0; i < e.length; i += 4) {
-      const b = e[i], ax = g.X[a], ay = g.Y[a], dx = g.X[b] - ax, dy = g.Y[b] - ay, L = dx * dx + dy * dy;
-      const t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
-      const qx = ax + t * dx, qy = ay + t * dy, d = (Math.sqrt((px - qx) ** 2 + (py - qy) ** 2) + (against(ax, ay, g.X[b], g.Y[b]) ? pen : 0)) ** 2;
-      if (!best || d < best.d) best = { d, a, b, t, i, qx, qy };
-    }
+  const pen = hdg != null ? 15 / (40075016 * Math.cos(p[1] * Math.PI / 180) / WORLD) : 0;
+  const against = (a, b) => { if (!pen) return false; const h = (Math.atan2(X[b] - X[a], Y[a] - Y[b]) * 180 / Math.PI + 360) % 360; return Math.abs(((h - hdg + 540) % 360) - 180) > 110; };
+  for (let e = 0; e < M; e++) {
+    const a = src[e], b = to[e], ax = X[a], ay = Y[a], bx = X[b], by = Y[b];
+    if ((ax < px - lim && bx < px - lim) || (ax > px + lim && bx > px + lim) || (ay < py - lim && by < py - lim) || (ay > py + lim && by > py + lim)) continue;
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
+    const qx = ax + t * dx, qy = ay + t * dy; let d = Math.hypot(px - qx, py - qy); if (d >= lim) continue; if (against(a, b)) d += pen;
+    if (d < lim && g.main(a) && (end ? g.reached(a) : g.leaves(b))) { lim = d; best = { e, a, b, t, qx, qy }; }
   }
   if (!best) return null;
-  const n = g.X.length; g.X.push(best.qx); g.Y.push(best.qy); g.adj.push([]);
-  const e = g.adj[best.a], w = e[best.i + 1], len = e[best.i + 2], cls = e[best.i + 3];
   // the reverse direction too, when that road piece allows it (a moving car starts the way it drives)
-  const back = g.adj[best.b]; let bi = -1;
-  for (let i = 0; i < back.length; i += 4) if (back[i] === best.a) { bi = i; break; }
-  const fwdBad = bi >= 0 && against(g.X[best.a], g.Y[best.a], g.X[best.b], g.Y[best.b]), revBad = bi >= 0 && pen && !fwdBad;
-  if (asStart) { if (!fwdBad) g.adj[n].push(best.b, w * (1 - best.t), len * (1 - best.t), cls); }
-  else g.adj[best.a].push(n, w * best.t, len * best.t, cls);
-  if (bi >= 0 && !revBad) { if (asStart) g.adj[n].push(best.a, back[bi + 1] * best.t, back[bi + 2] * best.t, cls); else g.adj[best.b].push(n, back[bi + 1] * (1 - best.t), back[bi + 2] * (1 - best.t), cls); }
-  const off = hav(p, g.ll(n));
-  return { n, off };
+  best.r = -1; for (let e = g.head[best.b]; e >= 0; e = g.nxt[e]) if (to[e] === best.a) { best.r = e; break; }
+  const bad = best.r >= 0 && against(best.a, best.b); best.fwd = !bad; best.rev = best.r >= 0 && (!pen || bad);
+  best.off = hav(p, [qLng(best.qx), qLat(best.qy)]); return best;
 }
+const qLng = x => x / WORLD * 360 - 180, qLat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / WORLD))) * 180 / Math.PI;
+function join(g, A, B) {
+  const s = g.N, t = g.N + 1; let e = g.M; g.X[s] = A.qx; g.Y[s] = A.qy; g.X[t] = B.qx; g.Y[t] = B.qy; g.keep = [];
+  const add = (a, b, like, f) => { g.src[e] = a; g.to[e] = b; g.cid[e] = g.cid[like]; g.len[e] = g.len[like] * f; g.sec[e] = g.sec[like] * f; g.keep.push([a, g.head[a]]); g.nxt[e] = g.head[a]; g.head[a] = e++; };
+  if (A.fwd) add(s, A.b, A.e, 1 - A.t); if (A.rev) add(s, A.a, A.r, A.t);
+  add(B.a, t, B.e, B.t); if (B.r >= 0) add(B.b, t, B.r, 1 - B.t);
+  // both on the same road piece: straight there when that is the way it goes
+  const same = A.a === B.a && A.b === B.b ? 1 : A.a === B.b && A.b === B.a ? -1 : 0, bt = same < 0 ? 1 - B.t : B.t;
+  if (same && bt >= A.t && A.fwd) add(s, t, A.e, bt - A.t); if (same && bt < A.t && A.rev) add(s, t, A.r, A.t - bt);
+  g.pin = new Set([s, t, A.a, A.b, B.a, B.b]); return { s, t };
+}
+function clean(g) { for (const [a, h] of g.keep.reverse()) g.head[a] = h; g.X.length = g.Y.length = g.N; }
 
-/* ---------- A* ---------- */
-function astar(g, s, t, vmax) {
-  const N = g.X.length, G = new Float64Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), done = new Uint8Array(N), kind = new Uint8Array(N); // kind of road each point is reached by: 1 highway, 2 its ramps, 3 service road
-  const goal = g.ll(t), hcache = new Float64Array(N).fill(-1);
-  const h = i => hcache[i] >= 0 ? hcache[i] : (hcache[i] = hav(g.ll(i), goal) / (vmax / 3.6));
-  const heap = [[h(s), s]]; G[s] = 0;
-  const push = it => { heap.push(it); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-  while (heap.length) {
-    const [, u] = pop(); if (done[u]) continue; done[u] = 1;
-    if (u === t) break;
-    const e = g.adj[u];
-    const p = from[u], px = p < 0 ? 0 : g.X[u] - g.X[p], py = p < 0 ? 0 : g.Y[u] - g.Y[p], pl = Math.hypot(px, py);
-    for (let i = 0; i < e.length; i += 4) { const v = e[i], c = e[i + 3], K = c === 'motorway' ? 1 : c === 'motorway_ramp' ? 2 : c === 'service' ? 3 : 0, was = kind[u]; let ng = G[u] + e[i + 1];
-      // never turn back on a highway, onto the exit or ramp of the other direction (two-way highways share those points)
-      if (pl > 35 && (K === 1 || K === 2 || was === 1 || was === 2)) { const vx = g.X[v] - g.X[u], vy = g.Y[v] - g.Y[u], vl = Math.hypot(vx, vy); if (vl > 35 && px * vx + py * vy < -.64 * pl * vl) ng += 7200; }
-      // nor through the gaps in the median kept for police and snow ploughs
-      if ((was === 1 && K === 3) || (was === 3 && K === 1)) ng += 7200;
-      if (ng < G[v]) { G[v] = ng; from[v] = u; kind[v] = K; push([ng + h(v), v]); } }
+/* ---------- choosing the way ----------
+   The search moves from junction to junction (the points of a bend in between are walked through once) and remembers
+   the road it comes from, so every turn has its real cost: slowing down, stop signs, lights, waiting to cross on a left.
+   It never turns back on itself where the two sides of a divided road join (it did before 2026-12-24, and showed a
+   way to the Rimouski Costco that nobody can drive). */
+const RANK = { motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2, minor: 1 };
+const rankOf = c => RANK[c.replace('_ramp', '')] || 0, FREE = c => c === 'motorway' || c === 'motorway_ramp' || c === 'trunk_ramp';
+/* Usual speeds (km/h), open country first, then denser and denser streets (junctions per km²: under 5, 15, 30, 50, 80, 120, more).
+   Measured on 77 trips in Rimouski, Québec, Lévis, Trois-Rivières, Montréal and Toronto against the online route server. */
+const SPACED = new Set(['trunk', 'primary', 'secondary', 'tertiary']);
+const DENSE = [5, 15, 30, 50, 80, 120];
+const PACE = { motorway: [100, 100, 100, 100, 99, 96, 92], trunk: [86, 74, 62, 56, 52, 50, 48], primary: [86, 72, 65, 55, 47, 43, 40], secondary: [80, 60, 52, 45, 42, 41, 40],
+  tertiary: [56, 46, 42, 40, 40, 39, 38], minor: [42, 36, 32, 31, 31, 31, 29], service: [15, 15, 15, 15, 15, 15, 15],
+  motorway_ramp: [62, 62, 62, 60, 60, 58, 54], trunk_ramp: [55, 55, 55, 52, 50, 50, 48] };
+function best(g, s, t, mode, back) {
+  const { X, Y, S, head, nxt, src, to, cid, CN, len, sec, nb, nr, dir, deg, real, built, pin } = g, N0 = g.N, N = N0 + 2, M = g.M + 10, car = mode === 'car', U = 40075016.7 * Math.cos(g.ll(t)[1] * Math.PI / 180) / WORLD; // metres in one map unit here
+  const FR = CN.map(FREE), RK = CN.map(rankOf), MW = CN.map(c => c === 'motorway'), SP = CN.map(c => SPACED.has(c));
+  // a point in the middle of a road: nothing to decide there
+  const mid = a => deg[a] === 2 && a < N0 && !pin.has(a) && (dir[a * S] === 3 ? dir[a * S + 1] === 3 : dir[a * S] + dir[a * S + 1] === 3);
+  // how far apart the junctions are on this very road: a main road with few of them is open even beside a dense town
+  const apart = e => {
+    let d = len[e]; if (!SP[cid[e]]) return 0;
+    for (let [p, q] of [[src[e], to[e]], [to[e], src[e]]]) for (let n = 0; n < 200 && d < 900 && q < N0 && real(q) < 3; n++) {
+      let x = -1; for (let k = 0; k < deg[q]; k++) { const i = q * S + k; if (nb[i] !== p && nr[i] > 1) x = nb[i]; }
+      if (x < 0) break; d += dist2(q, x); p = q; q = x;
+    }
+    return d;
+  };
+  const pace = (c, b, gap) => c === 'primary' || c === 'trunk' ? PACE[c][Math.max(Math.min(b, 1), b - (gap < 200 ? 0 : gap < 400 ? 1 : gap < 800 ? 2 : 3))] : c === 'secondary' || c === 'tertiary' ? Math.min(PACE[c][b], gap < 800 ? c === 'secondary' ? 55 : 42 : 99) : (PACE[c] || PACE.minor)[b];
+  const time = (e, gap) => car ? len[e] / (pace(CN[cid[e]], built(src[e] < N0 ? src[e] : to[e] < N0 ? to[e] : 0), gap) / 3.6) * (g.rough.has(src[e]) && g.rough.has(to[e]) ? 1.35 : 1) : sec[e];
+  const brg = (a, b) => Math.atan2(X[b] - X[a], Y[a] - Y[b]);
+  const dist2 = (a, b) => Math.hypot(X[b] - X[a], Y[b] - Y[a]) * U;
+  // from a road piece, walk to the next junction (state = the first piece): time, length, last piece, heading at both ends
+  // the roads the driver has just refused (turned away from, or left behind): taking them again counts as `pen` seconds more
+  const refused = new Set();
+  if (back?.pen) for (const [lng, lat, dirn] of back.gates) {
+    const [gx, gy] = toWorld([lng, lat]), R = 22 / U;
+    for (let e = 0; e < g.M; e++) {
+      const a = src[e], b = to[e], ax = X[a], ay = Y[a], dx = X[b] - ax, dy = Y[b] - ay; if ((ax < gx - R && X[b] < gx - R) || (ax > gx + R && X[b] > gx + R) || (ay < gy - R && Y[b] < gy - R) || (ay > gy + R && Y[b] > gy + R)) continue;
+      const l = dx * dx + dy * dy, z = l ? Math.max(0, Math.min(1, ((gx - ax) * dx + (gy - ay) * dy) / l)) : 0; if (Math.hypot(gx - ax - z * dx, gy - ay - z * dy) > R) continue;
+      if (Math.abs(((Math.atan2(dx, -dy) * 180 / Math.PI - dirn + 540) % 360 + 360) % 360 - 180) < 50) refused.add(e);
+    }
   }
-  if (G[t] === Infinity) return null;
-  const path = []; for (let u = t; u !== -1; u = from[u]) path.push(u);
-  return path.reverse();
+  const segs = new Map(), next = e => { const v = to[e]; for (let i = head[v]; i >= 0; i = nxt[i]) if (to[i] !== src[e]) return i; return -1; };
+  const seg = e0 => {
+    let q = segs.get(e0); if (q) return q;
+    const P = [src[e0], to[e0]]; const gap = car ? apart(e0) : 0; let e = e0, w = time(e, gap), d = len[e], n = 0, no = refused.has(e);
+    while (mid(to[e]) && n++ < 5000) { const f = next(e); if (f < 0) break; e = f; if (refused.has(e)) no = true; w += time(e, gap); d += len[e]; P.push(to[e]); if (e === e0) break; }
+    let i = 1; while (i < P.length - 1 && dist2(P[0], P[i]) < 14) i++; let k = P.length - 2; while (k > 0 && dist2(P[k], P[P.length - 1]) < 14) k--;
+    q = { end: to[e], last: e, w, d, gap, no: no ? back.pen : 0, b0: brg(P[0], P[i]), b1: brg(P[k], P[P.length - 1]) }; segs.set(e0, q); return q;
+  };
+  const LAST = { sec: 0, pen: 0 };
+  // seconds lost at a junction (also shown in the arrival time) and what only counts for the choice
+  const cross = (a, q, e) => {
+    LAST.sec = LAST.pen = 0; const u = q.end; if (!car) { LAST.sec = deg[u] > 2 ? JUNCTION[mode] : 0; return LAST; }
+    const ci = cid[q.last], co = cid[e], fi = FR[ci], fo = FR[co], ri = RK[ci], ro = RK[co];
+    if (to[e] === src[q.last]) { LAST.sec = 20; return LAST; } // end of a dead-end street
+    const n = seg(e); let ang = (n.b0 - q.b1) * 180 / Math.PI; ang = ((ang + 540) % 360 + 360) % 360 - 180; const A = Math.abs(ang);
+    if ((fi || fo) && A > 130 && q.d > 12 && n.d > 12) LAST.pen += 7200; // never turn back on a highway, onto the exit or ramp of the other direction
+    if ((MW[ci] && !ro) || (MW[co] && !ri)) LAST.pen += 7200; // nor through the gaps in the median kept for police and snow ploughs
+    if (fi && fo) return LAST;
+    if (A > 150) { LAST.sec = 15; LAST.pen += ri && ro ? 900 : 0; }
+    if (deg[u] < 3) return LAST;
+    let rx = 0, one = false; for (let k = 0; k < deg[u]; k++) { const i = u * S + k; if (dir[i] !== 3) one = true; if (nb[i] !== src[q.last] && nb[i] !== to[e]) rx = Math.max(rx, nr[i] - 1); }
+    const r = Math.min(ri, 4); rx = Math.min(rx, 4);
+    let c = rx > r ? (rx > 2 ? 9 : 5) : rx === r ? (r > 1 ? 5 : r ? 3 : 0) : rx ? .7 : 0;
+    if (A >= 30) { c += 7.5 / (1 + Math.exp(6.5 - 13 * A / 180)); if (ang < 0 && ri > 1) c += 3; if (rx <= r && ro > ri) c += 4; }
+    LAST.sec += one ? c * .7 : c; // a divided road is crossed in two halves
+    if (ri && !ro) LAST.pen += 25; // parking lots and driveways are for getting there, not for going through
+    return LAST;
+  };
+  const vmax = car ? 100 : mode === 'bike' ? 18 : 4.8, PERM = car ? .01 : 0; // between two equal ways, the shorter one
+  const h = a => dist2(a, t) * .995 * (3.6 / vmax + PERM);
+  const G = new Float64Array(M).fill(Infinity), from = new Int32Array(M).fill(-1), done = new Uint8Array(M), lost = new Float32Array(M);
+  const heap = [], push = it => { heap.push(it); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  const reach = (e, c, p, l) => { if (done[e]) return; const q = seg(e), ng = c + q.w + q.d * PERM + q.no; if (ng < G[e]) { G[e] = ng; from[e] = p; lost[e] = l; push([ng + h(q.end), e]); } };
+  for (let e = head[s]; e >= 0; e = nxt[e]) reach(e, 0, -1, 0);
+  let goal = -1;
+  while (heap.length) {
+    const [, a] = pop(); if (done[a]) continue; done[a] = 1; const q = seg(a), u = q.end;
+    if (u === t) { goal = a; break; }
+    for (let e = head[u]; e >= 0; e = nxt[e]) {
+      if (done[e] || (to[e] === src[q.last] && deg[u] > 1)) continue; // turning round only at a dead end
+      const x = cross(a, q, e); reach(e, G[a] + x.sec + x.pen, a, x.sec);
+    }
+  }
+  if (goal < 0) return null;
+  // back to a list of points, with the seconds of every piece and every junction for the arrival time
+  const chain = []; for (let a = goal; a >= 0; a = from[a]) chain.push(a); chain.reverse();
+  const path = [s], secs = new Map(), wait = new Map();
+  for (const a of chain) { wait.set(src[a], lost[a]); const q = seg(a); let e = a, n = 0; for (;;) { secs.set(src[e] * N + to[e], time(e, q.gap)); path.push(to[e]); if (e === q.last || n++ > 5000) break; e = next(e); } }
+  return { path, N, secs, wait, cost: G[goal], dist: chain.reduce((d, a) => d + seg(a).d, 0) };
 }
 
 /* ---------- route description (OSRM-like) ---------- */
@@ -293,21 +413,21 @@ function modifier(turn) {
   const a = Math.abs(turn), side = turn > 0 ? 'right' : 'left';
   if (a < 22) return 'straight'; if (a < 55) return 'slight ' + side; if (a < 125) return side; if (a < 165) return 'sharp ' + side; return 'uturn';
 }
-function describe(g, path, mode) {
+function describe(g, way, mode) {
+  const { path, N, secs, wait } = way, nameOf = namer(g, path, mode), edge = (a, b) => { for (let e = g.head[a]; e >= 0; e = g.nxt[e]) if (g.to[e] === b) return e; return -1; };
   // no spikes: a short out-and-back (the start snapped just past a junction, or a tile seam) is cut out
   for (let i = 1; i < path.length - 1; i++) {
     const a = g.ll(path[i - 1]), p = g.ll(path[i]), b = g.ll(path[i + 1]);
     if (hav(a, p) < 30 && hav(p, b) < 30 && Math.abs(((bearing(p, b) - bearing(a, p) + 540) % 360) - 180) > 150) {
-      const e = g.adj[path[i - 1]]; let ok = path[i - 1] === path[i + 1];
-      for (let j = 0; j < e.length && !ok; j += 4) if (e[j] === path[i + 1]) ok = true;
+      const ok = path[i - 1] === path[i + 1] || edge(path[i - 1], path[i + 1]) >= 0;
       if (ok) { path.splice(path[i - 1] === path[i + 1] ? i : i, path[i - 1] === path[i + 1] ? 2 : 1); i = Math.max(0, i - 2); }
     }
   }
   const coords = path.map(g.ll), edges = [];
   for (let i = 0; i < path.length - 1; i++) {
-    const e = g.adj[path[i]]; let w = 0, d = 0, cls = '';
-    for (let j = 0; j < e.length; j += 4) if (e[j] === path[i + 1]) { w = e[j + 1]; d = e[j + 2]; cls = e[j + 3]; break; }
-    edges.push({ w, d, cls, name: g.nameOf(path[i], path[i + 1]), deg: g.adj[path[i]].length / 4 });
+    const e = edge(path[i], path[i + 1]); let w = e < 0 ? 0 : g.sec[e];
+    w = (secs.get(path[i] * N + path[i + 1]) ?? w) + (wait.get(path[i]) || 0); // driving time, and the wait at the junction it starts from
+    edges.push({ w, d: e < 0 ? 0 : g.len[e], cls: e < 0 ? '' : g.CN[g.cid[e]], name: nameOf(path[i], path[i + 1]), deg: g.deg[path[i]] });
   }
   // carry names over short unnamed pieces (crossings, temporary nodes)
   for (let i = 0; i < edges.length; i++) if (!edges[i].name && edges[i].d < 40) edges[i].name = (edges[i - 1] || edges[i + 1] || {}).name || '';
@@ -317,8 +437,6 @@ function describe(g, path, mode) {
   for (let i = 1; i < runs.length; i++) if (runs[i].len < 25 && i < runs.length - 1) for (const e of runs[i].list) e.name = runs[i - 1].list[0].name;
   if (edges.length > 1 && !edges[0].name) edges[0].name = edges[1].name;
   if (edges.length > 1 && !edges[edges.length - 1].name) edges[edges.length - 1].name = edges[edges.length - 2].name;
-  for (let i = 1; i < edges.length; i++) if (edges[i].deg > 2 && !/^motorway/.test(edges[i].cls)) edges[i].w += JUNCTION[mode];
-  if (mode === 'car') openRoad(edges);
   const steps = []; let cur = null;
   const start = (i, type, mod) => {
     cur = { maneuver: { type, modifier: mod, location: coords[i], bearing_after: Math.round(bearing(coords[i], coords[Math.min(i + 1, coords.length - 1)])) }, name: edges[i]?.name || '', distance: 0, duration: 0, geometry: { type: 'LineString', coordinates: [coords[i]] }, mode: { car: 'driving', bike: 'cycling', foot: 'walking' }[mode] };
@@ -396,7 +514,7 @@ function describe(g, path, mode) {
   const last = coords[coords.length - 1];
   steps.push({ maneuver: { type: 'arrive', location: last, bearing_after: 0 }, name: '', distance: 0, duration: 0, geometry: { type: 'LineString', coordinates: [last, last] } });
   const distance = edges.reduce((s, e) => s + e.d, 0), duration = edges.reduce((s, e) => s + e.w, 0);
-  return { code: 'Ok', offline: true, routes: [{ distance, duration, geometry: { type: 'LineString', coordinates: dehook(coords) }, legs: [{ steps, distance, duration }] }] };
+  return { code: 'Ok', offline: true, routes: [{ offline: true, distance, duration, geometry: { type: 'LineString', coordinates: dehook(coords) }, legs: [{ steps, distance, duration }] }] };
 }
 
 /* ---------- entry ---------- */
@@ -413,7 +531,7 @@ async function getTile(x, y) {
    planned with internet. Every street near the car, the destination and the way back to the planned road; only the
    bigger roads in between. */
 const MAJOR = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
-async function loadBand(from, to, line) {
+function bandOf(from, to, line) {
   const at = p => line.reduce((m, q, i) => { const d = hav(p, q); return d < m[0] ? [d, i] : m; }, [Infinity, 0])[1];
   const i = at(from), j = at(to), mid = i <= j ? line.slice(i, j + 1) : line.slice(j, i + 1).reverse();
   const pts = [from, ...mid, to], want = new Map();
@@ -429,48 +547,66 @@ async function loadBand(from, to, line) {
   mark(from, false, 5);
   for (const [k, d] of [[i, -1], [i, 1]]) for (let n = k, run = 0; line[n] && run < 20000; n += d) { mark(line[n], false); if (line[n + d]) run += hav(line[n], line[n + d]); }
   if (want.size > 4000) throw new Error('That trip is too long to plan offline.');
-  const out = []; let missing = 0;
-  for (const [k, full] of want) {
-    const [x, y] = k.split('/').map(Number), t = await getTile(x, y);
-    if (!t) { missing++; continue; }
-    out.push({ x, y, roads: full ? t.roads : t.roads.filter(f => MAJOR.has(f.tags.class)), names: full ? t.names : t.names.filter(f => MAJOR.has(f.tags.class)) });
-  }
+  return want;
+}
+async function readTiles(want) { // want: "x/y" -> every street (true) or only the bigger roads
+  const all = [...want], out = []; let missing = 0;
+  for (let n = 0; n < all.length; n += 24) await Promise.all(all.slice(n, n + 24).map(async ([k, full]) => {
+    const [x, y] = k.split('/').map(Number), t = await getTile(x, y); if (!t) { missing++; return; }
+    out.push({ x, y, k: x * 65536 + y, roads: full ? t.roads : t.roads.filter(f => MAJOR.has(f.tags.class)), names: full ? t.names : t.names.filter(f => MAJOR.has(f.tags.class)) });
+  }));
+  out.sort((a, b) => a.k - b.k); // same order every time, same answer every time
   return { tiles: out, missing };
 }
-const boxSize = (from, to, pad) => { const a = toWorld(from), b = toWorld(to); return (Math.abs(a[0] - b[0]) / EXT + 2 * pad + 1) * (Math.abs(a[1] - b[1]) / EXT + 2 * pad + 1); };
-async function loadTiles(from, to, pad) {
-  const lo = toWorld([Math.min(from[0], to[0]), Math.max(from[1], to[1])]), hi = toWorld([Math.max(from[0], to[0]), Math.min(from[1], to[1])]);
-  const m = pad * EXT;
-  const tx0 = Math.floor((lo[0] - m) / EXT), tx1 = Math.floor((hi[0] + m) / EXT), ty0 = Math.floor((lo[1] - m) / EXT), ty1 = Math.floor((hi[1] + m) / EXT);
-  if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 900) throw new Error('That trip is too long to plan offline. Plan it once with internet first.');
-  const out = []; let missing = 0;
-  for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) {
-    const t = await getTile(x, y);
-    if (t) out.push({ x, y, roads: t.roads, names: t.names }); else missing++;
+/* The map squares worth reading: an oval around both ends, so a bridge or a highway off to the side is seen too. Every
+   street close to the straight way and to both ends, only the bigger roads farther out. */
+const MAX_TILES = 1500;
+function oval(from, to, wide, less = 0) {
+  const D = hav(from, to), full = less ? 0 : D * 1.12 + 5000, all = (wide ? D * 1.9 + 24000 : D * 1.3 + 9000) - less, want = new Map();
+  const a = toWorld(from), b = toWorld(to), U = 40075016.7 * Math.cos((from[1] + to[1]) / 2 * Math.PI / 180) / WORLD, half = EXT * U * .75, r = all / U; // half a square, so one that is only touched counts
+  if (Math.PI / 4 * all * Math.sqrt(all * all - D * D) / (EXT * U) ** 2 > MAX_TILES) return null;
+  for (let x = Math.floor((Math.min(a[0], b[0]) - r) / EXT); x <= (Math.max(a[0], b[0]) + r) / EXT; x++) for (let y = Math.floor((Math.min(a[1], b[1]) - r) / EXT); y <= (Math.max(a[1], b[1]) + r) / EXT; y++) {
+    const cx = (x + .5) * EXT, cy = (y + .5) * EXT, d1 = Math.hypot(cx - a[0], cy - a[1]) * U, d2 = Math.hypot(cx - b[0], cy - b[1]) * U;
+    if (d1 + d2 <= all + half) want.set(x + '/' + y, d1 + d2 <= full + half || Math.min(d1, d2) < (less ? 1200 : 3000));
   }
-  return { tiles: out, missing };
+  return want;
 }
-onmessage = async ({ data: { id, from, to, mode, hdg, line } }) => {
+/* The last graph is kept: a new way to the same place (a missed turn, another road taken) is found on it at once. */
+let kept = null;
+async function graph(from, to, mode, avoid, wide, line) {
+  const w = wide == null ? null : oval(from, to, wide, 2500), key = mode + (avoid || '');
+  if (kept && kept.key === key && w && [...w].every(([k, full]) => kept.want.has(k) && (!full || kept.want.get(k)))) return kept;
+  kept = null; // free it before making another
+  const want = wide == null ? bandOf(from, to, line) : oval(from, to, wide), { tiles, missing } = await readTiles(want);
+  if (!tiles.length) throw new Error('This trip is outside your saved offline areas.');
+  if (tileCache.size > 700) for (const k of tileCache.keys()) if (!want.has(k)) tileCache.delete(k);
+  return kept = { g: build(tiles, mode, avoid), missing, want, key };
+}
+async function plan(from, to, mode, hdg, line, avoid, quick, back) {
+  const D = hav(from, to), tries = [false, true].filter(wide => oval(from, to, wide)); if (line?.length > 1) tries.push(null); // too far for an oval, or the next exit is outside it
+  if (!tries.length) throw new Error('That trip is too long to plan offline. Plan it once with internet first.');
+  let won = null, err = null;
+  for (const wide of tries) {
+    try {
+      const { g, missing } = await graph(from, to, mode, avoid, wide, line), s = near(g, from, hdg), t = near(g, to, null, true);
+      if (!s || !t || s.off > 1500 || t.off > 1500) throw new Error('No saved road near ' + (!s || s.off > 1500 ? 'your start' : 'the destination') + '. Save that area for offline first.');
+      const ends = join(g, s, t); let r = null;
+      try { const p = best(g, ends.s, ends.t, mode, back); if (p) r = { cost: p.cost, dist: p.dist, out: describe(g, p, mode) }; } finally { clean(g); }
+      if (!r) { if (won) break; throw new Error(missing ? 'Part of this trip is outside your saved offline areas.' : 'No route found in your saved map.'); }
+      if (!won || r.cost < won.cost) won = r;
+      if (quick || mode !== 'car' || D < 1500 || r.dist < D * 1.7) break; // a big way round: look once more, wider, for a bridge or a highway
+    } catch (e) { err ||= e; if (won) break; }
+  }
+  if (!won) throw err;
+  return won.out;
+}
+onmessage = async ({ data }) => { jobs = jobs.then(() => work(data)); }; // one at a time: they share the graph
+let jobs = Promise.resolve();
+async function work({ id, from, to, mode, hdg, line, avoid, quick, back }) {
   try {
-    const straight = hav(from, to);
-    const pad = Math.max(1, Math.min(4, Math.ceil(straight * 0.25 / 2400)));
-    const far = boxSize(from, to, pad) > 850, tries = [];
-    if (!far || !(line?.length > 1)) tries.push(() => loadTiles(from, to, pad));
-    if (line?.length > 1) tries.push(() => loadBand(from, to, line)); // a long trip, or the next exit is outside the box
-    let g, path = null, err = null;
-    for (const load of tries) {
-      try {
-        const { tiles, missing } = await load();
-        if (!tiles.length) throw new Error('This trip is outside your saved offline areas.');
-        g = build(tiles, mode);
-        const s = snap(g, from, true, hdg), t = snap(g, to, false);
-        if (!s || !t || s.off > 400 || t.off > 400) throw new Error('No saved road near ' + (!s || s.off > 400 ? 'your start' : 'the destination') + '. Save that area for offline first.');
-        path = astar(g, s.n, t.n, mode === 'car' ? 100 : mode === 'bike' ? 18 : 4.8);
-        if (!path) throw new Error(missing ? 'Part of this trip is outside your saved offline areas.' : 'No route found in your saved map.');
-        break;
-      } catch (e) { err ||= e; }
-    }
-    if (!path) throw err;
-    postMessage({ id, ok: true, result: describe(g, path, mode) });
+    let result = null; const no = mode === 'car' ? (avoid?.highways ? 'h' : '') + (avoid?.tolls ? 't' : '') : '';
+    if (no) try { result = await plan(from, to, mode, hdg, line, no, quick, back); } catch {} // no way without them: the best way there is
+    result ||= await plan(from, to, mode, hdg, line, '', quick, back);
+    postMessage({ id, ok: true, result });
   } catch (e) { postMessage({ id, ok: false, error: e.message }); }
-};
+}

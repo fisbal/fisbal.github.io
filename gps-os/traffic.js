@@ -223,23 +223,24 @@ function mergeLegs(r) { // one leg, one depart and one arrive, so via points nev
   r.legs = [{ steps, distance: r.distance, duration: r.duration, summary: r.legs.map(l => l.summary).filter(Boolean).join(', '), annotation: ann }];
   return r;
 }
-async function osrm(pts, extra = '') {
+async function osrm(pts, extra = '', via = null) { // via: direction and radius of each point between, [[degrees, metres], ...]
   // moving car: start the way it drives (no route that begins with a U-turn behind you)
-  const b = window.gpsStartBrg, brg = b != null ? '&bearings=' + [Math.round(b) + ',60'].concat(Array(pts.length - 1).fill('')).join(';') : '';
+  const mid = via || Array(pts.length - 2).fill(null), b = window.gpsStartBrg, brgs = s => s || via ? '&bearings=' + [s, ...mid.map(v => v ? v[0] + ',35' : ''), ''].join(';') : '', rads = s => s || via ? '&radiuses=' + [s || 'unlimited', ...mid.map(v => v ? v[1] : 'unlimited'), 'unlimited'].join(';') : '';
+  const brg = brgs(b != null ? Math.round(b) % 360 + ',60' : '');
   // standing still: the way you were facing, on a road within 30 m; no such road = any direction
-  const near = b != null && window.gpsStartNear ? '&radiuses=' + ['30'].concat(Array(pts.length - 1).fill('unlimited')).join(';') : '';
+  const close = b != null && window.gpsStartNear, near = rads(close ? '30' : '');
   const ask = async q => (await fetch(`${OSRM}${pts.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(';')}?${OSRM_Q}${extra}${q}`)).json();
-  let j = await ask(brg + near); if (j.code !== 'Ok' && near) j = await ask('');
+  let j = await ask(brg + near); if (j.code !== 'Ok' && close) j = await ask(brgs('') + rads(''));
   if (j.code !== 'Ok') throw new Error(j.message || j.code);
   return j;
 }
 // TomTom's traffic-optimal path, rebuilt on OSRM through 3 via points so turn-by-turn works the same
-async function guided(tb) {
-  const c = tb.pts, L = lineLen(c), want = [0.25, 0.5, 0.75].map(f => f * L), vias = [];
+async function guided(tb, n = 3) {
+  const c = tb.pts, L = lineLen(c), want = Array.from({ length: n }, (_, i) => (i + 1) / (n + 1)).map(f => f * L), vias = [];
   let s = 0, k = 0;
   for (let i = 1; i < c.length && k < want.length; i++) { s += hav(c[i - 1], c[i]); if (s >= want[k]) { vias.push([c[i], Math.round(bearing(c[i - 1], c[Math.min(i + 3, c.length - 1)]))]); k++; } }
   const pts = [c[0], ...vias.map(v => v[0]), c[c.length - 1]];
-  const j = await osrm(pts, `&continue_straight=true&bearings=;${vias.map(v => v[1] + ',35').join(';')};&radiuses=unlimited;${vias.map(() => 40).join(';')};unlimited`);
+  const j = await osrm(pts, '&continue_straight=true', vias.map(v => [v[1], 40]));
   const r = mergeLegs(j.routes[0]);
   if (r.distance > tb.dist * 1.15 + 300) throw new Error('guided route drifted');
   return r;
@@ -265,18 +266,41 @@ function finish(c) { // traffic time into the route itself, so every ETA in the 
   r.traffic = { delay: Math.max(0, Math.round(eta - (c.tt ? c.tt.base : base))), live: !!c.tt, works: c.hits.filter(h => h.kind !== 'closed').length, closedAvoided: c.avoided, closed: c.block > 0, src: c.src, features: trafficFeatures(c), learned: c.learned || 0 };
   return r;
 }
-async function plan(from, dest) {
+const soon = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))]);
+// the way this device finds by itself on the saved streets: a second opinion on the server's (which counts highways too slow)
+function ownWay(a, b, quick) {
+  const o = window.gpsOffline; if (!o || S.mode !== 'car' || hav(a, b) > 60000 || !window.gpsWorld?.saved?.(a) || !window.gpsWorld.saved(b)) return Promise.reject(new Error('no saved streets'));
+  return o.route(a, b, 'car', window.gpsStartBrg, { quick, back: window.gpsRefusing?.(null) }).then(j => { const r = j.routes[0]; return { pts: r.geometry.coordinates, dist: r.distance }; });
+}
+// the driver left the route: ways that go on along the road being driven, past a point ahead
+function onward(a, b) {
+  const h = window.gpsStartBrg; if (h == null) return [];
+  return [900, 2500].filter(d => d < hav(a, b) * .8).map(d => { const r = h * Math.PI / 180, p = [a[0] + Math.sin(r) * d / (Math.cos(a[1] * Math.PI / 180) * 111320), a[1] + Math.cos(r) * d / 110540]; return osrm([a, p, b], '&continue_straight=true').then(j => mergeLegs(j.routes[0])); });
+}
+/* quick: a new route while driving. It must come at once: nothing is waited for longer than about a second, and the
+   regular check every few minutes does the rest. */
+async function plan(from, dest, { quick = false } = {}) {
   const a = [from.lng, from.lat], b = [dest.lng, dest.lat];
   const quebec = inBox(a, QC_BOX) || inBox(b, QC_BOX);
   const live = !!cfg.key && cfg.keyOk !== false && navigator.onLine;
+  const back = r => window.gpsBack?.(r.geometry.coordinates, dest) || 0;
+  const own = S.nav && !quick ? Promise.resolve(null) : ownWay(a, b, quick).catch(() => null), t0 = Date.now();
   const [j, feats, tb] = await Promise.all([
     osrm([a, b], '&alternatives=3'),
-    quebec ? loadQC().catch(() => []) : [],
-    live ? ttBest(a, b).catch(() => null) : null
+    !quebec ? [] : quick && Date.now() - qc.t < 18e5 ? (loadQC().catch(() => {}), qc.feats) : quick ? soon(loadQC(), 1200).catch(() => qc.feats) : loadQC().catch(() => []),
+    live ? (quick ? soon(ttBest(a, b), 1200) : ttBest(a, b)).catch(() => null) : null
   ]);
   const cands = j.routes.map(r => ({ r, src: 'osrm' }));
   // the best route without exits that only lead back to the same highway, judged on traffic and closures like the others
   try { const m = await window.gpsStayOnMain?.(j.routes[0]); if (m) cands.unshift({ r: m, src: 'osrm', stay: 30 }); } catch {}
+  // the driver has just refused this way: look for one that goes on ahead
+  const stuck = !!window.gpsRefusing?.(dest) && cands.every(c => back(c.r));
+  if (stuck) for (const x of await Promise.allSettled(onward(a, b).map(p => soon(p, 1200)))) if (x.status === 'fulfilled') cands.push({ r: x.value, src: 'osrm' });
+  // the device's own way, when it is another one, told by the server so the turns, lanes and signs are the same as always
+  try {
+    const o = await soon(own, Math.max(50, (!quick ? 3000 : stuck ? 1200 : 300) - (Date.now() - t0)));
+    if (o && !cands.some(c => share(o.pts, c.r.geometry.coordinates) > 0.92)) cands.push({ r: await soon(guided(o, Math.max(3, Math.min(12, Math.round(o.dist / 1200)))), quick ? 1200 : 3000), src: 'own' });
+  } catch {}
   for (const c of cands) openRoad(c.r); // after gpsStayOnMain, which compares the server's own times
   for (const c of cands) c.hits = hits(c.r.geometry.coordinates, feats);
   if (cands.every(c => c.hits.some(h => h.kind === 'closed'))) {
@@ -285,18 +309,22 @@ async function plan(from, dest) {
   }
   const score = async c => {
     c.block = c.hits.filter(h => h.kind === 'closed').length * 3600;
-    if (live) { try { c.tt = await ttScore(c.r.geometry.coordinates); c.time = c.tt.time + c.block; return; } catch {} }
+    if (live) { try { c.tt = await (quick ? soon(ttScore(c.r.geometry.coordinates), 1500) : ttScore(c.r.geometry.coordinates)); c.time = c.tt.time + c.block; return; } catch {} }
     const k = keylessTime(c.r); c.learned = k.learned;
     c.time = k.time + c.block + c.hits.reduce((s, h) => s + (h.kind === 'closed' ? 0 : h.pen), 0);
   };
   await Promise.all(cands.map(score));
+  // live times for some and not for others can't be compared: all of them without, then
+  if (cands.some(c => c.tt) && !cands.every(c => c.tt)) for (const c of cands) { c.tt = null; const k = keylessTime(c.r); c.learned = k.learned; c.time = k.time + c.block + c.hits.reduce((s, h) => s + (h.kind === 'closed' ? 0 : h.pen), 0); }
   if (tb) {
     const best = Math.min(...cands.map(c => c.time));
-    if (tb.time < best - Math.max(60, best * 0.04) && !cands.some(c => share(tb.pts, c.r.geometry.coordinates) > 0.92)) {
+    if (!quick && tb.time < best - Math.max(60, best * 0.04) && !cands.some(c => share(tb.pts, c.r.geometry.coordinates) > 0.92)) {
       try { const r = openRoad(await guided(tb)); const c = { r, src: 'tomtom', hits: hits(r.geometry.coordinates, feats) }; await score(c); cands.push(c); } catch {}
     }
   }
-  cands.sort((x, y) => (x.time - (x.stay || 0)) - (y.time - (y.stay || 0)));
+  // fastest first; between two that take about the same time, the shorter one (10 s for each km more)
+  for (const c of cands) c.rank = c.time - (c.stay || 0) + back(c.r) + c.r.distance * .01;
+  cands.sort((x, y) => x.rank - y.rank);
   // drop near-duplicates of a faster route
   const keep = [];
   for (const c of cands) if (!keep.some(k => share(c.r.geometry.coordinates, k.r.geometry.coordinates) > 0.9)) keep.push(c);
@@ -431,12 +459,13 @@ function show(res) {
   map.getSource('route-alts')?.setData(altData);
   setTraffic((routes[sel] || best).traffic.features);
   box.hidden = false;
+  const quickest = routes.reduce((x, y) => y.duration < x.duration - 20 ? y : x);
   box.innerHTML = routes.map((r, i) => {
     const t = r.traffic, d = Math.round(t.delay / 60), road = (r.legs?.[0]?.summary || '').split(',')[0];
     const bits = [fmtDist(r.distance), road && `${w('via')} ${esc(road)}`,
       t.live || t.learned ? (d >= 1 ? `<em class="${d >= 10 ? 'red' : 'amb'}">${w('delay')(d)}</em>` : `<em class="grn">${w('clear')}</em>`) : '',
       t.works ? `<em class="amb">${t.works} ${w('works')}</em>` : '', t.closedAvoided ? `<em class="red">${w('closure')}</em>` : '', t.closed ? `<em class="red">⛔ ${w('closedOn')}</em>` : ''].filter(Boolean);
-    return `<button class="alt${i === sel ? ' on' : ''}" data-i="${i}"><b>${fmtTime(r.duration)}</b><span>${i === 0 ? w('fastest') + ' · ' : ''}${bits.join(' · ')}</span></button>`;
+    return `<button class="alt${i === sel ? ' on' : ''}" data-i="${i}"><b>${fmtTime(r.duration)}</b><span>${r === quickest ? w('fastest') + ' · ' : ''}${bits.join(' · ')}</span></button>`;
   }).join('');
 }
 function setTraffic(f) { trafficData = fc(f || []); map.getSource('route-traffic')?.setData(trafficData); }
@@ -485,7 +514,7 @@ async function recheck() {
     const best = res.routes[0], gain = cur - best.duration;
     const different = share(best.geometry.coordinates, rest) < 0.9;
     // other ways to the same place that beat the current one; the driver decides (closures: the detour is taken if no answer)
-    const opts = res.routes.filter(o => share(o.geometry.coordinates, rest) < 0.9 && (blocked.length || cur - o.duration >= Math.max(120, cur * 0.08)))
+    const opts = res.routes.filter(o => (blocked.length || !window.gpsBack?.(o.geometry.coordinates, r.dest)) && share(o.geometry.coordinates, rest) < 0.9 && (blocked.length || cur - o.duration >= Math.max(120, cur * 0.08)))
       .filter(o => blocked.length || cur - o.duration >= declined + 180 || declined === 0).slice(0, 2);
     if (opts.length) {
       blocked.forEach(h => sawClosed.add(h.id));
