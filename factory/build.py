@@ -182,7 +182,7 @@ def cmd_source(app_id, out):
     # Opt-in native bridge for the Electron build only (main.js requires ./diagnostics when this
     # is true). Absent for every app except the ones that declare `electron.diagnostics` in
     # apps.json, so this changes nothing for any other app's mb-config.json.
-    cfg.update({k: v for k, v in app.get("electron", {}).items() if k in ("diagnostics",)})
+    cfg.update({k: v for k, v in app.get("electron", {}).items() if k in ("diagnostics", "studio")})
 
     if "url" in src:
         cfg["url"] = src["url"]
@@ -367,7 +367,7 @@ def cmd_electron(app_id, src, work):
             # diagnostics.js / diagnostics-preload.js are only required at runtime when
             # mb-config.json has diagnostics:true, but they're harmless to package for every
             # app (a few extra KB) — far simpler than making this list conditional per app.
-            "files": ["main.js", "preload.js", "updater.js", "bar.html", "diagnostics.js", "repair.js", "connect.js", "format.js", "fat32.cs", "auto.js", "procs.js", "fixlog.js", "shield.js", "shield-rules.js", "diagnostics-preload.js", "mb-config.json", "icon.png", "package.json"],
+            "files": ["main.js", "preload.js", "updater.js", "bar.html", "diagnostics.js", "repair.js", "connect.js", "format.js", "fat32.cs", "auto.js", "procs.js", "fixlog.js", "shield.js", "shield-rules.js", "diagnostics-preload.js", "studio.js", "studio-preload.js", "mb-config.json", "icon.png", "package.json"],
             "extraResources": [{"from": "www", "to": "www"}],
             "win": {"target": [{"target": "nsis", "arch": ["x64"]}], "icon": "icon.png"},
             # Mac: one app for Apple Silicon and Intel; signed ad hoc and packed into a .dmg by the workflow.
