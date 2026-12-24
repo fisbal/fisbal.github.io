@@ -178,7 +178,7 @@ def cmd_source(app_id, out):
     label = app.get("label") or app["name"]
     meta = {"id": app["id"], "name": app["name"], "label": label, "file": app["file"], "pkg": app["pkg"], "desc": app.get("desc", "")}
     cfg = {"name": label, "entry": app.get("entry", "index.html"), "bg": app.get("bg", "#0B0A08")}
-    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch")})
+    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch", "background")})
     # Opt-in native bridge for the Electron build only (main.js requires ./diagnostics when this
     # is true). Absent for every app except the ones that declare `electron.diagnostics` in
     # apps.json, so this changes nothing for any other app's mb-config.json.
@@ -328,6 +328,10 @@ def cmd_android(app_id, src, work):
     # Apps that save big files on Wi-Fi only (GPS OS maps): may read whether the phone is on Wi-Fi.
     if app.get("android", {}).get("network"):
         props.update({"mbNetPerm": "android.permission.ACCESS_NETWORK_STATE"})
+    # Apps that keep running out of sight while the page asks (Table Games OS host): a foreground service.
+    if app.get("android", {}).get("background"):
+        props.update({"mbFgPerm1": "android.permission.FOREGROUND_SERVICE",
+                      "mbFgPerm2": "android.permission.FOREGROUND_SERVICE_SPECIAL_USE", "mbFgEnabled": "true"})
     if meta.get("keystore"):
         shutil.copy2(os.path.join(src, "keystore.jks"), os.path.join(work, "keys", "app.jks"))
         props.update({"mbStoreFile": "../keys/app.jks", "mbStorePass": meta["keystore"]["pass"],

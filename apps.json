@@ -93,7 +93,8 @@
       "code": "https://github.com/fisbal/TableGamesOS",
       "icon": "icons/tablegamesos.png",
       "bg": "#0b0a08",
-      "iconBg": "#060605"
+      "iconBg": "#060605",
+      "android": { "background": true }
     },
     {
       "id": "solitaire",
