@@ -8,6 +8,10 @@ on:
   schedule:
     - cron: "38 5,17 * * *"
   workflow_dispatch:
+  workflow_run: # new versions of MartinB's apps enter the register of trusted files at once
+    workflows: ["MartinB app factory"]
+    types: [completed]
+    branches: [main]
   push:
     branches: [main]
     paths: [virusfix/tools/**, .github/workflows/virusfix-signatures.yml]
@@ -47,6 +51,12 @@ jobs:
         env:
           ABUSE_CH_KEY: ${{ secrets.ABUSE_CH_KEY }}
         run: python3 virusfix/tools/build_signatures.py signatures.bin signatures.json genuine.txt
+      - name: Add the register of MartinB's own apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -sSfL -o previous.json https://github.com/fisbal/fisbal.github.io/releases/download/virusfix-signatures/signatures.json || cp virusfix/sig/signatures.json previous.json
+          python3 virusfix/tools/our_apps.py signatures.json previous.json
       - name: Check it with the engine that will read it
         run: |
           node -e "const {SigDB}=require('./virusfix/engine/engine.js');const d=new SigDB(require('fs').readFileSync('signatures.bin'));if(d.count<50000)process.exit(1);console.log(d.count, new Date(d.date))"

@@ -9,19 +9,23 @@ const { writeAtomic } = require("./util.js");
 const FEED = process.env.VF_SIG_URL || "https://github.com/fisbal/fisbal.github.io/releases/download/virusfix-signatures/";
 
 class Signatures {
-  constructor(dir, fetcher) { this.dir = dir; this.fetch = fetcher; this.db = null; this.checkedAt = 0; this.error = ""; }
+  constructor(dir, fetcher) { this.dir = dir; this.fetch = fetcher; this.db = null; this.checkedAt = 0; this.error = ""; this.ours = new Set(); }
   load() {
     for (const f of [path.join(this.dir, "signatures.bin"), path.join(__dirname, "..", "sig", "signatures.bin")]) {
       try { const db = new SigDB(fs.readFileSync(f)); if (!this.db || db.date > this.db.date) this.db = db; } catch (_) {}
     }
+    // MartinB's own published apps (tools/our_apps.py): exact files, never a name.
+    for (const f of [path.join(__dirname, "..", "sig", "signatures.json"), path.join(this.dir, "ours.json")]) try { this.trust(JSON.parse(fs.readFileSync(f, "utf8")).ours); } catch (_) {}
     return this.db;
   }
+  trust(l) { for (const h of Array.isArray(l) ? l : []) if (/^[0-9a-f]{64}$/.test(h)) this.ours.add(h); }
   async update(force) {
     if (!force && Date.now() - this.checkedAt < 3 * 3600000) return false;
     this.checkedAt = Date.now();
     try {
       const mr = await this.fetch(FEED + "signatures.json", { cache: "no-cache" }); if (!mr.ok) throw new Error("HTTP " + mr.status);
       const m = await mr.json();
+      if (m.ours) { this.trust(m.ours); fs.mkdirSync(this.dir, { recursive: true }); writeAtomic(path.join(this.dir, "ours.json"), JSON.stringify({ ours: [...this.ours] })); }
       if (this.db && m.date * 1000 <= this.db.date) { this.error = ""; return false; }
       const br = await this.fetch(FEED + "signatures.bin", { cache: "no-cache" }); if (!br.ok) throw new Error("HTTP " + br.status);
       const b = Buffer.from(await br.arrayBuffer());
@@ -32,6 +36,6 @@ class Signatures {
       this.db = db; this.error = ""; return true;
     } catch (e) { this.error = String((e && e.message) || e).slice(0, 80); return false; }
   }
-  state() { return this.db ? { count: this.db.count, date: this.db.date, error: this.error } : { count: 0, date: 0, error: this.error || "missing" }; }
+  state() { return this.db ? { count: this.db.count, date: this.db.date, ours: this.ours.size, error: this.error } : { count: 0, date: 0, error: this.error || "missing" }; }
 }
 module.exports = { Signatures };

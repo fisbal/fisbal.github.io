@@ -56,7 +56,7 @@ final class VirusFixBridge {
     public void cleaner() {
         new Thread(() -> {
             JSONObject o = new JSONObject();
-            try { o.put("usage", VirusFixCleaner.usageAllowed(activity)).put("apps", VirusFixCleaner.apps(activity)).put("recent", VirusFixCleaner.recent(activity, 60)).put("log", new org.json.JSONArray(VirusFixEngine.get(activity).prefs().getString("log", "[]"))); } catch (Exception ignored) { }
+            try { o.put("usage", VirusFixCleaner.usageAllowed(activity)).put("restricted", VirusFixCleaner.restricted(activity)).put("self", activity.getPackageName()).put("apps", VirusFixCleaner.apps(activity)).put("recent", VirusFixCleaner.recent(activity, 60)).put("log", new org.json.JSONArray(VirusFixEngine.get(activity).prefs().getString("log", "[]"))); } catch (Exception ignored) { }
             send("cleaner", o);
         }, "virusfix-cleaner").start();
     }

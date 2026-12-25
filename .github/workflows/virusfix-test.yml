@@ -28,6 +28,8 @@ jobs:
           node virusfix/tests/account.test.mjs
 
   computer:
+    permissions:
+      contents: write # only for the draft release at the end, which nobody but the owner can see
     strategy:
       fail-fast: false
       matrix:
@@ -77,6 +79,15 @@ jobs:
             const r = JSON.parse(require("fs").readFileSync(process.env.VF_SELFTEST, "utf8")); let bad = 0;
             for (const x of r) { const i = typeof x.info === "string" ? x.info : JSON.stringify(x.info); console.log((x.ok ? "ok    " : "FAIL  ") + x.name + (i ? " | " + i : "") + " | " + x.ms + " ms"); if (!x.ok) { bad++; console.log("::error title=" + x.name.replace(/[:,]/g, " ") + "::" + i.replace(/\n/g, " ")); } }
             process.exit(bad || !require("fs").existsSync(process.env.VF_SELFTEST + ".done") ? 1 : 0);'
+      - name: Keep the Windows version in a draft release (visible to the owner only)
+        if: runner.os == 'Windows' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm build-app/www/native/selftest.js # the version people install has no test driver
+          (cd build-app && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --win nsis --x64 --publish never)
+          gh release delete virusfix-windows-draft --yes 2>/dev/null || true
+          gh release create virusfix-windows-draft --draft --title "VirusFix Windows test build" --notes "" build-app/dist/*-Setup.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
