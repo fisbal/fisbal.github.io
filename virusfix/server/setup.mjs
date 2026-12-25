@@ -16,15 +16,16 @@ async function api(method, path, body) {
   return x ? JSON.parse(x) : null;
 }
 
-let project = (await api("GET", "/projects")).find((p) => p.name === NAME);
+const orgs = await api("GET", "/organizations");
+if (orgs.length !== 1) throw new Error(`Expected one Supabase organization (its name does not matter), found ${orgs.length}. Give the token access to one organization only.`);
+const org = orgs[0].slug || orgs[0].id;
+let project = (await api("GET", `/organizations/${org}/projects`)).projects.find((p) => p.name === NAME && !p.is_branch);
 if (!project) {
-  const orgs = await api("GET", "/organizations");
-  if (orgs.length !== 1) throw new Error(`Expected one Supabase organization (its name does not matter), found ${orgs.length}. Create the project "${NAME}" by hand in Canada (Central), then run this again.`);
   // The database password is used by nobody: it can be reset in the Supabase dashboard if it is ever needed.
-  project = await api("POST", "/projects", { name: NAME, organization_slug: orgs[0].slug || orgs[0].id, db_pass: randomBytes(30).toString("base64url"), region_selection: { type: "specific", code: REGION } });
+  project = await api("POST", "/projects", { name: NAME, organization_slug: org, db_pass: randomBytes(30).toString("base64url"), region_selection: { type: "specific", code: REGION } });
   console.log("Project created in Canada (Central).");
 }
-const ref = project.id || project.ref, at = `/projects/${ref}`;
+const ref = project.ref || project.id, at = `/projects/${ref}`;
 if (project.region && project.region !== REGION) throw new Error(`The project "${NAME}" is in ${project.region}, not in Canada. Nothing was changed.`);
 if (project.status === "INACTIVE") throw new Error("The project is paused. Press Restore in the Supabase dashboard, then run this again.");
 for (let i = 0; (project = await api("GET", at)).status !== "ACTIVE_HEALTHY"; i++) { if (i > 40) throw new Error("The project did not become ready: " + project.status); await wait(10); }
