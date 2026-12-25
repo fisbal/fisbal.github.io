@@ -72,6 +72,16 @@ jobs:
           sudo iptables -t nat -A POSTROUTING -s 10.9.0.0/24 ! -o wgvf -j MASQUERADE
           sudo iptables -I FORWARD -i wgvf -j ACCEPT; sudo iptables -I FORWARD -o wgvf -j ACCEPT
           printf '[Interface]\nPrivateKey = %s\nAddress = 10.9.0.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = %s\nAllowedIPs = 0.0.0.0/0\nEndpoint = 10.0.2.2:51820\n' "$(cat p.key)" "$(wg pubkey < s.key)" > phone.conf
+          # A name that is on the world list today (only looked up, never opened)
+          curl -sL --max-time 60 https://urlhaus.abuse.ch/downloads/hostfile/ | awk '$1=="127.0.0.1"{print $2}' | tr -d '\r' > names.txt; wc -l names.txt
+          python3 - >> "$GITHUB_ENV" <<'PY'
+          import hashlib,urllib.request,sys
+          F="https://fisbal.github.io/oi1/shield/"
+          print("list:",urllib.request.urlopen(F+"meta.json").read()[:300],file=sys.stderr)
+          for n in open("names.txt").read().split()[:300]:
+              h=hashlib.sha256(n.encode()).hexdigest()
+              if h[2:16] in urllib.request.urlopen(F+"h/"+h[:2]+".txt").read().decode().split(): print("LISTED="+n); break
+          PY
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2

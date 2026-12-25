@@ -39,7 +39,7 @@ final class VpnWorldList {
     private final Map<String, Future<Shard>> jobs = new HashMap<>();
     private final ExecutorService loader = Executors.newFixedThreadPool(4);
     private final Map<String, Long> failed = new ConcurrentHashMap<>();
-    /** False when the last look-up could not read the list at all (no copy and no network). */
+    /** False when the list a look-up needed is not on the phone and its download failed. */
     volatile boolean available = true;
 
     VpnWorldList(File dir) { this.dir = dir; }
@@ -72,7 +72,8 @@ final class VpnWorldList {
                 catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             }
         }
-        available = s != null;
+        // Still on its way is not missing: only a failed download is reported.
+        if (s != null) available = true; else if (failed.containsKey(prefix)) available = false;
         return s;
     }
 

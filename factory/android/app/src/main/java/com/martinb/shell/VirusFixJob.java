@@ -76,7 +76,7 @@ public class VirusFixJob extends JobService {
             if (seen.optLong(p.packageName, 0) == p.lastUpdateTime) { next.put(p.packageName, p.lastUpdateTime); continue; }
             JSONObject a = e.check(p);
             next.put(p.packageName, p.lastUpdateTime);
-            String why = a.optBoolean("known") ? "known" : a.optBoolean("fake") ? "fake" : a.optBoolean("maker") ? "maker" : a.has("stalker") && !"watchware".equals(a.optString("stalkerType")) ? "spy" : VirusFixEngine.trojanProfile(a) ? "trojan" : null;
+            String why = a.optBoolean("known") ? "known" : a.optBoolean("fake") ? "fake" : a.optBoolean("maker") ? "maker" : a.has("stalker") && !"watchware".equals(a.optString("stalkerType")) ? "spy" : !a.optBoolean("ours") && VirusFixEngine.trojanProfile(a) ? "trojan" : null;
             String key = p.packageName + ":" + a.optString("hash") + ":" + why;
             if (why != null && told.add(key)) { loud.add(p.packageName); alert(this, a.optString("label"), why, p.packageName.hashCode(), sp.getString("lang", "en"), p.packageName); }
         }

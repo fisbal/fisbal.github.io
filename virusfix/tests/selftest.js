@@ -31,6 +31,11 @@ exports.run = async function ({ OPS, shield, scanner, S, sigs, app, selfcheck, l
     const q = S.quarantine.find((x) => x.name === "vf-facture.pdf.exe"), stored = fs.readFileSync(path.join(app.getPath("userData"), "virusfix", "quarantine", q.id + ".vfq")); must(!stored.subarray(0, 2).equals(Buffer.from("MZ")), "stored readable");
     setProof(async () => false); must((await OPS.restore({ id: q.id })).denied, "restored without the owner"); setProof(async () => true); const r = await OPS.restore({ id: q.id }); must(r.ok && fs.readFileSync(r.path).equals(body), "restore differs"); fs.unlinkSync(r.path); return `${e.ms} ms`;
   });
+  await test("the register trusts MartinB's exact files, and nothing else", async () => {
+    const { judge } = require("./scanner.js"), p = path.join(tmp, "Budget.pdf.exe"), c = { sig: null, allow: new Set(), vaccine: () => false }; fs.writeFileSync(p, Buffer.concat([Buffer.from("MZ"), crypto.randomBytes(3000)])); const h = crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+    must(sigs.ours.size > 30, "register " + sigs.ours.size); must((await judge(p, c, "new")).level !== "ok", "not suspicious at all"); must((await judge(p, Object.assign({ ours: (x) => x === h }, c), "new")).ours, "not trusted");
+    must((await judge(p, Object.assign({ ours: () => true }, c, { sig: { has: () => true } }), "new")).level === "danger", "a known virus was trusted"); return sigs.ours.size + " files";
+  });
   await test("protection cannot be switched off without the owner", async () => {
     setProof(async () => false); let s = await OPS.set({ on: false }); must(s.denied && s.on && s.running, "switched off"); s = await OPS.set({ layers: { downloads: false } }); must(s.denied && s.layers.downloads, "layer off"); must(S.events.some((e) => e.kind === "owner"), "not noted");
     setProof(async () => true); s = await OPS.set({ on: false }); must(!s.on && !s.running, "the owner cannot switch it off"); s = await OPS.set({ on: true }); must(s.running, "not back on");

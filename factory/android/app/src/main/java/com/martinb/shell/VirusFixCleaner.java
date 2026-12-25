@@ -47,6 +47,13 @@ final class VirusFixCleaner {
         } catch (Exception e) { return false; }
     }
 
+    /** Android 15+ refuses "Usage access" to an app that did not come from a store until the person allows "restricted settings". */
+    static boolean restricted(Context c) {
+        if (Build.VERSION.SDK_INT < 35 || usageAllowed(c) || VirusFixEngine.STORES.contains(installer(c, c.getPackageName()))) return false;
+        try { return ((AppOpsManager) c.getSystemService(Context.APP_OPS_SERVICE)).checkOpNoThrow("android:access_restricted_settings", Process.myUid(), c.getPackageName()) != AppOpsManager.MODE_ALLOWED; }
+        catch (Exception e) { return true; }
+    }
+
     static String label(Context c, String pkg) {
         if (pkg == null || pkg.isEmpty()) return "";
         try { PackageManager pm = c.getPackageManager(); return String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0))); } catch (Exception e) { return pkg; }
@@ -123,6 +130,7 @@ final class VirusFixCleaner {
             o.put("by", by).put("byLabel", label(c, by)).put("store", VirusFixEngine.STORES.contains(by));
             o.put("icon", icons.contains(p.packageName) || !ai.enabled).put("admin", admins.contains(p.packageName));
             try { o.put("overlay", ops.checkOpNoThrow(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, ai.uid, p.packageName) == AppOpsManager.MODE_ALLOWED); } catch (Exception ignored) { }
+            o.put("ours", ours(c, p));
             if (back.has(p.packageName)) o.put("back", back.optInt(p.packageName));
             if (used != null) { UsageStats u = used.get(p.packageName); o.put("last", u == null ? 0 : u.getLastTimeUsed()); }
             if (storage != null && Build.VERSION.SDK_INT >= 26) try { StorageStats s = storage.queryStatsForPackage(ai.storageUuid, p.packageName, Process.myUserHandle()); o.put("size", s.getAppBytes() + s.getDataBytes()); } catch (Exception ignored) { }
@@ -133,11 +141,17 @@ final class VirusFixCleaner {
 
     // Kinds of apps that most often bring pop-ups to a repair shop, after free games. Never a reason by itself.
     private static final java.util.regex.Pattern CARRIER = java.util.regex.Pattern.compile("scan|pdf|qr.?(code|reader)|clean|boost|flash.?light|torch|wallpaper|ringtone|emoji|junk|battery|nettoy|lecteur", java.util.regex.Pattern.CASE_INSENSITIVE);
-    private static final java.util.regex.Pattern MAKER = java.util.regex.Pattern.compile("^com\\.(google|android|samsung|sec|microsoft|facebook|whatsapp|martinb)\\.|^com\\.whatsapp$");
+    private static final java.util.regex.Pattern MAKER = java.util.regex.Pattern.compile("^com\\.(google|android|samsung|sec|microsoft|facebook|whatsapp)\\.|^com\\.whatsapp$");
 
     @SuppressWarnings("deprecation")
     private static boolean overlay(Context c, ApplicationInfo ai) {
         try { return ((AppOpsManager) c.getSystemService(Context.APP_OPS_SERVICE)).checkOpNoThrow(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, ai.uid, ai.packageName) == AppOpsManager.MODE_ALLOWED; } catch (Exception e) { return false; }
+    }
+
+    private static boolean ours(Context c, PackageInfo p) {
+        if (!p.packageName.startsWith("com.martinb.")) return false; // spares the reading of every other app; the file itself decides
+        byte[] h = VirusFixEngine.sha256(new java.io.File(p.applicationInfo.sourceDir));
+        return h != null && VirusFixEngine.get(c).ours(p.packageName, VirusFixEngine.hex(h));
     }
 
     /** Wants to draw over other apps, read the screen, or install other apps. */
@@ -185,7 +199,7 @@ final class VirusFixCleaner {
             boolean over = overlay(c, p.applicationInfo), knownMaker = MAKER.matcher(k).find();
             if (was != null && over && !was.optBoolean("over") && !knownMaker) tell.put(new JSONObject().put("pkg", k).put("label", label(c, k)).put("why", "over"));
             else if (was == null && here.length() > 0 && !gone.has(k) && !knownMaker && (!VirusFixEngine.STORES.contains(installer(c, k)) || (CARRIER.matcher(k + " " + label(c, k)).find() && strong(c, k))))
-                tell.put(new JSONObject().put("pkg", k).put("label", label(c, k)).put("why", "new"));
+                { if (!ours(c, p)) tell.put(new JSONObject().put("pkg", k).put("label", label(c, k)).put("why", "new")); }
             if (had && !icon && p.applicationInfo.enabled) { hid = true; tell.put(new JSONObject().put("pkg", k).put("label", label(c, k)).put("why", "hid")); }
             if (gone.has(k)) {
                 gone.remove(k);

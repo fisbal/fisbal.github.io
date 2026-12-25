@@ -32,8 +32,8 @@
 .vfv-btns { display: flex; flex-wrap: wrap; gap: 10px; }
 .vfv button:focus-visible, .vfv a:focus-visible, .vfv textarea:focus-visible, .vfv summary:focus-visible { outline: 3px solid var(--vg); outline-offset: 2px; }
 .vfv-note { border: 1px solid var(--vbad); border-radius: 10px; padding: 11px 13px; color: var(--vink) !important; }
-.vfv-facts { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 0; }
-.vfv-facts div { display: flex; flex-direction: column-reverse; }
+.vfv-facts { display: flex; flex-wrap: wrap; margin: 0; }
+.vfv-facts div { display: flex; flex-direction: column-reverse; margin: 0 26px 8px 0; } /* old Android web views know no gap */
 .vfv-facts dt { font-size: 14px; color: var(--vdim); } .vfv-facts dd { margin: 0; font-size: 21px; font-variant-numeric: tabular-nums; }
 .vfv-list { list-style: none; margin: 0; padding: 0; }
 .vfv-list li { border-top: 1px solid var(--vline); padding: 13px 0; display: grid; gap: 7px; }

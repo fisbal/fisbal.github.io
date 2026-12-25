@@ -46,10 +46,13 @@ final class VirusFixEngine {
     private int count;
     private long date;
     private Map<String, String[]> stalkerware;
+    private final Set<String> ours = new HashSet<>(); // MartinB's own published apps: exact files (tools/our_apps.py)
 
     private VirusFixEngine(Context c) {
         ctx = c.getApplicationContext();
         try (InputStream in = ctx.getAssets().open("www/sig/signatures.bin")) { use(readAll(in, 64 << 20)); } catch (Exception ignored) { }
+        try (InputStream in = ctx.getAssets().open("www/sig/signatures.json")) { trust(new JSONObject(new String(readAll(in, 1 << 22), "UTF-8"))); } catch (Exception ignored) { }
+        ours.addAll(prefs().getStringSet("ours", new HashSet<>()));
         try (InputStream in = new FileInputStream(file())) { use(readAll(in, 64 << 20)); } catch (Exception ignored) { }
     }
 
@@ -62,6 +65,18 @@ final class VirusFixEngine {
     private File file() { return new File(ctx.getFilesDir(), "vf-signatures.bin"); }
     synchronized int count() { return count; }
     synchronized long date() { return date; }
+
+    private void trust(JSONObject m) {
+        JSONArray l = m.optJSONArray("ours");
+        synchronized (ours) { for (int i = 0; l != null && i < l.length(); i++) if (l.optString(i).length() == 64) ours.add(l.optString(i)); }
+    }
+
+    /** An official file of MartinB, or an app signed with VirusFix's own private key. */
+    boolean ours(String pkg, String hash) {
+        synchronized (ours) { if (ours.contains(hash)) return true; }
+        String mine = cert(ctx.getPackageName());
+        return mine.length() > 0 && mine.equals(cert(pkg));
+    }
 
     /** Keeps the list if it is whole and newer than the one in use. */
     private synchronized boolean use(byte[] b) {
@@ -91,7 +106,9 @@ final class VirusFixEngine {
     /** Downloads today's list when there is a newer one. Never call on the main thread. */
     boolean update() {
         try {
-            JSONObject m = new JSONObject(new String(fetch(FEED + "signatures.json", 1 << 16), "UTF-8"));
+            JSONObject m = new JSONObject(new String(fetch(FEED + "signatures.json", 1 << 22), "UTF-8"));
+            trust(m);
+            synchronized (ours) { prefs().edit().putStringSet("ours", new HashSet<>(ours)).apply(); }
             if (m.getLong("date") * 1000L <= date()) return false;
             byte[] b = fetch(FEED + "signatures.bin", 64 << 20);
             if (m.getInt("count") < 50000 || !hex(MessageDigest.getInstance("SHA-256").digest(b)).equals(m.getString("sha256"))) return false;
@@ -192,6 +209,7 @@ final class VirusFixEngine {
         o.put("hash", base == null ? "" : hex(base));
         o.put("read", base != null);
         o.put("known", hit);
+        o.put("ours", ours(p.packageName, o.getString("hash")));
         // The vaccine: the author's certificate of every virus caught here. Another app by the same author is recognised
         // even when its content is new. Not learned from store apps, nor from Android's public test key, which anyone uses.
         String cert = cert(p.packageName);

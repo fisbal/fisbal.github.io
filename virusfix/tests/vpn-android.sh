@@ -39,7 +39,8 @@ sees "Dangerous sites are blocked" 20
 adb shell dumpsys connectivity | grep -q "10.111.222.1" || fail "Android has no VPN interface"
 R=$(lookup example.com); echo "$R"; echo "$R" | grep -qE '\(([0-9]+\.){3}[0-9]+\)' || fail "normal sites must still resolve"
 R=$(lookup isitblocked.org); echo "$R"; echo "$R" | grep -qi 'unknown host' || fail "Quad9's test site must be refused"
-if [ -n "${LISTED:-}" ]; then R=$(lookup "$LISTED"); echo "$R" | grep -qi 'unknown host' || fail "a listed site must be refused"; fi
+sleep 20; echo "world list on the phone: $(adb shell ls /data/data/$PKG/files/worldlist | grep -c txt) of 256 parts"
+if [ -n "${LISTED:-}" ]; then echo "listed: $LISTED"; R=$(lookup "$LISTED"); echo "$R" | grep -qi 'unknown host' || fail "a listed site must be refused"; adb shell cat /data/data/$PKG/no_backup/vpn/state.json | grep -q '"by":"list"' || fail "the list did not refuse it"; fi
 sees "isitblocked.org" 15
 adb exec-out screencap -p > shots/2-guard.png
 for i in $(seq 1 25); do lookup "$i.example.com" >/dev/null; done; sleep 2; screen | grep -oE 'text="[^"]*(µs| ms)"' || true
