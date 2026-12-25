@@ -12,7 +12,7 @@ Optional sign-in with email and password, and an email to the owner when someone
 
 ## Opening it
 
-1. Create a free account at supabase.com, and an access token (Account, Access Tokens).
+1. Create a free account at supabase.com with one organization (suggested name: MartinB OS) and no project, and an access token (Account, Access Tokens).
 2. Choose the mailbox that sends. With Gmail: a new address only for VirusFix, 2-Step Verification on, then an app password.
 3. In this repository, Settings, Secrets and variables, Actions, add `SUPABASE_ACCESS_TOKEN`, `VF_SMTP_USER` (the address) and `VF_SMTP_PASS` (the app password). For another service, also `VF_SMTP_HOST` and `VF_SMTP_FROM`; it must accept port 465.
 4. Run the workflow "VirusFix account server". It prints the two public values for `account-config.js`.

@@ -19,7 +19,7 @@ async function api(method, path, body) {
 let project = (await api("GET", "/projects")).find((p) => p.name === NAME);
 if (!project) {
   const orgs = await api("GET", "/organizations");
-  if (orgs.length !== 1) throw new Error(`Expected one Supabase organization, found ${orgs.length}. Create the project "${NAME}" by hand in Canada (Central), then run this again.`);
+  if (orgs.length !== 1) throw new Error(`Expected one Supabase organization (its name does not matter), found ${orgs.length}. Create the project "${NAME}" by hand in Canada (Central), then run this again.`);
   // The database password is used by nobody: it can be reset in the Supabase dashboard if it is ever needed.
   project = await api("POST", "/projects", { name: NAME, organization_slug: orgs[0].slug || orgs[0].id, db_pass: randomBytes(30).toString("base64url"), region_selection: { type: "specific", code: REGION } });
   console.log("Project created in Canada (Central).");
@@ -33,7 +33,7 @@ await api("POST", at + "/database/query", { query: await readFile(here("schema.s
 console.log("Tables ready.");
 
 // Codes, never links: nothing to click, so a fake "VirusFix" email has nothing to imitate.
-const box = (en, fr, code) => `<div style="max-width:520px;margin:auto;font:16px/1.5 Segoe UI,Roboto,Arial,sans-serif;color:#1b1812;border-top:4px solid #c99a45;padding:24px"><p>${en}</p><p>${fr}</p>${code ? '<p style="font:700 30px/1.2 Consolas,monospace;letter-spacing:.2em">{{ .Token }}</p><p style="color:#6b6455;font-size:14px">Valid 15 minutes. If you did not ask for it, ignore this email. Never give this code to anyone.<br>Valide 15 minutes. Si tu n\'as rien demandé, ignore ce courriel. Ne donne jamais ce code à personne.</p>' : ""}</div>`;
+const box = (en, fr, code) => `<div style="max-width:520px;margin:auto;font:16px/1.5 Segoe UI,Roboto,Arial,sans-serif;color:#1b1812;border-top:4px solid #c99a45;padding:24px"><p>${en}</p><p>${fr}</p>${code ? '<p style="font:700 30px/1.2 Consolas,monospace;letter-spacing:.2em">{{ .Token }}</p><p style="color:#6b6455;font-size:14px">Valid 15 minutes. If you did not ask for it, ignore this email. Never give this code to anyone.<br>Valide 15 minutes. Si tu n\'as rien demandé, ignore ce courriel. Ne donne jamais ce code à personne.</p>' : ""}<p style="color:#6b6455;font-size:14px">VirusFix OS, by / par MartinB OS</p></div>`;
 await api("PATCH", at + "/config/auth", {
   site_url: "https://fisbal.github.io/virusfix/", external_email_enabled: true, disable_signup: false, mailer_autoconfirm: false,
   password_min_length: 12, mailer_otp_length: 6, mailer_otp_exp: 900, security_update_password_require_reauthentication: true,

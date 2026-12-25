@@ -30,11 +30,11 @@ export function letter(kind, { lang, item, device, at, zone }) {
   const next = kind === "alerts_on" ? t("You will get an email like this one when someone weakens the protection on a device where you are signed in, or tries to.", "Tu recevras un courriel comme celui-ci quand quelqu'un affaiblit la protection d'un appareil où tu es connecté, ou essaie de le faire.")
     : kind === "deleted" ? t("Your address, password and settings were erased. If it was not you, change the password of your email account.", "Ton adresse, ton mot de passe et tes réglages ont été effacés. Si ce n'était pas toi, change le mot de passe de ton compte courriel.")
       : t("If it was you, there is nothing to do. If not, take the device back, open VirusFix, and change the device's PIN and your VirusFix password.", "Si c'était toi, il n'y a rien à faire. Sinon, reprends l'appareil, ouvre VirusFix, puis change le NIP de l'appareil et ton mot de passe VirusFix.");
-  const foot = t("VirusFix never asks for your password by email, and this message has no link to click.", "VirusFix ne demande jamais ton mot de passe par courriel, et ce message n'a aucun lien à cliquer.");
+  const foot = t("VirusFix never asks for your password by email, and this message has no link to click.", "VirusFix ne demande jamais ton mot de passe par courriel, et ce message n'a aucun lien à cliquer."), by = t("VirusFix OS, by MartinB OS", "VirusFix OS, par MartinB OS");
   return {
     subject: `VirusFix OS: ${title}`,
-    text: [title, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", next, "", foot].join("\n"),
-    html: `<!doctype html><html lang="${f ? "fr" : "en"}"><body style="margin:0;padding:24px;background:#f4f1ea;color:#1b1812;font:16px/1.5 Segoe UI,Roboto,Arial,sans-serif"><div style="max-width:520px;margin:auto;background:#fff;border-top:4px solid #c99a45;padding:24px"><h1 style="font:600 21px/1.3 Georgia,serif;margin:0 0 14px">${esc(title)}</h1>${rows.map(([k, v]) => `<p style="margin:0 0 4px"><b>${k}:</b> ${esc(v)}</p>`).join("")}<p style="margin:16px 0">${next}</p><p style="margin:0;color:#6b6455;font-size:14px">${foot}</p></div></body></html>`
+    text: [title, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", next, "", foot, by].join("\n"),
+    html: `<!doctype html><html lang="${f ? "fr" : "en"}"><body style="margin:0;padding:24px;background:#f4f1ea;color:#1b1812;font:16px/1.5 Segoe UI,Roboto,Arial,sans-serif"><div style="max-width:520px;margin:auto;background:#fff;border-top:4px solid #c99a45;padding:24px"><h1 style="font:600 21px/1.3 Georgia,serif;margin:0 0 14px">${esc(title)}</h1>${rows.map(([k, v]) => `<p style="margin:0 0 4px"><b>${k}:</b> ${esc(v)}</p>`).join("")}<p style="margin:16px 0">${next}</p><p style="margin:0;color:#6b6455;font-size:14px">${foot}<br>${by}</p></div></body></html>`
   };
 }
 
