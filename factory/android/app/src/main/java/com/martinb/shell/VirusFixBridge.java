@@ -30,12 +30,15 @@ final class VirusFixBridge {
     private final Activity activity;
     private final WebView web;
     private volatile boolean running, cancelled;
+    private volatile boolean ready; // the page has started (its first act is to give its language)
 
     VirusFixBridge(Activity activity, WebView web) {
         this.activity = activity;
         this.web = web;
         VirusFixJob.schedule(activity, activity.getSharedPreferences(VirusFixEngine.PREFS, Context.MODE_PRIVATE).getBoolean("background", true));
         watchReturn();
+        web.postDelayed(() -> { if (!ready) { android.util.Log.w("VirusFix", "page not ready, loading it again"); web.reload(); } }, 7000);
+        web.postDelayed(() -> { if (!ready && !activity.isFinishing()) { android.util.Log.w("VirusFix", "page still not ready, new window"); activity.recreate(); } }, 16000);
     }
 
     /** The page takes up its work again when Android's own screens (uninstall, settings) close. */
@@ -220,5 +223,5 @@ final class VirusFixBridge {
     public void forget() { VirusFixEngine.get(activity).prefs().edit().remove("vaccines").remove("told").apply(); }
 
     @JavascriptInterface
-    public void language(String code) { VirusFixEngine.get(activity).prefs().edit().putString("lang", "fr".equals(code) ? "fr" : "en").apply(); }
+    public void language(String code) { ready = true; VirusFixEngine.get(activity).prefs().edit().putString("lang", "fr".equals(code) ? "fr" : "en").apply(); }
 }
