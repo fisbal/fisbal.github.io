@@ -78,10 +78,14 @@ n=0; for i in 1 2 3 4 5 6; do adb shell am force-stop $P; adb shell "am start -n
 echo "note: page loaded again after an empty restore: $(adb logcat -d | grep -c 'MBShell.*nothing to restore')"
 [ $n = 6 ] && echo "ok   the page is there after the window is recreated" || { echo "::error::black screen after the window is recreated ($n of 6)"; fail=1; }
 # The page's own process is stopped on purpose, as Android sometimes does right after an install: the app must open the page in a new one.
-adb root >/dev/null; adb wait-for-device; sleep 3; adb shell am force-stop $P; sleep 2; adb logcat -c; adb shell am start -n $P/com.martinb.shell.MainActivity >/dev/null
-for i in $(seq 1 100); do R=$(adb shell ps -A -o PID,NAME | grep "sandboxed_process" | awk '{print $1}' | tail -1); [ -n "$R" ] && break; done; adb shell kill -STOP $R
-sleep 4; ui | grep -q "Clean up" && echo "note: the page was already there when its process was stopped"
-want "First scan to do|No threat found|to look at" "a stuck page is opened again"; shot 14-repaired; adb shell kill -CONT $R 2>/dev/null
-adb logcat -d | grep "VirusFix *:" | tail -5
+# Five times, because the moment differs: sometimes Android can end that process, sometimes it has not finished starting ("ended: false").
+adb root >/dev/null; adb wait-for-device; sleep 3; adb logcat -c
+for t in 1 2 3 4 5; do
+  adb shell am force-stop $P; sleep 2; R=; adb shell am start -n $P/com.martinb.shell.MainActivity >/dev/null
+  for i in $(seq 1 100); do R=$(adb shell ps -A -o PID,NAME | grep "sandboxed_process" | awk '{print $1}' | tail -1); [ -n "$R" ] && break; done; adb shell kill -STOP $R
+  sleep 4; ui | grep -q "Clean up" && echo "note: the page was already there when its process was stopped"
+  want "First scan to do|No threat found|to look at" "a stuck page is opened again ($t)"; shot 14-repaired; adb shell kill -CONT $R 2>/dev/null || true
+done
+adb logcat -d | grep "VirusFix *:" | tail -20
 adb logcat -d | grep -E "FATAL EXCEPTION" -A12 && { echo "::error::a crash was logged"; fail=1; } || true
 exit $fail

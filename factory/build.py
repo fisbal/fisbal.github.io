@@ -178,7 +178,7 @@ def cmd_source(app_id, out):
     label = app.get("label") or app["name"]
     meta = {"id": app["id"], "name": app["name"], "label": label, "file": app["file"], "pkg": app["pkg"], "desc": app.get("desc", "")}
     cfg = {"name": label, "entry": app.get("entry", "index.html"), "bg": app.get("bg", "#0B0A08")}
-    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch", "background", "antivirus")})
+    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch", "background", "antivirus", "vpn")})
     # Opt-in native bridge for the Electron build only (main.js requires ./diagnostics when this
     # is true). Absent for every app except the ones that declare `electron.diagnostics` in
     # apps.json, so this changes nothing for any other app's mb-config.json.
@@ -338,6 +338,14 @@ def cmd_android(app_id, src, work):
         props.update({"mbExtraPerm1": "android.permission.QUERY_ALL_PACKAGES", "mbExtraPerm2": "android.permission.REQUEST_DELETE_PACKAGES",
                       "mbNotifyPerm": "android.permission.POST_NOTIFICATIONS", "mbNetPerm": "android.permission.ACCESS_NETWORK_STATE",
                       "mbBootPerm": "android.permission.RECEIVE_BOOT_COMPLETED", "mbUsagePerm": "android.permission.PACKAGE_USAGE_STATS", "mbAvEnabled": "true"})
+    # Apps with their own Android code (VirusFix: its VPN, android.vpn): android/ in the app's folder is merged
+    # over the template as Gradle's "release" sources, with the WireGuard library. No other app carries any of it.
+    if app.get("android", {}).get("vpn"):
+        native = os.path.join(ROOT, app["source"]["local"], "android")
+        release = os.path.join(work, "app", "src", "release")
+        shutil.copytree(os.path.join(native, "java"), os.path.join(release, "java"))
+        shutil.copy2(os.path.join(native, "AndroidManifest.xml"), release)
+        props.update({"mbVpn": "true"})
     if meta.get("keystore"):
         shutil.copy2(os.path.join(src, "keystore.jks"), os.path.join(work, "keys", "app.jks"))
         props.update({"mbStoreFile": "../keys/app.jks", "mbStorePass": meta["keystore"]["pass"],

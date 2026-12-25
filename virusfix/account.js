@@ -149,7 +149,7 @@ window.VFAccount = (() => {
       if (a === "show") for (const i of el.querySelectorAll("#va-pass,#va-new")) i.type = e.checked ? "text" : "password";
       if (a === "on") { if (!e.checked) return to("off"); busy = true; e.disabled = true; const r = await ask("on"); if (!S) return; if (r.ok) { S.on = true; save(); } say(r.ok ? t("On. A first email was sent to you.", "Activé. Un premier courriel t'a été envoyé.") : why(r), !r.ok); } });
     // On a computer the owner's proof is asked by native/main.js, which tells how it went.
-    const WHY = { ownOff: "protection_off", ownBack: "restored", ownQuit: "quit" };
+    const WHY = { ownOff: "protection_off", ownBack: "restored", ownSite: "protection_off", ownQuit: "quit" };
     if (window.VFNative) window.VFNative.on((kind, d) => { if (kind === "owner") warn(d.ok ? WHY[d.why] : "proof_failed"); });
     if (S) flush(); addEventListener("online", flush); setInterval(() => { if (S && !document.hidden || S && window.VFNative) flush(); }, 300000);
   }

@@ -1,0 +1,48 @@
+/* VirusFix VPN screen. Colours come from style.css, with the same black and gold as fallback. */
+.vfv { --vg: var(--gold, #d4ad62); --vink: var(--ink, #f3efe6); --vdim: var(--mute, #b3aa98); --vcard: var(--card, #16130d); --vline: var(--line, #352d1c); --vbad: #ff8a73; --vok: #86d39a;
+  color: var(--vink); max-width: 760px; font-size: 16px; line-height: 1.5; box-sizing: border-box; }
+.vfv *, .vfv *::before { box-sizing: border-box; }
+.vfv h2, .vfv h3, .vfv p { margin: 0; }
+.vfv h2 { font-family: Georgia, "Times New Roman", serif; font-size: 27px; line-height: 1.2; text-wrap: balance; }
+.vfv h3 { font-size: 18px; line-height: 1.3; }
+.vfv p { color: var(--vdim); }
+.vfv-hero { display: flex; gap: 20px; align-items: center; padding: 8px 0 22px; }
+.vfv-hero > div { min-width: 0; display: grid; gap: 6px; }
+.vfv-web { flex: none; width: 112px; height: 112px; color: var(--vdim); }
+.vfv-web path, .vfv-web line { fill: none; stroke: currentColor; stroke-width: 1.3; opacity: .55; }
+.vfv-web circle { fill: currentColor; }
+.vfv-web.on { color: var(--vg); }
+.vfv-web.on path, .vfv-web.on line { opacity: 1; }
+.vfv-web.hit { animation: vfv-shake .5s; color: var(--vbad); }
+@keyframes vfv-shake { 20%, 60% { transform: rotate(-3deg); } 40%, 80% { transform: rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { .vfv-web.hit { animation: none; } }
+.vfv-card { background: var(--vcard); border: 1px solid var(--vline); border-radius: 14px; padding: 18px; margin-bottom: 14px; display: grid; gap: 12px; }
+.vfv-row { display: flex; gap: 14px; align-items: center; justify-content: space-between; }
+.vfv-row > :first-child { min-width: 0; }
+.vfv-state { font-size: 14px; font-weight: 600; color: var(--vdim); }
+.vfv-state.ok { color: var(--vok); } .vfv-state.bad { color: var(--vbad); }
+.vfv .vfv-switch { flex: none; width: 60px; height: 34px; min-height: 0; border-radius: 17px; border: 1px solid var(--vdim); background: transparent; position: relative; cursor: pointer; padding: 0; }
+.vfv .vfv-switch::before { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--vdim); transition: transform .15s; }
+.vfv .vfv-switch[aria-checked="true"] { background: var(--vg); border-color: var(--vg); }
+.vfv-switch[aria-checked="true"]::before { transform: translateX(26px); background: #14110a; }
+.vfv-switch:disabled { opacity: .5; cursor: wait; }
+.vfv-btn { font: inherit; font-weight: 600; min-height: 44px; padding: 9px 16px; border-radius: 10px; border: 1px solid var(--vline); background: transparent; color: var(--vink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+.vfv-btn.main { background: var(--vg); border-color: var(--vg); color: #14110a; }
+.vfv-btn:disabled { opacity: .5; }
+.vfv-btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.vfv button:focus-visible, .vfv a:focus-visible, .vfv textarea:focus-visible, .vfv summary:focus-visible { outline: 3px solid var(--vg); outline-offset: 2px; }
+.vfv-note { border: 1px solid var(--vbad); border-radius: 10px; padding: 11px 13px; color: var(--vink) !important; }
+.vfv-facts { display: flex; flex-wrap: wrap; margin: 0; }
+.vfv-facts div { display: flex; flex-direction: column-reverse; margin: 0 26px 8px 0; } /* old Android web views know no gap */
+.vfv-facts dt { font-size: 14px; color: var(--vdim); } .vfv-facts dd { margin: 0; font-size: 21px; font-variant-numeric: tabular-nums; }
+.vfv-list { list-style: none; margin: 0; padding: 0; }
+.vfv-list li { border-top: 1px solid var(--vline); padding: 13px 0; display: grid; gap: 7px; }
+.vfv-list b { overflow-wrap: anywhere; }
+.vfv textarea { width: 100%; min-height: 130px; font: 14px/1.45 ui-monospace, Consolas, monospace; color: var(--vink); background: #0b0a08; border: 1px solid var(--vline); border-radius: 10px; padding: 11px; }
+.vfv summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+.vfv details > * + * { margin-top: 10px; }
+.vfv ol { margin: 0; padding-left: 22px; color: var(--vdim); }
+.vfv label.vfv-check { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.vfv label.vfv-check input { width: 20px; height: 20px; accent-color: var(--vg); flex: none; }
+.vfv [hidden] { display: none !important; }
+@media (max-width: 460px) { .vfv-hero { gap: 14px; } .vfv-web { width: 80px; height: 80px; } .vfv h2 { font-size: 23px; } }

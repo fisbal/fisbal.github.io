@@ -36,7 +36,8 @@ final class PageWatch implements Runnable {
             boolean done = false;
             if (Build.VERSION.SDK_INT >= 29 && web.getWebViewRenderProcess() != null) done = web.getWebViewRenderProcess().terminate();
             Log.w("VirusFix", "page not ready, its process is ended: " + done);
-            if (!done) web.reload();
+            // Android can't end a process that had not finished starting: without its page it lets it go by itself.
+            if (!done && activity instanceof MainActivity) { ((MainActivity) activity).newPage(web); return; }
             seconds = 0;
             web.postDelayed(this, EVERY); // only matters if the window was not replaced
             return;
