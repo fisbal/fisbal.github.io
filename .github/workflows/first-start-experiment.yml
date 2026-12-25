@@ -15,17 +15,16 @@ jobs:
           keytool -genkeypair -keystore a.p12 -storetype PKCS12 -storepass throwaway -keypass throwaway -alias virusfix -keyalg RSA -keysize 2048 -validity 100 -dname CN=test
           export VIRUSFIX_KEY="throwaway:$(base64 -w0 a.p12)"; python3 factory/build.py android virusfix src b
           (cd b && gradle assembleRelease --no-daemon -q) && cp b/app/build/outputs/apk/release/app-release.apk old.apk
-          grep -rl "VARIANT_NOSAFE = false" b --include=MainActivity.java | xargs sed -i 's/VARIANT_NOSAFE = false/VARIANT_NOSAFE = true/'
-          (cd b && gradle assembleRelease --no-daemon -q) && cp b/app/build/outputs/apk/release/app-release.apk nosafe.apk
-          cmp old.apk nosafe.apk && exit 1 || true
+          curl -sfL -o control.apk https://github.com/fisbal/fisbal.github.io/releases/download/techfix-latest/TechFix.apk
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: "*.apk" }
   start:
     needs: build
     runs-on: ubuntu-latest
-    strategy: { fail-fast: false, matrix: { v: [old, nosafe], n: [1, 2, 3, 4, 5, 6, 7, 8] } }
+    strategy: { fail-fast: false, matrix: { v: [now, settled], n: [1, 2, 3, 4, 5, 6, 7, 8] } }
     steps:
       - uses: actions/checkout@v4
+      - run: pip install --quiet pillow
       - uses: actions/download-artifact@v4
         with: { name: apks }
       - run: |
