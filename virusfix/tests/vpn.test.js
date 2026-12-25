@@ -60,7 +60,7 @@ const CONF = `[Interface]\r\nPrivateKey = ${key(1)}\r\nAddress = 10.2.0.2/32\r\n
   await V.handle("vpn-tunnel-save", { conf: CONF.replace("0.0.0.0/0, ::/0", "192.0.2.128/25") }); // a small route: GitHub's machine must stay online
   s = await V.handle("vpn-tunnel-on");
   console.log("tunnel", JSON.stringify(s));
-  if (s.error) console.log(run("Get-Service *WireGuard* | Out-String; Get-ChildItem 'C:/Program Files/VirusFix Tunnel' | Out-String; icacls 'C:/Program Files/VirusFix Tunnel' | Out-String; & 'C:/Program Files/WireGuard/wireguard.exe' /dumplog | Out-String; Get-WinEvent -LogName System -MaxEvents 15 | Format-List TimeCreated,Message | Out-String"));
+  if (s.error) console.log(run("$ErrorActionPreference='Continue'; $f='C:/Program Files/VirusFix Tunnel/VirusFix.conf'.Replace('/','\\\\'); $p = Start-Process 'C:/Program Files/WireGuard/wireguard.exe' -ArgumentList '/installtunnelservice',('\"' + $f + '\"') -PassThru; if (-not $p.WaitForExit(20000)) { 'still open: ' + (Get-Process wireguard | ForEach-Object { $_.MainWindowTitle }) } else { 'exit ' + $p.ExitCode }; Get-Service *WireGuard* | Out-String; Start-Sleep 3; Get-Service *WireGuard* | Out-String; Get-ChildItem 'C:/Program Files/WireGuard' -Recurse | Out-String; Get-WinEvent -LogName System -MaxEvents 6 | Format-List TimeCreated,Message | Out-String"));
   assert(!s.error && s.tunnel.state === "connecting");
   await new Promise((r) => setTimeout(r, 16000));
   s = await V.handle("vpn-get");

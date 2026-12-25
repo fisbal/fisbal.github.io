@@ -30,7 +30,7 @@ import java.util.concurrent.TimeoutException;
  */
 final class VpnWorldList {
     private static final String FEED = "https://fisbal.github.io/oi1/shield/h/";
-    private static final long DAY = 86_400_000L, RETRY = 60_000L, WAIT = 1200L;
+    private static final long DAY = 86_400_000L, RETRY = 60_000L, WAIT = 400L;
 
     private static final class Shard { long[] keys; long at; }
 

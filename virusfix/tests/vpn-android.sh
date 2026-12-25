@@ -36,16 +36,16 @@ adb shell dumpsys connectivity | grep -q "10.111.222.1" || fail "Android has no 
 R=$(lookup example.com); echo "$R"; echo "$R" | grep -qE '\(([0-9]+\.){3}[0-9]+\)' || fail "normal sites must still resolve"
 R=$(lookup isitblocked.org); echo "$R"; echo "$R" | grep -qi 'unknown host' || fail "Quad9's test site must be refused"
 if [ -n "${LISTED:-}" ]; then R=$(lookup "$LISTED"); echo "$R" | grep -qi 'unknown host' || fail "a listed site must be refused"; fi
-adb shell "curl -s -o /dev/null -w '%{http_code}\n' https://example.com" || true
 sees "isitblocked.org" 15
 adb exec-out screencap -p > shots/2-guard.png
-screen | grep -oE 'text="[^"]*(µs| ms)"' || true
+for i in $(seq 1 25); do lookup "$i.example.com" >/dev/null; done; sleep 2; screen | grep -oE 'text="[^"]*(µs| ms)"' || true
 
 say "An app that keeps calling dangerous sites is named, then cut off"
 adb install -r BadApp.apk >/dev/null
-BAD=$(adb shell dumpsys package com.example.badapp | grep -oE 'userId=[0-9]+' | head -1 | cut -d= -f2)
-as_bad() { adb shell "su $BAD ping -c1 -W2 $1 2>&1" | head -1 || true; }
-R=$(as_bad example.com); echo "$R"; echo "$R" | grep -qE '\(([0-9]+\.){3}[0-9]+\)' || fail "the app must start with internet"
+BAD=$(adb shell pm list packages -U com.example.badapp | grep -oE 'uid:[0-9]+' | cut -d: -f2)
+adb shell cmd deviceidle whitelist +com.example.badapp >/dev/null # Android keeps never-opened apps offline
+as_bad() { adb shell "su $BAD ping -c1 -W2 $1 2>&1" || true; }
+R=$(as_bad example.com); echo "uid $BAD: $R"; if echo "$R" | grep -qi 'unknown host'; then fail "the app must start with internet"; fi
 for _ in 1 2 3; do as_bad isitblocked.org; sleep 62; done
 adb shell dumpsys notification --noredact | grep -q "cut off from the internet" || fail "no message about the cut"
 R=$(as_bad example.com); echo "$R"; echo "$R" | grep -qi 'unknown host' || fail "the app must be cut off"

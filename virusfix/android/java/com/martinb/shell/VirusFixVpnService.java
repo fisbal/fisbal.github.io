@@ -346,9 +346,9 @@ public class VirusFixVpnService extends VpnService implements VpnUpstream.Net {
         if (speedCount < speeds.length) speedCount++;
     }
 
-    /** Median time of the last 101 checks, in microseconds (0: none yet). */
+    /** Median time of the last 101 checks, in microseconds (0: fewer than 20, too few to call typical). */
     synchronized long medianMicros() {
-        if (speedCount == 0) return 0;
+        if (speedCount < 20) return 0;
         long[] a = java.util.Arrays.copyOf(speeds, speedCount);
         java.util.Arrays.sort(a);
         return Math.max(1, a[speedCount / 2] / 1000);
