@@ -63,5 +63,11 @@ adb logcat -c; n=0
 for i in $(seq 1 10); do adb shell am force-stop $P; adb shell am start -W -n $P/com.martinb.shell.MainActivity >/dev/null; sleep 3; for k in 1 2 3 4 5 6 7 8; do if ui | grep -q "Clean up"; then n=$((n+1)); break; fi; sleep 1; done; done
 echo "note: self-repairs in these ten starts: $(adb logcat -d | grep -c 'VirusFix.*not ready')"
 [ $n = 10 ] && echo "ok   10 cold starts out of 10" || { echo "::error::$n cold starts out of 10"; fail=1; }
+# The page's own process is stopped on purpose, as Android sometimes does right after an install: the app must open the page in a new one.
+adb root >/dev/null; adb wait-for-device; sleep 3; adb shell am force-stop $P; sleep 2; adb logcat -c; adb shell am start -n $P/com.martinb.shell.MainActivity >/dev/null
+for i in $(seq 1 100); do R=$(adb shell ps -A -o PID,NAME | grep "sandboxed_process" | awk '{print $1}' | tail -1); [ -n "$R" ] && break; done; adb shell kill -STOP $R
+sleep 4; ui | grep -q "Clean up" && echo "note: the page was already there when its process was stopped"
+want "First scan to do|No threat found|to look at" "a stuck page is opened again"; shot 14-repaired; adb shell kill -CONT $R 2>/dev/null
+adb logcat -d | grep "VirusFix *:" | tail -5
 adb logcat -d | grep -E "FATAL EXCEPTION" -A12 && { echo "::error::a crash was logged"; fail=1; } || true
 exit $fail
