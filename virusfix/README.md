@@ -10,6 +10,7 @@ Antivirus for Windows, Mac and Android, with a web page for every other device. 
 | `native/` | Windows and Mac: live protection, scans, quarantine, decoys |
 | `app.js`, `words.js` | The screens, English and French |
 | `tools/`, `sig/` | The list of known malware and how it is built (refreshed twice a day by `virusfix-signatures.yml`) |
+| `vpn-ui.js`, `vpn.css`, `native/vpn.js`, `android/` | The VPN: the Guard blocks dangerous sites on the device, the private tunnel runs the person's own WireGuard file. `vpn/` holds the profile for iPhone and Mac |
 | `tests/` | Run on real Windows and Mac machines and an Android emulator by `virusfix-test.yml` |
 
 The Android side is in `factory/android/app/src/main/java/com/martinb/shell/VirusFix*.java`.
@@ -19,6 +20,7 @@ The Android side is in `factory/android/app/src/main/java/com/martinb/shell/Viru
 - **Windows, Mac:** it is told about a program just after it starts. Blocking before the first instruction needs a driver approved by Microsoft or Apple. Microsoft Defender does that and stays on underneath.
 - **Android:** no app may remove another app, or read its private files, without the person. VirusFix finds the app behind a pop-up and queues removals; the person confirms each one. New apps are checked within about 15 minutes when VirusFix is closed.
 - **iPhone:** Apple allows no app to scan the device.
+- **VPN:** the Guard filters site names, so an app that connects to a bare number address goes around it, and websites still see the person's address. Only the private tunnel hides it, with a server the person brings. Android runs one VPN at a time.
 - It has not been tested by an independent laboratory.
 
 ## The Android signing key

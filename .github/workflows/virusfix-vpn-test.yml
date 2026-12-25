@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/**"]
-    paths: ["virusfix/vpn*", "virusfix/native/vpn.js", "virusfix/native/android/**", "virusfix/native/tests/**", "factory/android/**", "factory/build.py", ".github/workflows/virusfix-vpn-test.yml"]
+    paths: ["virusfix/vpn*", "virusfix/native/vpn.js", "virusfix/android/**", "virusfix/tests/*pn*", "virusfix/tests/VpnPacketsTest.java", "factory/android/**", "factory/build.py", ".github/workflows/virusfix-vpn-test.yml"]
 
 permissions:
   contents: read
@@ -28,16 +28,17 @@ jobs:
         with: { gradle-version: "8.9" }
       - name: Rules
         run: |
-          node virusfix/native/tests/vpn.test.js
-          mkdir -p /tmp/t && cd virusfix/native
+          node virusfix/tests/vpn.test.js
+          mkdir -p /tmp/t && cd virusfix
           J=android/java/com/martinb/shell
           javac -d /tmp/t $J/VpnPackets.java $J/VpnWorldList.java tests/VpnPacketsTest.java
           java -cp /tmp/t com.martinb.shell.VpnPacketsTest
       - name: Build the VirusFix APK
         run: |
           pip install --quiet pillow
-          python3 virusfix/native/tests/test_app.py
           python3 factory/build.py source virusfix src
+          keytool -genkeypair -keystore k.p12 -storetype PKCS12 -storepass throwaway -keypass throwaway -alias virusfix -keyalg RSA -keysize 2048 -validity 100 -dname CN=test
+          export VIRUSFIX_KEY="throwaway:$(base64 -w0 k.p12)" # the real key is only used by factory.yml
           python3 factory/build.py android virusfix src build-android
           cd build-android && gradle assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../VirusFix.apk
@@ -74,12 +75,13 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         env:
           WG_CONF: phone.conf
+          OPEN: VPN
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash virusfix/native/tests/vpn-android.sh VirusFix.apk
+          script: bash virusfix/tests/vpn-android.sh VirusFix.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "shots-${{ matrix.api }}", path: shots, retention-days: 7 }
@@ -91,4 +93,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
-      - run: node virusfix/native/tests/vpn.test.js windows
+      - run: node virusfix/tests/vpn.test.js windows

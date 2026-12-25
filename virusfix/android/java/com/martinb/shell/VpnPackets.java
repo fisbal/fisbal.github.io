@@ -10,7 +10,7 @@ import java.util.Set;
 
 /**
  * VirusFix Guard: everything about packets and names that needs no Android class, so it is tested on a plain
- * Java machine (virusfix/native/tests/VpnPacketsTest.java). IPv4 only: the tunnel hands out one IPv4 DNS address.
+ * Java machine (virusfix/tests/VpnPacketsTest.java). IPv4 only: the tunnel hands out one IPv4 DNS address.
  */
 final class VpnPackets {
     private VpnPackets() { }

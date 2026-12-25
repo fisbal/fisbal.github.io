@@ -259,7 +259,7 @@ ${REMOVE}
 $f = Join-Path $d '${NAME}.conf'; Copy-Item -LiteralPath ${q(tmp)} -Destination $f -Force
 if ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash -ne '${hash}') { Remove-Item $f; throw 'changed' }
 Start-Process -FilePath ${q(WG)} -ArgumentList '/installtunnelservice',('"' + $f + '"') -Wait
-for ($k = 0; $k -lt 40 -and (Get-Service -Name 'WireGuardTunnel$${NAME}' -ErrorAction SilentlyContinue).Status -ne 'Running'; $k++) { Start-Sleep -Milliseconds 250 }
+for ($k = 0; $k -lt 120 -and (Get-Service -Name 'WireGuardTunnel$${NAME}' -ErrorAction SilentlyContinue).Status -ne 'Running'; $k++) { Start-Sleep -Milliseconds 250 }
 if ((Get-Service -Name 'WireGuardTunnel$${NAME}').Status -ne 'Running') { throw 'service' }`);
   try { fs.unlinkSync(tmp); } catch (_) {}
   exit = null;

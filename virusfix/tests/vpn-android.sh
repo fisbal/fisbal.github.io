@@ -3,18 +3,18 @@
 set -euo pipefail
 PKG=com.martinb.virusfix; APK=$1; mkdir -p shots
 say() { echo "== $*"; }
-fail() { echo "FAILED: $*"; adb exec-out screencap -p > shots/failed.png || true; adb logcat -d | grep -iE 'martinb|wireguard|AndroidRuntime|vpn' | tail -80 || true; exit 1; }
+fail() { echo "FAILED: $*"; adb exec-out screencap -p > shots/failed.png || true; adb logcat -d | grep -iE 'martinb|wireguard|AndroidRuntime|VpnService' | grep -v NOT_VPN | tail -40 || true; exit 1; }
 screen() { for _ in 1 2 3; do adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1 && break; sleep 1; done; adb shell cat /sdcard/u.xml; }
-tap() { # taps the first element whose text or description is $1 (and, for a switch, whose class holds $2)
+tap() { # taps the first element whose text or description is $1 (and, for a switch, which must be checkable when $2 is given)
   local at; at=$(screen | python3 -c "
 import re,sys
 x=sys.stdin.read(); w,c=sys.argv[1],sys.argv[2]
 for n in re.findall(r'<node [^>]*>',x):
     g=lambda k:(re.search(k+r'=\"([^\"]*)\"',n) or [0,''])[1]
-    if w in (g('text'),g('content-desc')) and c in g('class'):
+    if w in (g('text'),g('content-desc')) and (not c or g('checkable')=='true'):
         b=list(map(int,re.findall(r'\d+',g('bounds'))))
         if b[3]>b[1]: print((b[0]+b[2])//2,(b[1]+b[3])//2); break" "$1" "${2:-}")
-  [ -n "$at" ] || { screen | grep -o 'text="[^"]*"' | sort -u | head -60; fail "no '$1' on screen"; }
+  [ -n "$at" ] || { screen | grep -oE '<node [^>]*>' | grep -E 'Guard|tunnel|VPN' | head; fail "no '$1' on screen"; }
   adb shell input tap $at; }
 sees() { for _ in $(seq 1 "${2:-12}"); do screen | grep -qF "$1" && return 0; sleep 1; done; screen | grep -o 'text="[^"]*"' | head -60; fail "never saw: $1"; }
 lookup() { adb shell "ping -c1 -W2 $1 2>&1" | head -1 || true; }
@@ -29,7 +29,7 @@ sees "You are not protected on the network" 40
 adb exec-out screencap -p > shots/1-off.png
 
 say "Guard on"
-tap Guard Switch || tap Guard
+tap Guard switch
 sees "Before you turn it on"; tap "I agree, turn it on"
 sees "Dangerous sites are blocked" 20
 adb shell dumpsys connectivity | grep -q "10.111.222.1" || fail "Android has no VPN interface"
@@ -42,7 +42,7 @@ adb exec-out screencap -p > shots/2-guard.png
 screen | grep -oE 'text="[^"]*(µs| ms)"' || true
 
 say "Guard off"
-tap Guard Switch || tap Guard
+tap Guard switch
 sees "You are not protected on the network" 15
 if adb shell ip addr | grep -q 10.111.222.1; then fail "the VPN stayed open"; fi
 
@@ -52,7 +52,7 @@ OWNER=$(adb shell stat -c %u:%g /data/data/$PKG/no_backup/vpn | tr -d '\r')
 adb push "$WG_CONF" /data/local/tmp/t.conf >/dev/null
 adb shell "cp /data/local/tmp/t.conf /data/data/$PKG/no_backup/vpn/tunnel.conf && chown $OWNER /data/data/$PKG/no_backup/vpn/tunnel.conf && restorecon /data/data/$PKG/no_backup/vpn/tunnel.conf; rm /data/local/tmp/t.conf"
 sees "Remove the file" 10
-tap "Private tunnel" Switch || tap "Private tunnel"
+tap "Private tunnel" switch
 sleep 2; adb shell "ping -c3 -W3 10.9.0.1" || fail "no traffic through the tunnel"
 sees "Your connection goes through your VPN server" 20
 sudo wg show wgvf
@@ -62,9 +62,9 @@ say "A server that stops answering is never shown as on"
 sudo wg set wgvf peer "$PHONE_PUB" remove
 adb shell am force-stop $PKG; adb shell am start -n $PKG/com.martinb.shell.MainActivity >/dev/null
 [ -n "${OPEN:-}" ] && { sees "$OPEN" 40; tap "$OPEN"; }
-sees "Remove the file" 40; tap "Private tunnel" Switch || tap "Private tunnel"
+sees "Remove the file" 40; tap "Private tunnel" switch
 sees "Your VPN server is not answering" 40
 adb exec-out screencap -p > shots/4-lost.png
-tap "Private tunnel" Switch || tap "Private tunnel"
+tap "Private tunnel" switch
 sees "You are not protected on the network" 15
 say "Android: ok"

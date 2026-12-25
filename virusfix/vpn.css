@@ -1,6 +1,6 @@
 /* VirusFix VPN screen. Colours come from style.css, with the same black and gold as fallback. */
-.vfv { --vg: var(--gold, #d4ad62); --vink: var(--ink, #f3efe6); --vdim: var(--muted, #b3aa98); --vcard: var(--card, #16130d); --vline: var(--line, #352d1c); --vbad: #ff8a73; --vok: #86d39a;
-  color: var(--vink); max-width: 760px; margin: 0 auto; padding: 16px; font-size: 16px; line-height: 1.5; box-sizing: border-box; }
+.vfv { --vg: var(--gold, #d4ad62); --vink: var(--ink, #f3efe6); --vdim: var(--mute, #b3aa98); --vcard: var(--card, #16130d); --vline: var(--line, #352d1c); --vbad: #ff8a73; --vok: #86d39a;
+  color: var(--vink); max-width: 760px; font-size: 16px; line-height: 1.5; box-sizing: border-box; }
 .vfv *, .vfv *::before { box-sizing: border-box; }
 .vfv h2, .vfv h3, .vfv p { margin: 0; }
 .vfv h2 { font-family: Georgia, "Times New Roman", serif; font-size: 27px; line-height: 1.2; text-wrap: balance; }
@@ -21,9 +21,9 @@
 .vfv-row > :first-child { min-width: 0; }
 .vfv-state { font-size: 14px; font-weight: 600; color: var(--vdim); }
 .vfv-state.ok { color: var(--vok); } .vfv-state.bad { color: var(--vbad); }
-.vfv-switch { flex: none; width: 60px; height: 34px; border-radius: 17px; border: 1px solid var(--vdim); background: transparent; position: relative; cursor: pointer; padding: 0; }
-.vfv-switch::before { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--vdim); transition: transform .15s; }
-.vfv-switch[aria-checked="true"] { background: var(--vg); border-color: var(--vg); }
+.vfv .vfv-switch { flex: none; width: 60px; height: 34px; min-height: 0; border-radius: 17px; border: 1px solid var(--vdim); background: transparent; position: relative; cursor: pointer; padding: 0; }
+.vfv .vfv-switch::before { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--vdim); transition: transform .15s; }
+.vfv .vfv-switch[aria-checked="true"] { background: var(--vg); border-color: var(--vg); }
 .vfv-switch[aria-checked="true"]::before { transform: translateX(26px); background: #14110a; }
 .vfv-switch:disabled { opacity: .5; cursor: wait; }
 .vfv-btn { font: inherit; font-weight: 600; min-height: 44px; padding: 9px 16px; border-radius: 10px; border: 1px solid var(--vline); background: transparent; color: var(--vink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }

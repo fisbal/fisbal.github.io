@@ -2,7 +2,7 @@
 // What native/vpn.js accepts, refuses and concludes. Runs anywhere; with "windows" as argument (GitHub's Windows
 // machine only: it changes the network settings and puts them back) it also turns the real Guard on and off.
 const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path");
-const V = require("../vpn.js"), T = V._test;
+const V = require("../native/vpn.js"), T = V._test;
 const key = (n) => Buffer.alloc(32, n).toString("base64");
 const CONF = `[Interface]\r\nPrivateKey = ${key(1)}\r\nAddress = 10.2.0.2/32\r\nDNS = 10.2.0.1\r\n\r\n[Peer]\r\n# CH#1\r\nPublicKey = ${key(2)}\r\nAllowedIPs = 0.0.0.0/0, ::/0\r\nEndpoint = 192.0.2.1:51820\r\n`;
 (async () => {
@@ -60,6 +60,7 @@ const CONF = `[Interface]\r\nPrivateKey = ${key(1)}\r\nAddress = 10.2.0.2/32\r\n
   await V.handle("vpn-tunnel-save", { conf: CONF.replace("0.0.0.0/0, ::/0", "192.0.2.128/25") }); // a small route: GitHub's machine must stay online
   s = await V.handle("vpn-tunnel-on");
   console.log("tunnel", JSON.stringify(s));
+  if (s.error) console.log(run("Get-Service *WireGuard* | Out-String; Get-ChildItem 'C:/Program Files/VirusFix Tunnel' | Out-String; icacls 'C:/Program Files/VirusFix Tunnel' | Out-String; & 'C:/Program Files/WireGuard/wireguard.exe' /dumplog | Out-String; Get-WinEvent -LogName System -MaxEvents 15 | Format-List TimeCreated,Message | Out-String"));
   assert(!s.error && s.tunnel.state === "connecting");
   await new Promise((r) => setTimeout(r, 16000));
   s = await V.handle("vpn-get");
