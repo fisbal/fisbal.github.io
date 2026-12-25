@@ -7,7 +7,7 @@ adb shell settings put global hide_error_dialogs 1; adb install -r old.apk; adb 
 adb shell uptime
 adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 8; ok=0
 for i in $(seq 1 12); do ui | grep -q "First scan to do" && { ok=1; break; }; sleep 2; done
-echo "RESULT $1 first=$ok"
+echo "RESULT $1 first=$ok"; adb logcat -d | grep -E "MBShell|W VirusFix"; adb logcat -b events -d | grep -E "wm_(relaunch|create|destroy)|configuration_changed" | grep -E "martinb|configuration" | tail -6
 if [ $ok = 0 ]; then pic first; look $P; adb logcat -d | grep -E "VirusFix *:" | tail -5; adb install -r control.apk
   C=$(adb shell pm list packages | grep martinb | grep -v virusfix | head -1 | cut -d: -f2 | tr -d '\r')
   adb shell am force-stop $P; adb shell am start -W -n $C/com.martinb.shell.MainActivity; sleep 20; ui | tr '>' '\n' | grep -oE 'text="[^"]{3,40}"' | head -5; pic control; look $C

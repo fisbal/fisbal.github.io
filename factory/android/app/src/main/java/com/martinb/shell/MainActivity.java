@@ -69,7 +69,6 @@ public class MainActivity extends Activity {
     private static final int REQ_CONTACT = 45;
 
     private WebView web;
-    static final boolean VARIANT_NOSAFE = false;
     private ImageButton maxButton;
     private String appName = "MartinB";
     private String home;
@@ -132,8 +131,10 @@ public class MainActivity extends Activity {
         setContentView(root);
 
         setupWebView();
-        if (state != null) web.restoreState(state);
-        else web.loadUrl(home);
+        // Android can recreate the window before the page had loaded (a theme, font or size change just after the start).
+        // Nothing was saved then, and restoring nothing leaves a black screen for good: load the page instead.
+        android.webkit.WebBackForwardList back = state == null ? null : web.restoreState(state);
+        if (back == null || back.getSize() == 0) { if (state != null) android.util.Log.i("MBShell", "nothing to restore, page loaded again"); web.loadUrl(home); }
         applyImmersive();
 
         // The app updates itself: checks for a new version now and every 6 hours.
@@ -273,7 +274,6 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setGeolocationEnabled(location);
-        if (local && antivirus && VARIANT_NOSAFE && Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(false);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
