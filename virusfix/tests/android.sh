@@ -11,12 +11,15 @@ tap() { # taps the first element whose text contains $1
     if [ -n "$b" ]; then set -- "$1" $b; adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); return 0; fi; sleep 2
   done; echo "::error::no button \"$1\""; fail=1; }
 want() { for i in $(seq 1 20); do if ui | grep -qE "$1"; then echo "ok   $2"; return 0; fi; sleep 2; done; echo "::error::$2: not seen"; fail=1; }
+stuck() { # what every thread of the app and of its page is waiting for
+  adb shell ps -A | grep -iE "virusfix|webview"; adb root >/dev/null; adb wait-for-device; sleep 2
+  for i in $(adb shell ps -A | grep -iE "$P|sandboxed_process" | awk '{print $2}'); do echo "== threads of $i"; adb shell debuggerd -j $i 2>&1 | head -700 || true; adb shell debuggerd -b $i 2>&1 | grep -vE "^$" | head -400 || true; done; }
 adb install -r main.apk
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS || true
 adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 8; shot 1-home
 want "First scan to do" "first screen"
 adb logcat -d | grep -E "VirusFix *:|chromium|Render|cr_" | grep -iE "not ready|crash|gone|error|hang" | tail -30
-[ $fail = 0 ] || { adb logcat -d | tail -150; adb shell ps -A | grep -iE "virusfix|webview"; exit 1; }
+[ $fail = 0 ] || { adb logcat -d | tail -150; stuck; exit 1; }
 tap "Scan my apps"; want "No threat found|app\(s\) to look at" "scan of a clean phone finishes"; shot 2-clean
 ui | grep -q "No threat found" && echo "ok   nothing reported on a clean phone" || { echo "::error::false alarm on a clean phone"; fail=1; }
 tap "Settings"; tap "See what works here"; want "Checks new apps" "limits screen"; adb shell input swipe 500 1700 500 500 300; sleep 1; tap "Test now"; want "checked in" "own test"; shot 3-limits
@@ -58,7 +61,10 @@ tap "android.widget.CheckBox"; sleep 3; adb shell input text 1234; adb shell inp
 on && { echo "::error::the owner cannot switch it off"; fail=1; } || echo "ok   the owner can switch it off"
 adb shell locksettings clear --old 1234
 # Ten cold starts: the page must appear every time.
-n=0; for i in $(seq 1 10); do adb shell am force-stop $P; adb shell am start -W -n $P/com.martinb.shell.MainActivity >/dev/null; sleep 5; if ui | grep -q "Clean up"; then n=$((n+1)); else sleep 15; ui | grep -q "Clean up" && { echo "note: start $i needed the self-repair"; n=$((n+1)); }; fi; done
+# (The first dumps of a WebView can be empty: Android only builds the readable tree once it was asked for.)
+adb logcat -c; n=0
+for i in $(seq 1 10); do adb shell am force-stop $P; adb shell am start -W -n $P/com.martinb.shell.MainActivity >/dev/null; sleep 3; for k in 1 2 3 4 5 6 7 8; do if ui | grep -q "Clean up"; then n=$((n+1)); break; fi; sleep 1; done; done
+echo "note: self-repairs in these ten starts: $(adb logcat -d | grep -c 'VirusFix.*not ready')"
 [ $n = 10 ] && echo "ok   10 cold starts out of 10" || { echo "::error::$n cold starts out of 10"; fail=1; }
 adb logcat -d | grep -E "FATAL EXCEPTION" -A12 && { echo "::error::a crash was logged"; fail=1; } || true
 exit $fail
