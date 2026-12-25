@@ -57,5 +57,8 @@ on && echo "ok   the watch stays on without the owner" || { echo "::error::switc
 tap "android.widget.CheckBox"; sleep 3; adb shell input text 1234; adb shell input keyevent ENTER; sleep 4; shot 13-off
 on && { echo "::error::the owner cannot switch it off"; fail=1; } || echo "ok   the owner can switch it off"
 adb shell locksettings clear --old 1234
+# Ten cold starts: the page must appear every time.
+n=0; for i in $(seq 1 10); do adb shell am force-stop $P; adb shell am start -W -n $P/com.martinb.shell.MainActivity >/dev/null; sleep 5; if ui | grep -q "Clean up"; then n=$((n+1)); else sleep 15; ui | grep -q "Clean up" && { echo "note: start $i needed the self-repair"; n=$((n+1)); }; fi; done
+[ $n = 10 ] && echo "ok   10 cold starts out of 10" || { echo "::error::$n cold starts out of 10"; fail=1; }
 adb logcat -d | grep -E "FATAL EXCEPTION" -A12 && { echo "::error::a crash was logged"; fail=1; } || true
 exit $fail
