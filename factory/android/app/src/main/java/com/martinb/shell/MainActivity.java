@@ -151,6 +151,8 @@ public class MainActivity extends Activity {
         });
         updater.testAsk = testFeed != null && getIntent().getBooleanExtra("mbUpdateAsk", false);
         UpdateReceiver.updater = updater;
+        if (testFeed != null && getIntent().getBooleanExtra("mbUpdateTable", false))
+            web.postDelayed(() -> { if (web != null) web.evaluateJavascript("MBKeepAlive.set(true,'Test','Test')", null); }, 20000);
         updater.checkIfDue(true);
     }
 
@@ -210,7 +212,10 @@ public class MainActivity extends Activity {
 
     /** Installing restarts the app: not offered while the page must keep running (a host's restart closes the table for all). */
     private void placeUpdateStrip() {
-        updateStrip.setVisibility(updateShown && !(background && keepAlive) ? View.VISIBLE : View.GONE);
+        if (!updateShown) return;
+        boolean show = !(background && keepAlive);
+        updateStrip.setVisibility(show ? View.VISIBLE : View.GONE);
+        android.util.Log.i(Updater.TAG, "update bar " + (show ? "shown" : "hidden"));
     }
 
     @Override

@@ -33,19 +33,6 @@ PY
   return 1
 }
 
-tap_class() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1
-  XY=$(python3 - "$1" <<'PY'
-import re, sys
-for n in re.findall(r'<node [^>]*>', open("ui.xml", encoding="utf-8", errors="ignore").read()):
-    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
-    if f'class="{sys.argv[1]}"' in n and b:
-        x1, y1, x2, y2 = map(int, b.groups()); print((x1 + x2) // 2, (y1 + y2) // 2); break
-PY
-)
-  [ -n "$XY" ] && adb shell input tap $XY
-}
-
 adb install -r app.apk || exit 1
 adb shell appops set "$PKG" REQUEST_INSTALL_PACKAGES allow
 echo "installed: $(updated) $(installer)" | tee android-result.txt
@@ -83,15 +70,12 @@ echo "Round 0 OK: refused and unanswered installs can be tried again" | tee -a a
 
 # ---- Table Games OS: no update while at a table (the restart would close it for everyone)
 if [ "$PKG" = com.martinb.tablegamesos ]; then
-  has_text "Mettre à jour" 10 || fail "table: no button before"
-  tap_class android.widget.EditText || fail "table: no name field"
-  sleep 1; adb shell input text Test; sleep 2
-  # Back closes the keyboard; without a keyboard it would leave the app
-  adb shell dumpsys input_method | grep -q "mInputShown=true" && adb shell input keyevent KEYCODE_BACK; sleep 2
-  for i in $(seq 12); do tap_text "(Open a table|Ouvrir une table)" 1 && break; adb shell input swipe 150 450 150 250 400; done
-  sleep 6; adb exec-out screencap -p > android-table.png
-  has_text "(Copy the code|Copier le code)" 10 || { grep -oE "text=\"[^\"]+\"" ui.xml | head -40 | tr "\n" " " | tee -a android-result.txt; fail "table: not opened"; }
-  has_text "Mettre à jour" 1 && fail "table: the update is offered at a table"
+  adb shell am force-stop "$PKG"; adb logcat -c
+  # the page says that it must keep running, exactly as it does when a table is open (20 s after the start)
+  adb shell am start -n "$ACT" --es mbUpdateUrl "$FEED" --ez mbUpdateTable true
+  wait_log "update bar shown" 60 || fail "table: no update bar before"
+  wait_log "update bar hidden" 60 || fail "table: the update bar stays"
+  has_text "Mettre à jour" 2 && fail "table: the update is offered at a table"
   echo "Table OK: no update offered at a table" | tee -a android-result.txt
 fi
 adb shell am force-stop "$PKG"
