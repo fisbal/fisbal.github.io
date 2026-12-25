@@ -92,8 +92,9 @@ jobs:
         run: |
           rm build-app/www/native/selftest.js # the version people install has no test driver
           (cd build-app && env -u GH_TOKEN CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --win nsis --x64 --publish never)
-          gh release delete virusfix-windows-draft --yes 2>/dev/null || true
-          gh release create virusfix-windows-draft --draft --title "VirusFix Windows test build" --notes "" build-app/dist/*-Setup.exe
+          B="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"; D="virusfix-windows-draft-${B##*/}" # one per branch: two runs at once must not delete each other's
+          gh release delete "$D" --yes 2>/dev/null || true
+          gh release create "$D" --draft --title "VirusFix Windows test build" --notes "" build-app/dist/*-Setup.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -152,6 +153,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete virusfix-test-draft --yes 2>/dev/null || true
+          B="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"; D="virusfix-test-draft-${B##*/}" # one per branch: two runs at once must not delete each other's
+          gh release delete "$D" --yes 2>/dev/null || true
           (cd shots && zip -q ../screens.zip *.png) || true
-          gh release create virusfix-test-draft --draft --title "VirusFix test build (throwaway key, do not publish)" --notes "" $(ls main.apk screens.zip 2>/dev/null)
+          gh release create "$D" --draft --title "VirusFix test build (throwaway key, do not publish)" --notes "" $(ls main.apk screens.zip 2>/dev/null)
