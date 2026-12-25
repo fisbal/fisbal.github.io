@@ -169,7 +169,7 @@ final class VirusFixEngine {
         return out;
     }
 
-    private static final Set<String> STORES = new HashSet<>(Arrays.asList("com.android.vending", "com.sec.android.app.samsungapps", "com.huawei.appmarket",
+    static final Set<String> STORES = new HashSet<>(Arrays.asList("com.android.vending", "com.sec.android.app.samsungapps", "com.huawei.appmarket",
         "com.xiaomi.market", "com.xiaomi.mipicks", "com.amazon.venezia", "com.oppo.market", "com.heytap.market", "com.bbk.appstore", "com.oneplus.market", "org.fdroid.fdroid"));
 
     /** One app: { pkg, label, version, store, hash, known, stalker, stalkerType, perms }. */

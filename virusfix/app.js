@@ -24,11 +24,12 @@ const call = (op, p) => PC.call(op, p);
 /* ------------------------------ frame ------------------------------ */
 const I = {
   home: '<path d="M12 3l7.5 3.3V12c0 4.4-3 7.6-7.5 9-4.5-1.4-7.5-4.6-7.5-9V6.300z"/>', scan: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', check: '<path d="M10 14a4 4 0 005.7 0l3-3A4 4 0 0013 5.300l-1 1M14 10a4 4 0 00-5.7 0l-3 3A4 4 0 0011 18.700l1-1"/>',
-  activity: '<path d="M4 7h16M4 12h16M4 17h10"/>', vpn: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>', settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'
+  activity: '<path d="M4 7h16M4 12h16M4 17h10"/>',  clean: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5"/>', vpn: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>', settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'
 };
 function tabs() {
   const x = [["home", t("Home", "Accueil")]];
   if (P !== "web") x.push(["scan", t("Scan", "Analyse")]);
+  if (P === "android") x.push(["clean", t("Clean up", "Ménage")]);
   x.push(["check", t("Check", "Vérifier")]);
   if (P === "pc") x.push(["activity", t("Activity", "Activité")]);
   if (window.VFVpn) x.push(["vpn", "VPN"]);
@@ -41,7 +42,7 @@ function frame() {
   $("#nav").innerHTML = tabs().map(([k, name]) => `<button type="button" data-go="${k}"${k === view ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg><span>${name}</span>${k === "scan" && n ? `<span class="n">${n}</span>` : ""}</button>`).join("");
 }
 function render() { frame(); main.innerHTML = VIEWS[view](); if (view === "vpn" && window.VFVpn) window.VFVpn.mount($("#vpn"), { lang: L }); if (view === "check") wireDrop(); }
-function go(v) { if (!VIEWS[v]) return; view = v; render(); main.focus({ preventScroll: true }); scrollTo(0, 0); }
+function go(v) { if (!VIEWS[v]) return; if (v === "clean") C = null; view = v; render(); main.focus({ preventScroll: true }); scrollTo(0, 0); }
 const seal = (state, pct, spin) => `<div class="seal ${state}${spin ? " spin" : ""}"><svg viewBox="0 0 200 200" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="t" cx="100" cy="100" r="92"/><circle class="r" cx="100" cy="100" r="92" transform="rotate(-90 100 100)" stroke-dasharray="578" stroke-dashoffset="${578 * (1 - pct)}"/><path class="s" stroke-width="5" d="M100 42l44 18v38c0 28-18 48-44 58-26-10-44-30-44-58V60z"/><path class="m" d="${state === "" ? "M80 100l14 14 27-30" : "M100 78v26M100 122v1"}"/></svg></div>`;
 
 /* ------------------------------ what needs attention ------------------------------ */
@@ -160,6 +161,8 @@ function aMerge(raw, ioc) {
 }
 window.VFAndroidEvent = async (kind, d) => {
   if (kind === "updated") { toast(d.fresh ? t("Virus list updated.", "Liste de virus mise à jour.") : t("The virus list is already the latest one available.", "La liste de virus est déjà la plus récente disponible.")); render(); return; }
+  if (kind === "cleaner") { C = d; if (view === "clean") { const y = scrollY; render(); scrollTo(0, y); } return; }
+  if (kind === "resumed") { if (RM) { const now = RM.now; setTimeout(() => { if (!RM || RM.now !== now) return; if (!AND.installed(now)) RM.done++; removeNext(); }, 700); } else if (view === "clean") cleanAsk(); return; }
   if (kind === "test") { TEST = d.ok ? t(`${d.mb.toFixed(1)} MB checked in ${secs(d.ms)}. A test alert was sent: if you did not see it, notifications are blocked.`, `${d.mb.toFixed(1)} Mo vérifiés en ${secs(d.ms)}. Une alerte d'essai a été envoyée : si tu ne l'as pas vue, les notifications sont bloquées.`) : t("The check did not work on this phone.", "La vérification n'a pas fonctionné sur ce téléphone."); if (view === "limits") render(); return; }
   if (!A) return;
   if (kind === "progress") { A.n = d.n; A.total = d.total; A.label = d.label; if (view === "home" || view === "scan") render(); }
@@ -182,6 +185,50 @@ function aScan() {
   ${w.length ? `<div class="list">${w.map(row).join("")}</div><p class="mute" style="margin-top:12px">${t("If an app refuses to uninstall, remove its administrator right first.", "Si une appli refuse d'être désinstallée, enlève d'abord son droit d'administrateur.")} <button class="sm" data-set="device-admin">${t("Open administrators", "Ouvrir les administrateurs")}</button></p>` : ""}
   ${info.length ? `<h3>${t("Good to know", "Bon à savoir")}</h3><div class="list">${info.map(row).join("")}</div>` : ""}<p style="margin-top:20px"><button data-scan="phone">${t("Scan again", "Analyser à nouveau")}</button></p>`;
 }
+
+/* ------------------------------ clean-up: pop-ups and unwanted apps (Android) ------------------------------ */
+let C = null, RM = null; const picked = new Set();
+const cleanAsk = () => AND.cleaner();
+// Names only Google, Android or the maker of the phone uses. An app the person installed under one of them is an imitation.
+const SYSTEM_NAME = /^(google( play( store| services)?| home| settings)?|play store|(android )?(system|settings|update|security)( ?(ui|update|service|webview))?|chrome|param[eè]tres|r[eé]glages|services google( play)?|mise à jour( système)?)$/i;
+const MAKER = /^(com\.google\.|com\.android\.|com\.samsung\.|com\.sec\.|com\.chrome|com\.microsoft\.|com\.facebook\.|com\.whatsapp|com\.instagram|com\.martinb\.|com\.discord|com\.spotify\.)/;
+function cleanWhy(a) {
+  const w = [], name = String(a.label || "").replace(/[\s\u200b-\u200f\u2060\ufeff\u00ad\u3164\u2800]/g, "");
+  if (!name) w.push([6, "c_blank"]); else if (SYSTEM_NAME.test(a.label.trim()) && !MAKER.test(a.pkg)) w.push([8, "c_fake"]);
+  if (a.back) w.push([5, "c_back", a.byLabel || "?"]);
+  if (a.icon === false) w.push([a.overlay || !a.store ? 5 : 2, "c_hidden"]);
+  if (a.overlay && !MAKER.test(a.pkg)) w.push([a.store ? 2 : 4, "c_overlay"]);
+  if (a.admin && !MAKER.test(a.pkg)) w.push([2, "c_admin"]);
+  if (!a.store && w.length) w.push([1, a.by ? "c_by" : "c_file", a.byLabel]);
+  if (w.length && Date.now() - a.at < 21 * 86400000) w.push([2, "c_new", day(a.at)]);
+  return { score: w.reduce((n, x) => n + x[0], 0), why: w.map(([, code, detail]) => ({ code, detail })) };
+}
+const mb = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + (L === "fr" ? " Go" : " GB") : Math.round(n / 1e6) + (L === "fr" ? " Mo" : " MB"));
+function cleanRow(a, why, extra) {
+  return `<div class="item"><input type="checkbox" class="pick" data-pick="${esc(a.pkg)}" aria-label="${esc(a.label)}"${picked.has(a.pkg) ? " checked" : ""}><div><b>${esc(String(a.label).trim() || t("(no name)", "(sans nom)"))}</b><div class="path">${esc(extra || a.pkg)}</div>${why && why.length ? `<ul>${why.map((f) => `<li>${say(f)}</li>`).join("")}</ul>` : ""}</div><button class="sm" data-app="${esc(a.pkg)}">${t("Info", "Infos")}</button></div>`;
+}
+VIEWS.clean = () => {
+  const head = `<h2>${t("Pop-ups and unwanted apps", "Pop-ups et applis indésirables")}</h2>`;
+  if (!C) { cleanAsk(); return `${head}<p class="mute">${t("Looking at your apps…", "Je regarde tes applis…")}</p>`; }
+  const apps = C.apps || [], seen = new Set(), judged = apps.map((a) => [a, cleanWhy(a)]).filter(([, j]) => j.score >= 2).sort((x, y) => y[1].score - x[1].score);
+  const first = judged.filter(([, j]) => j.score >= 5), others = judged.filter(([, j]) => j.score < 5); judged.forEach(([a]) => seen.add(a.pkg));
+  const fresh = apps.filter((a) => !seen.has(a.pkg) && Date.now() - a.at < 7 * 86400000).sort((x, y) => y.at - x.at); fresh.forEach((a) => seen.add(a.pkg));
+  const idle = C.usage ? apps.filter((a) => !seen.has(a.pkg) && a.size > 5e7 && a.icon !== false && Date.now() - Math.max(a.last || 0, a.at) > 60 * 86400000).sort((x, y) => y.size - x.size).slice(0, 15) : [];
+  const know = Object.fromEntries(apps.map((a) => [a.pkg, a]));
+  const pop = C.usage ? (C.recent && C.recent.length ? `<div class="list">${C.recent.slice(0, 8).map((r) => `<div class="item"><div><b>${esc(r.label)}</b><div class="path">${new Date(r.t).toLocaleTimeString(L === "fr" ? "fr-CA" : "en-CA", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}${r.over ? " · " + t("appeared over ", "apparue par-dessus ") + esc(r.over) : ""}</div></div>${know[r.pkg] ? `<button class="sm" data-un="${esc(r.pkg)}">${t("Uninstall", "Désinstaller")}</button>` : `<span class="mute">${t("Part of the phone", "Fait partie du téléphone")}</span>`}</div>`).join("")}</div>` : `<p class="mute">${t("No app came to the screen in the last hour.", "Aucune appli n'est apparue à l'écran depuis une heure.")}</p>`)
+    : `<div class="note"><p>${t("When a pop-up appears, VirusFix can tell you which app was on the screen. Android asks you to allow “Usage access” for that. It stays on this phone.", "Quand un pop-up apparaît, VirusFix peut te dire quelle appli était à l'écran. Pour ça, Android te demande d'autoriser « Accès aux données d'utilisation ». Ça reste sur ce téléphone.")}</p><button class="sm pri" data-do="usage">${t("Allow it", "L'autoriser")}</button></div>`;
+  const list = (title, note, rows) => rows.length ? `<h3>${title}</h3>${note ? `<p class="mute">${note}</p>` : ""}<div class="list">${rows.join("")}</div>` : "";
+  const sel = apps.filter((a) => picked.has(a.pkg)), sum = sel.reduce((n, a) => n + (a.size || 0), 0);
+  return `${head}<h3>${t("Which app was that?", "C'était quelle appli ?")}</h3>${C.usage ? `<p class="mute">${t("Just had a pop-up? The app behind it is probably near the top.", "Un pop-up vient d'apparaître ? L'appli responsable est sans doute en haut.")} <button class="sm" data-do="again">${t("Look again", "Revérifier")}</button></p>` : ""}${pop}
+  ${list(t("Look at these first", "Regarde celles-ci en premier"), t("They behave like the apps that cause pop-ups. If you know one and use it, keep it.", "Elles se comportent comme les applis à pop-ups. Si tu en connais une et t'en sers, garde-la."), first.map(([a, j]) => cleanRow(a, j.why)))}
+  ${list(t("Special rights", "Droits spéciaux"), t("Often normal. Check that you know them.", "Souvent normal. Vérifie que tu les connais."), others.map(([a, j]) => cleanRow(a, j.why)))}
+  ${list(t("Added in the last 7 days", "Ajoutées depuis 7 jours"), "", fresh.map((a) => cleanRow(a, null, day(a.at) + (a.byLabel ? " · " + t("by ", "par ") + a.byLabel : ""))))}
+  ${list(t("Big and not used for 2 months", "Grosses et pas utilisées depuis 2 mois"), "", idle.map((a) => cleanRow(a, null, mb(a.size))))}
+  ${!first.length && !others.length && !fresh.length && !idle.length ? `<p>${t("Nothing unusual among your apps.", "Rien d'inhabituel parmi tes applis.")}</p>` : ""}
+  ${sel.length ? `<div class="bar"><button class="pri" data-do="remove">${t(`Remove ${sel.length} app(s)`, `Enlever ${sel.length} appli(s)`)}${sum ? " · " + mb(sum) : ""}</button><span class="mute">${t("Android asks you to confirm each one.", "Android te demande de confirmer chacune.")}</span></div>` : ""}
+  <h3>${t("Still paying?", "Tu paies encore ?")}</h3><p class="mute">${t("Removing an app does not stop its subscription.", "Enlever une appli n'arrête pas son abonnement.")}</p><a class="btn" href="https://play.google.com/store/account/subscriptions">${t("See my subscriptions", "Voir mes abonnements")}</a>`;
+};
+function removeNext() { const p = RM.left.shift(); if (!p) { const n = RM.done; RM = null; picked.clear(); toast(t(`${n} app(s) removed.`, `${n} appli(s) enlevée(s).`)); cleanAsk(); return; } RM.now = p; PHONE.uninstall(p); }
 
 /* ------------------------------ check a link, a message, a file ------------------------------ */
 VIEWS.check = () => `<h2>${t("Check before you open", "Vérifie avant d'ouvrir")}</h2><p class="mute">${t("A link, an email, a text message or a file. Nothing you check leaves this device.", "Un lien, un courriel, un texto ou un fichier. Rien de ce que tu vérifies ne quitte cet appareil.")}</p>
@@ -274,12 +321,13 @@ const ST_WORD = { ok: ["Works", "Fonctionne"], off: ["Off", "Coupé"], wait: ["S
 const LIM = {
   list: ["Known-virus list", "Liste des virus connus"], defender: ["Microsoft Defender active underneath", "Microsoft Defender actif en dessous"], login: ["Starts with the computer", "Démarre avec l'ordinateur"], notes: ["Can warn you with a notification", "Peut t'avertir par une notification"],
   block: ["Blocking a virus before its first second. Only a driver approved by Microsoft or Apple can; Defender does it", "Bloquer un virus avant sa première seconde. Seul un pilote approuvé par Microsoft ou Apple le peut ; Defender le fait"],
+  usage: ["Finds the app behind a pop-up", "Trouve l'appli derrière un pop-up"],
   apps: ["Sees the apps you installed", "Voit les applis installées"], background: ["Checks new apps with VirusFix closed", "Vérifie les nouvelles applis, VirusFix fermé"], remove: ["Removing an app without asking you", "Enlever une appli sans te demander"], inside: ["Reading the private files of other apps", "Lire les fichiers privés des autres applis"], before: ["Stopping an app before it is installed. Play Protect does it", "Arrêter une appli avant son installation. Play Protect le fait"]
 };
 function limitList() {
   if (P === "pc") return LIMITS ? LIMITS.items.map(([k, s]) => [LIM[k] ? k : "", s, LIM[k] ? null : LAY[k][L === "fr" ? 1 : 0][0]]) : [];
   const a = LIMITS || {}, stale = a.jobAt && Date.now() - a.jobAt > 3 * 3600000;
-  return [["list", a.list ? "ok" : "off"], ["apps", a.apps ? "ok" : "no", null, a.apps], ["notes", a.notifications ? "ok" : "ask"], ["background", !a.background ? "off" : !a.jobAt ? "wait" : stale || a.bucket >= 40 ? "late" : "ok", null, a.jobAt ? when(a.jobAt) : ""], ["before", "no"], ["remove", "no"], ["inside", "no"]];
+  return [["list", a.list ? "ok" : "off"], ["apps", a.apps ? "ok" : "no", null, a.apps], ["usage", a.usage ? "ok" : "ask"], ["notes", a.notifications ? "ok" : "ask"], ["background", !a.background ? "off" : !a.jobAt ? "wait" : stale || a.bucket >= 40 ? "late" : "ok", null, a.jobAt ? when(a.jobAt) : ""], ["before", "no"], ["remove", "no"], ["inside", "no"]];
 }
 let LIMITS = null, TEST = "";
 const limitName = (k, own) => own || LIM[k][L === "fr" ? 1 : 0], stWord = (s) => ST_WORD[s][L === "fr" ? 1 : 0];
@@ -296,6 +344,7 @@ VIEWS.vpn = () => `<div id="vpn"></div>`;
 
 /* ------------------------------ actions ------------------------------ */
 const DO = {
+  usage: () => AND.askUsage(), again: cleanAsk, remove: () => { RM = { left: [...picked].filter((p) => AND.installed(p)), done: 0 }; removeNext(); },
   limits: openLimits, forget: (e) => { AND.forget(); toast(t("Forgotten.", "Oubliés.")); render(); },
   async test(e) { e.disabled = true; TEST = t("Testing…", "Essai en cours…"); render(); if (AND) { AND.test(); return; } const r = await call("selfcheck"); TEST = r.ok ? t(`Caught and locked away in ${secs(r.ms)}.`, `Attrapé et enfermé en ${secs(r.ms)}.`) : r.why === "off" ? t("Turn on live protection and the downloads check first.", "Active d'abord la protection en direct et la vérification des téléchargements.") : t("Not caught within 20 seconds. Copy the report and send it to the maker.", "Pas attrapé en 20 secondes. Copie le rapport et envoie-le à l'auteur."); render(); },
   async report() { const x = report(); try { await navigator.clipboard.writeText(x); } catch (_) { const a = document.createElement("textarea"); a.value = x; document.body.append(a); a.select(); document.execCommand("copy"); a.remove(); } toast(t("Report copied.", "Rapport copié.")); },
@@ -320,7 +369,7 @@ document.addEventListener("click", async (ev) => {
   else if (d.un) PHONE.uninstall(d.un); else if (d.app) PHONE.openApp(d.app); else if (d.set) PHONE.openSettings(d.set);
   else if (d.trust) { const k = d.trust + ":" + ((A.apps[d.trust] || {}).hash || ""); store.set("trusted", [...store.get("trusted", []), k]); A.items = A.items.filter((x) => x.pkg !== d.trust); const s = store.get("phone", null); if (s) { s.items = A.items; store.set("phone", s); } render(); }
 });
-document.addEventListener("change", async (ev) => { const e = ev.target; if (e.dataset.layer) { ST = await call("set", { layers: { [e.dataset.layer]: e.checked } }); } else if (e.dataset.do) DO[e.dataset.do](e); });
+document.addEventListener("change", async (ev) => { const e = ev.target; if (e.dataset.pick) { if (e.checked) picked.add(e.dataset.pick); else picked.delete(e.dataset.pick); const y = scrollY; render(); scrollTo(0, y); return; } if (e.dataset.layer) { ST = await call("set", { layers: { [e.dataset.layer]: e.checked } }); } else if (e.dataset.do) DO[e.dataset.do](e); });
 for (const k of ["dragover", "drop"]) document.addEventListener(k, (e) => e.preventDefault()); // a file dropped beside the box must not open
 
 /* ------------------------------ start ------------------------------ */
@@ -339,7 +388,7 @@ if (PC) {
   if (AND) {
     const s = store.get("phone", null); if (s) A = Object.assign({ running: false, n: s.total, apps: {} }, s);
     AND.language(L); let left = 0;
-    document.addEventListener("visibilitychange", () => { if (document.hidden) { left = Date.now(); return; } if (left && view !== "check" && !(A && A.running)) render(); });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) { left = Date.now(); return; } if (left && !["check", "clean", "limits"].includes(view) && !(A && A.running)) render(); });
   } else if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   render();
 }

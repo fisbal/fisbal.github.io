@@ -60,7 +60,7 @@ if KEY:
     SOURCES.append(("malwarebazaar", lambda: hashes(get(f"https://mb-api.abuse.ch/v2/files/exports/{KEY}/recent.csv"))))
 
 
-def main(out_bin, out_json):
+def main(out_bin, out_json, genuine=None):
     all_, per = set(), {}
     for name, fetch in SOURCES:
         try:
@@ -72,6 +72,9 @@ def main(out_bin, out_json):
         all_ |= got
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "known_good.txt"), "rb") as f:
         fp = hashes(f.read())
+    if genuine:  # fingerprints of a clean Windows (virusfix-signatures.yml)
+        with open(genuine, "rb") as f:
+            fp |= hashes(f.read())
     fp.add(bytes.fromhex("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"))
     all_ -= fp
     print("per source:", per, "false positives removed from:", len(fp), "total:", len(all_))
@@ -88,4 +91,4 @@ def main(out_bin, out_json):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])

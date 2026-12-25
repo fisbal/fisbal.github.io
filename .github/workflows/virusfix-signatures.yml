@@ -19,14 +19,34 @@ concurrency:
   group: virusfix-signatures
 
 jobs:
+  # Fingerprints of the programs of a clean Windows signed by Microsoft: they are taken out of the list, because public
+  # lists sometimes name a genuine Windows file that a virus brought along.
+  genuine:
+    runs-on: windows-latest
+    steps:
+      - shell: pwsh
+        run: |
+          Get-ChildItem "$env:SystemRoot\System32", "$env:SystemRoot\SysWOW64", "$env:ProgramFiles\Windows Defender" -File -Recurse -Include *.exe, *.dll, *.sys, *.cpl -ErrorAction SilentlyContinue |
+            Get-FileHash -Algorithm SHA256 -ErrorAction SilentlyContinue | ForEach-Object { $_.Hash.ToLower() } | Sort-Object -Unique | Set-Content genuine.txt
+          (Get-Content genuine.txt).Count
+      - uses: actions/upload-artifact@v4
+        with:
+          name: genuine
+          path: genuine.txt
+          retention-days: 1
+
   build:
+    needs: genuine
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: genuine
       - name: Build the list
         env:
           ABUSE_CH_KEY: ${{ secrets.ABUSE_CH_KEY }}
-        run: python3 virusfix/tools/build_signatures.py signatures.bin signatures.json
+        run: python3 virusfix/tools/build_signatures.py signatures.bin signatures.json genuine.txt
       - name: Check it with the engine that will read it
         run: |
           node -e "const {SigDB}=require('./virusfix/engine/engine.js');const d=new SigDB(require('fs').readFileSync('signatures.bin'));if(d.count<50000)process.exit(1);console.log(d.count, new Date(d.date))"

@@ -337,7 +337,7 @@ def cmd_android(app_id, src, work):
     if app.get("android", {}).get("antivirus"):
         props.update({"mbExtraPerm1": "android.permission.QUERY_ALL_PACKAGES", "mbExtraPerm2": "android.permission.REQUEST_DELETE_PACKAGES",
                       "mbNotifyPerm": "android.permission.POST_NOTIFICATIONS", "mbNetPerm": "android.permission.ACCESS_NETWORK_STATE",
-                      "mbBootPerm": "android.permission.RECEIVE_BOOT_COMPLETED", "mbAvEnabled": "true"})
+                      "mbBootPerm": "android.permission.RECEIVE_BOOT_COMPLETED", "mbUsagePerm": "android.permission.PACKAGE_USAGE_STATS", "mbAvEnabled": "true"})
     if meta.get("keystore"):
         shutil.copy2(os.path.join(src, "keystore.jks"), os.path.join(work, "keys", "app.jks"))
         props.update({"mbStoreFile": "../keys/app.jks", "mbStorePass": meta["keystore"]["pass"],

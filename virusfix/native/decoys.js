@@ -42,7 +42,7 @@ $hosts = 'powershell|pwsh|cscript|wscript|mshta|python|pythonw|node|cmd|rundll32
 function Snap { $h = @{}; Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,ExecutablePath,CommandLine,WriteTransferCount | ForEach-Object { $h[[int]$_.ProcessId] = $_ }; $h }
 $a = Snap; Start-Sleep -Milliseconds 350; $b = Snap
 $skip = @{ $PID = 1; @@ME@@ = 1 }
-foreach ($p in $b.Values) { if ($p.ParentProcessId -eq @@ME@@) { $skip[[int]$p.ProcessId] = 1 } }
+foreach ($p in $b.Values) { if ($p.ParentProcessId -eq @@ME@@ -and ($p.ExecutablePath -like "$env:SystemRoot\*" -or $p.ExecutablePath -eq $b[@@ME@@].ExecutablePath)) { $skip[[int]$p.ProcessId] = 1 } }
 $l = foreach ($p in $b.Values) { $id = [int]$p.ProcessId; if (-not $skip[$id] -and $p.ExecutablePath) { $w = [double]$p.WriteTransferCount; if ($a[$id]) { $w -= [double]$a[$id].WriteTransferCount }; if ($w -gt 65536) { [pscustomobject]@{ id = $id; path = $p.ExecutablePath; cmd = $p.CommandLine; w = $w } } } }
 foreach ($x in ($l | Sort-Object w -Descending | Select-Object -First 6)) {
   $isHost = [IO.Path]::GetFileNameWithoutExtension($x.path) -match "^($hosts)[\d.]*$"

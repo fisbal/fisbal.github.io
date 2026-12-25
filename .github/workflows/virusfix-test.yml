@@ -82,6 +82,8 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # only for the draft release at the end, which nobody but the owner can see
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -124,3 +126,11 @@ jobs:
           name: android-screens
           path: shots
           retention-days: 7
+      - name: Keep the APK and the screenshots in a draft release (visible to the owner only)
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete virusfix-test-draft --yes 2>/dev/null || true
+          (cd shots && zip -q ../screens.zip *.png) || true
+          gh release create virusfix-test-draft --draft --title "VirusFix test build (throwaway key, do not publish)" --notes "" $(ls main.apk screens.zip 2>/dev/null)

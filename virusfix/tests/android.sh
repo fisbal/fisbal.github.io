@@ -17,7 +17,7 @@ adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 8; shot 1-home
 want "First scan to do" "first screen"
 tap "Scan my apps"; want "No threat found|app\(s\) to look at" "scan of a clean phone finishes"; shot 2-clean
 ui | grep -q "No threat found" && echo "ok   nothing reported on a clean phone" || { echo "::error::false alarm on a clean phone"; fail=1; }
-tap "Settings"; tap "See what works here"; want "Checks new apps" "limits screen"; tap "Test now"; want "checked in" "own test"; shot 3-limits
+tap "Settings"; tap "See what works here"; want "Checks new apps" "limits screen"; adb shell input swipe 500 1700 500 500 300; sleep 1; tap "Test now"; want "checked in" "own test"; shot 3-limits
 adb shell dumpsys notification --noredact | grep -q "VirusFix can warn you" && echo "ok   test alert shown" || { echo "::error::no test alert"; fail=1; }
 adb shell cmd jobscheduler run -f $P 7301; sleep 8
 adb install -r fake.apk
@@ -26,5 +26,22 @@ adb shell dumpsys notification --noredact | grep -q "Fake VirusFix" && echo "ok 
 adb shell cmd statusbar expand-notifications; sleep 2; shot 4-alert; adb shell cmd statusbar collapse; sleep 1
 tap "Home"; tap "Scan my apps"; want "Pretends to be VirusFix" "the scan finds it"; shot 5-found
 tap "Uninstall"; sleep 4; shot 6-uninstall; ui | grep -qiE "uninstall this app|Do you want" && echo "ok   Android's own uninstall dialog opens" || { echo "::error::no uninstall dialog"; fail=1; }
+adb shell input keyevent BACK; sleep 2
+# Clean-up: which app was on the screen, several removed at once, one that hides its icon, one that comes back.
+F=com.example.copycat
+adb shell appops set $P GET_USAGE_STATS allow
+adb shell am start -W -n $F/com.martinb.shell.MainActivity; sleep 5; adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 3
+tap "Clean up"; want "Which app was that" "clean-up opens"; want "Added in the last 7 days|Look at these first" "new app listed"; shot 7-clean
+ui | tr '>' '\n' | grep -A40 "Which app was that" | grep -q 'text="Uninstall"' && echo "ok   the app that was on the screen is named" || { echo "::error::app on the screen not named"; fail=1; }
+adb shell cmd jobscheduler run -f $P 7301; sleep 6
+adb root; sleep 4; adb wait-for-device; adb shell pm disable $F/com.martinb.shell.MainActivity
+adb shell cmd jobscheduler run -f $P 7301; sleep 8
+adb shell dumpsys notification --noredact | grep -q "just hid its icon" && echo "ok   alert when an app hides its icon" || { echo "::error::hidden icon not noticed"; fail=1; }
+tap "Home"; tap "Clean up"; want "Has no icon" "hidden app listed first"; shot 8-hidden
+tap "android.widget.CheckBox"; tap "Remove 1 app"; sleep 3; tap 'text="OK"'; sleep 5
+adb shell pm list packages | grep -q $F && { echo "::error::selected app not removed"; fail=1; } || echo "ok   selected app removed"
+shot 9-removed
+adb shell cmd jobscheduler run -f $P 7301; sleep 6; adb install fake.apk; adb shell cmd jobscheduler run -f $P 7301; sleep 8
+adb shell dumpsys notification --noredact | grep -q "came back" && echo "ok   alert when a removed app comes back" || { echo "::error::return not noticed"; fail=1; }
 adb logcat -d | grep -E "FATAL EXCEPTION" -A12 && { echo "::error::a crash was logged"; fail=1; } || true
 exit $fail

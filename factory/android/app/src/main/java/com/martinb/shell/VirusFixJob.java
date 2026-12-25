@@ -79,6 +79,11 @@ public class VirusFixJob extends JobService {
             String key = p.packageName + ":" + a.optString("hash") + ":" + why;
             if (why != null && told.add(key)) alert(this, a.optString("label"), why, p.packageName.hashCode(), sp.getString("lang", "en"));
         }
+        org.json.JSONArray changed = VirusFixCleaner.track(this);
+        for (int i = 0; i < changed.length(); i++) {
+            JSONObject x = changed.getJSONObject(i);
+            alert(this, x.optString("label"), x.getString("why"), x.getString("pkg").hashCode() + 1, sp.getString("lang", "en"));
+        }
         sp.edit().putString("seen", next.toString()).putStringSet("told", told).putLong("jobAt", now).apply();
     }
 
@@ -87,6 +92,8 @@ public class VirusFixJob extends JobService {
         TEXT.put("known", new String[] { "Virus found: %s", "This app is on the known-malware list. Tap to remove it.", "Virus trouvé : %s", "Cette application est sur la liste des virus connus. Touche pour l'enlever." });
         TEXT.put("maker", new String[] { "Dangerous app: %s", "Made by the same author as a virus caught on this phone. Tap to remove it.", "Application dangereuse : %s", "Du même auteur qu'un virus attrapé sur ce téléphone. Touche pour l'enlever." });
         TEXT.put("fake", new String[] { "Fake VirusFix: %s", "It uses our name but is not ours. Tap to remove it.", "Faux VirusFix : %s", "Elle utilise notre nom mais n'est pas la nôtre. Touche pour l'enlever." });
+        TEXT.put("hid", new String[] { "%s just hid its icon", "Apps that cause pop-ups do this. Tap to see it and remove it.", "%s vient de cacher son icône", "Les applis à pop-ups font ça. Touche pour la voir et l'enlever." });
+        TEXT.put("back", new String[] { "%s came back", "You removed it, and something installed it again. Tap to see which app.", "%s est revenue", "Tu l'avais enlevée, et quelque chose l'a réinstallée. Touche pour voir quelle appli." });
         TEXT.put("test", new String[] { "VirusFix can warn you", "This is only a test. An alert will look like this.", "VirusFix peut t'avertir", "Ce n'est qu'un essai. Une alerte ressemblera à ceci." });
         TEXT.put("spy", new String[] { "Spy app found: %s", "This app can follow what you do. Tap to see what to do.", "Application espionne trouvée : %s", "Cette application peut suivre ce que tu fais. Touche pour voir quoi faire." });
         TEXT.put("trojan", new String[] { "Careful with %s", "It can read your screen and your messages, and did not come from a store.", "Prudence avec %s", "Elle peut lire ton écran et tes messages, et ne vient pas d'une boutique." });

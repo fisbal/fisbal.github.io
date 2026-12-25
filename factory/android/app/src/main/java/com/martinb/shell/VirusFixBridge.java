@@ -35,7 +35,44 @@ final class VirusFixBridge {
         this.activity = activity;
         this.web = web;
         VirusFixJob.schedule(activity, activity.getSharedPreferences(VirusFixEngine.PREFS, Context.MODE_PRIVATE).getBoolean("background", true));
+        watchReturn();
     }
+
+    /** The page takes up its work again when Android's own screens (uninstall, settings) close. */
+    private void watchReturn() {
+        activity.getApplication().registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityResumed(Activity a) { if (a == activity) send("resumed", new JSONObject()); }
+            @Override public void onActivityDestroyed(Activity a) { if (a == activity) activity.getApplication().unregisterActivityLifecycleCallbacks(this); }
+            @Override public void onActivityCreated(Activity a, android.os.Bundle b) { }
+            @Override public void onActivityStarted(Activity a) { }
+            @Override public void onActivityPaused(Activity a) { }
+            @Override public void onActivityStopped(Activity a) { }
+            @Override public void onActivitySaveInstanceState(Activity a, android.os.Bundle b) { }
+        });
+    }
+
+    /** Event "cleaner" { usage, apps, recent }: the clean-up (VirusFixCleaner). */
+    @JavascriptInterface
+    public void cleaner() {
+        new Thread(() -> {
+            JSONObject o = new JSONObject();
+            try { o.put("usage", VirusFixCleaner.usageAllowed(activity)).put("apps", VirusFixCleaner.apps(activity)).put("recent", VirusFixCleaner.recent(activity, 60)); } catch (Exception ignored) { }
+            send("cleaner", o);
+        }, "virusfix-cleaner").start();
+    }
+
+    /** Opens "Usage access", on VirusFix's own line where Android allows it. */
+    @JavascriptInterface
+    public void askUsage() {
+        activity.runOnUiThread(() -> {
+            android.content.Intent i = new android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS);
+            try { activity.startActivity(new android.content.Intent(i).setData(android.net.Uri.parse("package:" + activity.getPackageName()))); }
+            catch (Exception e) { try { activity.startActivity(i); } catch (Exception ignored) { } }
+        });
+    }
+
+    @JavascriptInterface
+    public boolean installed(String pkg) { try { activity.getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Exception e) { return false; } }
 
     private void send(String kind, JSONObject data) {
         final String js = "window.VFAndroidEvent&&VFAndroidEvent(" + JSONObject.quote(kind) + "," + data.toString().replace("\u2028", "\\u2028").replace("\u2029", "\\u2029") + ")";
@@ -111,7 +148,7 @@ final class VirusFixBridge {
             android.os.PowerManager pw = (android.os.PowerManager) activity.getSystemService(Context.POWER_SERVICE);
             o.put("model", Build.MANUFACTURER + " " + Build.MODEL).put("android", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT).put("patch", Build.VERSION.SECURITY_PATCH);
             o.put("version", activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName);
-            o.put("apps", VirusFixEngine.installed(activity).size()).put("list", e.count()).put("notifications", nm != null && nm.areNotificationsEnabled());
+            o.put("apps", VirusFixEngine.installed(activity).size()).put("usage", VirusFixCleaner.usageAllowed(activity)).put("list", e.count()).put("notifications", nm != null && nm.areNotificationsEnabled());
             o.put("background", VirusFixJob.scheduled(activity)).put("jobAt", e.prefs().getLong("jobAt", 0)).put("battery", pw != null && pw.isIgnoringBatteryOptimizations(activity.getPackageName()));
             if (Build.VERSION.SDK_INT >= 28) o.put("bucket", ((android.app.usage.UsageStatsManager) activity.getSystemService(Context.USAGE_STATS_SERVICE)).getAppStandbyBucket());
         } catch (Exception ignored) { }

@@ -17,7 +17,7 @@ The Android side is in `factory/android/app/src/main/java/com/martinb/shell/Viru
 ## What it cannot do
 
 - **Windows, Mac:** it is told about a program just after it starts. Blocking before the first instruction needs a driver approved by Microsoft or Apple. Microsoft Defender does that and stays on underneath.
-- **Android:** no app may remove another app, or read its private files, without the person. New apps are checked within about 15 minutes when VirusFix is closed.
+- **Android:** no app may remove another app, or read its private files, without the person. VirusFix finds the app behind a pop-up and queues removals; the person confirms each one. New apps are checked within about 15 minutes when VirusFix is closed.
 - **iPhone:** Apple allows no app to scan the device.
 - It has not been tested by an independent laboratory.
 
