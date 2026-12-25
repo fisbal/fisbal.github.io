@@ -10,7 +10,7 @@ const { clipboard } = require("electron");
 const E = require("../engine/engine.js");
 const WIN = process.platform === "win32";
 
-exports.run = async function ({ OPS, shield, scanner, S, sigs, app, selfcheck, limits }) {
+exports.run = async function ({ OPS, shield, scanner, S, sigs, app, selfcheck, limits, setProof }) {
   const out = [], wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = f(); if (v) return v; await wait(200); } return null; };
   const test = async (name, f) => { const t0 = Date.now(); let ok = false, info = ""; try { info = await f(); ok = true; } catch (e) { info = String((e && e.message) || e); } out.push({ name, ok, info: info == null ? "" : info, ms: Date.now() - t0 }); fs.writeFileSync(process.env.VF_SELFTEST, JSON.stringify(out, null, 1)); };
@@ -29,7 +29,14 @@ exports.run = async function ({ OPS, shield, scanner, S, sigs, app, selfcheck, l
     const p = path.join(dl, "vf-facture.pdf.exe"), body = Buffer.concat([Buffer.from("MZ"), crypto.randomBytes(5000)]); fs.writeFileSync(p, body);
     const e = await until(() => S.events.find((x) => x.name === "vf-facture.pdf.exe"), 90000); must(e && e.action === "quarantined", JSON.stringify(e)); must(!fs.existsSync(p), "still there");
     const q = S.quarantine.find((x) => x.name === "vf-facture.pdf.exe"), stored = fs.readFileSync(path.join(app.getPath("userData"), "virusfix", "quarantine", q.id + ".vfq")); must(!stored.subarray(0, 2).equals(Buffer.from("MZ")), "stored readable");
-    const r = OPS.restore({ id: q.id }); must(r.ok && fs.readFileSync(r.path).equals(body), "restore differs"); fs.unlinkSync(r.path); return `${e.ms} ms`;
+    setProof(async () => false); must((await OPS.restore({ id: q.id })).denied, "restored without the owner"); setProof(async () => true); const r = await OPS.restore({ id: q.id }); must(r.ok && fs.readFileSync(r.path).equals(body), "restore differs"); fs.unlinkSync(r.path); return `${e.ms} ms`;
+  });
+  await test("protection cannot be switched off without the owner", async () => {
+    setProof(async () => false); let s = await OPS.set({ on: false }); must(s.denied && s.on && s.running, "switched off"); s = await OPS.set({ layers: { downloads: false } }); must(s.denied && s.layers.downloads, "layer off"); must(S.events.some((e) => e.kind === "owner"), "not noted");
+    setProof(async () => true); s = await OPS.set({ on: false }); must(!s.on && !s.running, "the owner cannot switch it off"); s = await OPS.set({ on: true }); must(s.running, "not back on");
+  });
+  if (WIN) await test("the Windows Hello question is understood by Windows", async () => {
+    const { HELLO } = require("./owner.js"), r = await require("./util.js").ps(HELLO.replace("@@WHY@@", "'test'"), 30000); must(/@@NONE|@@R /.test(r.out), r.out + r.err); return r.out.trim();
   });
   await test("an ordinary document is left alone", async () => { const p = path.join(dl, "vf-notes.txt"); fs.writeFileSync(p, "hello"); const n = S.stats.files; await until(() => S.stats.files > n, 60000); must(fs.existsSync(p) && !S.events.find((x) => x.name === "vf-notes.txt"), "touched"); fs.unlinkSync(p); });
   await test("folder scan finds the test file inside a zip-free tree and nothing else", async () => {

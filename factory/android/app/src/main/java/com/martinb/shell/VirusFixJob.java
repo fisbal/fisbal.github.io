@@ -124,6 +124,7 @@ public class VirusFixJob extends JobService {
                 new Intent(c, VirusFixReceiver.class).putExtra("pkg", pkg).putExtra("label", app).putExtra("why", why).putExtra("id", id), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
             VirusFixCleaner.log(c, pkg, app, why, null);
         }
+        b.setGroup("vf" + id); // each alert stays separate, with its buttons in sight
         nm.notify(id, b.build());
     }
 }

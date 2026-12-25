@@ -69,6 +69,42 @@ final class VirusFixBridge {
         if (s.add(pkg)) sp.edit().putStringSet("banned", s).apply();
     }
 
+    /**
+     * "Is it really the owner?" Android asks for the fingerprint, face or PIN itself; VirusFix only learns yes or no.
+     * Event "owner" { ok, none }; none = the phone has no screen lock, so nobody can prove anything.
+     */
+    @JavascriptInterface
+    public void owner(String why) {
+        activity.runOnUiThread(() -> {
+            android.app.KeyguardManager k = (android.app.KeyguardManager) activity.getSystemService(Context.KEYGUARD_SERVICE);
+            if (k == null || !k.isDeviceSecure()) { ownerAnswer(true, true); return; }
+            OwnerAsk f = new OwnerAsk();
+            f.bridge = this;
+            f.ask = k.createConfirmDeviceCredentialIntent("VirusFix OS", why);
+            activity.getFragmentManager().beginTransaction().add(f, "vf-owner").commitAllowingStateLoss();
+        });
+    }
+
+    private void ownerAnswer(boolean ok, boolean none) {
+        if (!ok) VirusFixCleaner.log(activity, "", "VirusFix OS", "owner", null);
+        try { send("owner", new JSONObject().put("ok", ok).put("none", none)); } catch (Exception ignored) { }
+    }
+
+    /** Invisible: only carries Android's answer back. */
+    @SuppressWarnings("deprecation")
+    public static class OwnerAsk extends android.app.Fragment {
+        VirusFixBridge bridge;
+        android.content.Intent ask;
+        @Override public void onCreate(android.os.Bundle b) {
+            super.onCreate(b);
+            if (ask != null) startActivityForResult(ask, 7303); else getFragmentManager().beginTransaction().remove(this).commitAllowingStateLoss();
+        }
+        @Override public void onActivityResult(int code, int result, android.content.Intent data) {
+            if (bridge != null) bridge.ownerAnswer(result == Activity.RESULT_OK, false);
+            getFragmentManager().beginTransaction().remove(this).commitAllowingStateLoss();
+        }
+    }
+
     /** Opens "Usage access", on VirusFix's own line where Android allows it. */
     @JavascriptInterface
     public void askUsage() {

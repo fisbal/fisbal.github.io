@@ -46,5 +46,11 @@ adb shell dumpsys notification --noredact | grep -q "Yes, it was me" && echo "ok
 adb shell cmd statusbar expand-notifications; sleep 2; shot 10-question; tap "Yes, it was me"; sleep 2; adb shell cmd statusbar collapse; sleep 1
 adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 2; tap "Home"; tap "Clean up"; sleep 3; for i in 1 2 3; do adb shell input swipe 500 1700 500 500 300; sleep 1; done; want "You said it was you" "the answer is in the journal"; shot 11-journal
 if [ $BACK = 1 ]; then echo "ok   alert when a removed app comes back"; else { echo "::error::return not noticed"; fail=1; }; fi
+# The owner's proof: with a PIN on the phone, switching the watch off needs it.
+adb shell locksettings set-pin 1234; tap "Settings"; adb shell input swipe 500 700 500 1700 200; sleep 1; tap "android.widget.CheckBox"; sleep 3; shot 12-owner; adb shell input keyevent BACK; sleep 2
+adb shell dumpsys jobscheduler | grep -q "$P/com.martinb.shell.VirusFixJob" && echo "ok   the watch stays on without the owner" || { echo "::error::switched off without proof"; fail=1; }
+tap "android.widget.CheckBox"; sleep 3; adb shell input text 1234; adb shell input keyevent ENTER; sleep 4; shot 13-off
+adb shell dumpsys jobscheduler | grep -q "JOB.*$P/com.martinb.shell.VirusFixJob" && { echo "::error::the owner cannot switch it off"; fail=1; } || echo "ok   the owner can switch it off"
+adb shell locksettings clear --old 1234
 adb logcat -d | grep -E "FATAL EXCEPTION" -A12 && { echo "::error::a crash was logged"; fail=1; } || true
 exit $fail

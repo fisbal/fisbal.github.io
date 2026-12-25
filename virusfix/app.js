@@ -12,7 +12,7 @@ const t = (en, fr) => (L === "fr" ? fr : en);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const say = (f) => esc(((VF_WORDS[f.code] || [f.code, f.code])[L === "fr" ? 1 : 0]).replace("{d}", f.detail || "").replace(/ \(\)/, ""));
 const num = (n) => Number(n || 0).toLocaleString(L === "fr" ? "fr-CA" : "en-CA");
-const when = (d) => new Date(d).toLocaleString(L === "fr" ? "fr-CA" : "en-CA", { dateStyle: "medium", timeStyle: "short" });
+const when = (d) => new Date(d).toLocaleString(L === "fr" ? "fr-CA" : "en-CA", { dateStyle: "medium", timeStyle: "short" }).replace(/\.$/, "");
 const day = (d) => new Date(d).toLocaleDateString(L === "fr" ? "fr-CA" : "en-CA", { dateStyle: "medium" });
 const $ = (q, r) => (r || document).querySelector(q), main = $("#main");
 const REL = "https://github.com/fisbal/fisbal.github.io/releases/download/virusfix-latest/VirusFixOS";
@@ -161,7 +161,8 @@ function aMerge(raw, ioc) {
 }
 window.VFAndroidEvent = async (kind, d) => {
   if (kind === "updated") { toast(d.fresh ? t("Virus list updated.", "Liste de virus mise à jour.") : t("The virus list is already the latest one available.", "La liste de virus est déjà la plus récente disponible.")); render(); return; }
-  if (kind === "cleaner") { C = d; if (view === "clean") { const y = scrollY; render(); scrollTo(0, y); } return; }
+  if (kind === "owner") { const f = ownerWait; ownerWait = null; if (f) f(d); return; }
+  if (kind === "cleaner") { C = d; if (A && A.items && !A.running) A.items = A.items.filter((x) => AND.installed(x.pkg)); frame(); if (view === "clean") { const y = scrollY; render(); scrollTo(0, y); } return; }
   if (kind === "resumed") { if (RM) { const now = RM.now; setTimeout(() => { if (!RM || RM.now !== now) return; if (!AND.installed(now)) RM.done++; removeNext(); }, 700); } else if (view === "clean") cleanAsk(); return; }
   if (kind === "test") { TEST = d.ok ? t(`${d.mb.toFixed(1)} MB checked in ${secs(d.ms)}. A test alert was sent: if you did not see it, notifications are blocked.`, `${d.mb.toFixed(1)} Mo vérifiés en ${secs(d.ms)}. Une alerte d'essai a été envoyée : si tu ne l'as pas vue, les notifications sont bloquées.`) : t("The check did not work on this phone.", "La vérification n'a pas fonctionné sur ce téléphone."); if (view === "limits") render(); return; }
   if (!A) return;
@@ -196,13 +197,13 @@ const MAKER = /^(com\.google\.|com\.android\.|com\.samsung\.|com\.sec\.|com\.chr
 const CARRIER = /scan|pdf|qr.?(code|reader)|clean|boost|flash.?light|torch|wallpaper|ringtone|emoji|junk|battery|nettoy|lecteur/i;
 const NOTED = {
   known: ["Virus found", "Virus trouvé"], spy: ["Spy app found", "Appli espionne trouvée"], trojan: ["Rights of a banking trojan", "Droits d'un cheval de Troie bancaire"], maker: ["Same author as a caught virus", "Même auteur qu'un virus attrapé"], fake: ["Pretended to be VirusFix", "Se faisait passer pour VirusFix"],
-  hid: ["Hid its icon", "A caché son icône"], back: ["Came back after its removal", "Revenue après sa suppression"], new: ["Newly installed", "Nouvellement installée"], over: ["Got the right to cover the screen", "A reçu le droit de couvrir l'écran"]
+  owner: ["Someone tried to weaken the protection. The owner did not confirm", "Quelqu'un a essayé d'affaiblir la protection. Le propriétaire n'a pas confirmé"], hid: ["Hid its icon", "A caché son icône"], back: ["Came back after its removal", "Revenue après sa suppression"], new: ["Newly installed", "Nouvellement installée"], over: ["Got the right to cover the screen", "A reçu le droit de couvrir l'écran"]
 };
-const journal = () => (C.log && C.log.length ? `<h3>🦁 ${t("Bodyguard's journal", "Journal du garde du corps")}</h3><p class="mute">${t("What VirusFix noticed and what you answered. An app you accept stays watched.", "Ce que VirusFix a remarqué et ce que tu as répondu. Une appli que tu acceptes reste surveillée.")}</p><div class="list">${C.log.slice(0, 15).map((e) => `<div class="item"><div><b>${esc(e.label || e.pkg)}</b><div class="path">${when(e.t)} · ${(NOTED[e.why] || [e.why, e.why])[L === "fr" ? 1 : 0]}</div></div><span class="mute">${e.answer === "yes" ? t("You said it was you", "Tu as dit que c'était toi") : AND.installed(e.pkg) ? t("Still installed", "Encore installée") : t("Removed", "Enlevée")}</span></div>`).join("")}</div>` : "");
+const journal = () => (C.log && C.log.length ? `<h3>🦁 ${t("Bodyguard's journal", "Journal du garde du corps")}</h3><p class="mute">${t("What VirusFix noticed and what you answered. An app you accept stays watched.", "Ce que VirusFix a remarqué et ce que tu as répondu. Une appli que tu acceptes reste surveillée.")}</p><div class="list">${C.log.slice(0, 15).map((e) => `<div class="item"><div><b>${esc(e.label || e.pkg)}</b><div class="path">${when(e.t)} · ${(NOTED[e.why] || [e.why, e.why])[L === "fr" ? 1 : 0]}</div></div><span class="mute">${e.why === "owner" ? "" : e.answer === "yes" ? t("You said it was you", "Tu as dit que c'était toi") : AND.installed(e.pkg) ? t("Still installed", "Encore installée") : t("Removed", "Enlevée")}</span></div>`).join("")}</div>` : "");
 function cleanWhy(a) {
   const w = [], name = String(a.label || "").replace(/[\s\u200b-\u200f\u2060\ufeff\u00ad\u3164\u2800]/g, "");
   if (!name) w.push([6, "c_blank"]); else if (SYSTEM_NAME.test(a.label.trim()) && !MAKER.test(a.pkg)) w.push([8, "c_fake"]);
-  if (a.back) w.push([5, "c_back", a.byLabel || "?"]);
+  if (a.back) w.push(a.byLabel ? [5, "c_back", a.byLabel] : [5, "c_back0"]);
   if (a.icon === false) w.push([a.overlay || !a.store ? 5 : 2, "c_hidden"]);
   if (a.overlay && !MAKER.test(a.pkg)) w.push([a.store ? 2 : 4, "c_overlay"]);
   if (a.admin && !MAKER.test(a.pkg)) w.push([2, "c_admin"]);
@@ -301,6 +302,7 @@ function eventRow(e) {
     file: () => [(e.action === "quarantined" ? t("Isolated: ", "Isolé : ") : e.action === "defender" ? t("Removed by Defender: ", "Supprimé par Defender : ") : t("Careful: ", "Prudence : ")) + e.name, e.findings], program: () => [t("Virus stopped: ", "Virus arrêté : ") + e.name, e.findings], link: () => [t("Dangerous link copied: ", "Lien dangereux copié : ") + e.host, e.findings], scam: () => [t("Copied text looks like a scam", "Le texte copié ressemble à une arnaque"), e.findings],
     clipper: () => [t("A program swapped your copied wallet address. VirusFix put it back.", "Un programme a remplacé ton adresse de portefeuille copiée. VirusFix l'a remise."), []], paste: () => [e.level === "danger" ? t("Trap command removed from your clipboard", "Commande piégée retirée du presse-papiers") : t("You copied a command that downloads and runs something", "Tu as copié une commande qui télécharge et lance quelque chose"), []], remote: () => [t("Remote control opened: ", "Contrôle à distance ouvert : ") + e.name, []], usb: () => [t("USB key ", "Clé USB ") + e.drive + " " + (e.label || ""), e.findings], startup: () => [t("New at start-up: ", "Nouveau au démarrage : ") + ((e.item || {}).name || ""), []],
     trap: () => [e.name ? t("Trap: this program was rewriting files and was stopped: ", "Piège : ce programme réécrivait des fichiers et a été arrêté : ") + e.name : t("Trap: something rewrote a decoy, and could not be identified. Run a full scan.", "Piège : quelque chose a réécrit un leurre, sans pouvoir être identifié. Lance une analyse complète."), []],
+    owner: () => [t("Someone tried to weaken the protection. The owner did not confirm.", "Quelqu'un a essayé d'affaiblir la protection. Le propriétaire n'a pas confirmé."), []],
     realtime: () => [t("Windows' real-time protection was turned off", "La protection en temps réel de Windows a été coupée"), []], hosts: () => [t("The hosts file was changed", "Le fichier hosts a été modifié"), []], proxy: () => [t("A proxy now intercepts your connection", "Un proxy intercepte maintenant ta connexion"), []], scan: () => [t("Threats found by a scan", "Menaces trouvées par une analyse"), []]
   }, [title, f] = (T[e.kind] || (() => [e.kind, []]))();
   const more = e.kind === "startup" ? (e.item || {}).cmd : e.kind === "hosts" ? (e.lines || []).join(" · ") : e.kind === "proxy" ? e.server || e.pac : e.kind === "paste" ? (e.sample || "").slice(0, 200) : (e.path || "") + (e.ms && e.action === "quarantined" ? " · " + secs(e.ms) : "");
@@ -350,14 +352,21 @@ async function openLimits() { LIMITS = P === "pc" ? await call("limits") : JSON.
 const limitsLink = () => `<h3>${t("Limits of this device", "Limites de cet appareil")}</h3><button data-do="limits">${t("See what works here, and test it", "Voir ce qui fonctionne ici, et tester")}</button>`;
 VIEWS.vpn = () => `<div id="vpn"></div>`;
 
+/* ------------------------------ the owner's proof ------------------------------ */
+// The device asks for the fingerprint, face, PIN or password. On a computer native/main.js asks by itself.
+const DENIED = () => t("Not changed: the owner did not confirm.", "Rien changé : le propriétaire n'a pas confirmé.");
+let ownerWait = null;
+const owner = (why) => new Promise((r) => { ownerWait = r; AND.owner(why); }).then((d) => { if (d.none) toast(t("This phone has no screen lock. Set one: without it, anyone can switch off your protection.", "Ce téléphone n'a pas de verrouillage. Mets-en un : sans lui, n'importe qui peut couper ta protection.")); else if (!d.ok) toast(DENIED()); return d.ok; });
+const setPC = async (p) => { ST = await call("set", p); if (ST.denied) toast(DENIED()); render(); };
+
 /* ------------------------------ actions ------------------------------ */
 const DO = {
   usage: () => AND.askUsage(), again: cleanAsk, remove: () => { RM = { left: [...picked].filter((p) => AND.installed(p)), done: 0 }; removeNext(); },
-  limits: openLimits, forget: (e) => { AND.forget(); toast(t("Forgotten.", "Oubliés.")); render(); },
+  limits: openLimits, forget: async () => { if (!(await owner(t("Forget the vaccines", "Oublier les vaccins")))) return; AND.forget(); toast(t("Forgotten.", "Oubliés.")); render(); },
   async test(e) { e.disabled = true; TEST = t("Testing…", "Essai en cours…"); render(); if (AND) { AND.test(); return; } const r = await call("selfcheck"); TEST = r.ok ? t(`Caught and locked away in ${secs(r.ms)}.`, `Attrapé et enfermé en ${secs(r.ms)}.`) : r.why === "off" ? t("Turn on live protection and the downloads check first.", "Active d'abord la protection en direct et la vérification des téléchargements.") : t("Not caught within 20 seconds. Copy the report and send it to the maker.", "Pas attrapé en 20 secondes. Copie le rapport et envoie-le à l'auteur."); render(); },
   async report() { const x = report(); try { await navigator.clipboard.writeText(x); } catch (_) { const a = document.createElement("textarea"); a.value = x; document.body.append(a); a.select(); document.execCommand("copy"); a.remove(); } toast(t("Report copied.", "Rapport copié.")); },
-  on: async () => { ST = await call("set", { on: true }); render(); }, onoff: async (e) => { ST = await call("set", { on: e.checked }); render(); }, schedule: async (e) => { ST = await call("set", { schedule: e.value }); },
-  pause: () => call("pause", { on: !ST.scan.paused }), cancel: () => (PC ? call("cancel") : AND.cancel()), security: () => call("open-security"), check: checkText, pick: () => $("#file").click(), notif: () => AND.notifications(), bg: (e) => AND.background(e.checked),
+  on: async () => { ST = await call("set", { on: true }); render(); }, onoff: (e) => setPC({ on: e.checked }), schedule: async (e) => { ST = await call("set", { schedule: e.value }); },
+  pause: () => call("pause", { on: !ST.scan.paused }), cancel: () => (PC ? call("cancel") : AND.cancel()), security: () => call("open-security"), check: checkText, pick: () => $("#file").click(), notif: () => AND.notifications(), bg: async (e) => { if (!e.checked && !(await owner(t("Turn off the check of new apps", "Couper la vérification des nouvelles applis")))) { render(); return; } AND.background(e.checked); },
   update: async (e) => { e.disabled = true; if (AND) { AND.update(); return; } ST = await call("update"); render(); toast(ST.signatures.error ? t("The virus list could not be updated. The current one stays in use.", "La liste de virus n'a pas pu être mise à jour. L'actuelle reste utilisée.") : t("Lists are up to date.", "Les listes sont à jour.")); }
 };
 async function refresh() { ST = await call("get"); render(); }
@@ -367,17 +376,17 @@ document.addEventListener("click", async (ev) => {
   if (d.go) go(d.go); else if (d.do) DO[d.do](e);
   else if (d.scan === "phone") aStart(); else if (d.scan) { ST.scan = await call(d.scan === "folder" ? "scan-folder" : "scan", { kind: d.scan }); if (ST.scan && ST.scan.running) view = "scan"; render(); }
   else if (d.iso) { const x = ST.scan.threats[+d.iso], r = await call("isolate", { path: x.path }); toast(r.ok ? t("Isolated.", "Isolé.") : (ACT[r.action] || [t("Could not be isolated.", "Impossible à isoler."), "Impossible à isoler."])[L === "fr" ? 1 : 0]); refresh(); }
-  else if (d.ign) { await call("ignore", { path: ST.scan.threats[+d.ign].path }); refresh(); }
-  else if (d.res) { if (!e.dataset.sure) { e.dataset.sure = 1; e.textContent = t("Really restore?", "Vraiment restaurer ?"); return; } const r = await call("restore", { id: d.res }); toast(r.ok ? t("Restored: ", "Restauré : ") + r.path : t("Could not be restored.", "Impossible à restaurer.")); refresh(); }
+  else if (d.ign) { const r = await call("ignore", { path: ST.scan.threats[+d.ign].path }); if (r.denied) toast(DENIED()); refresh(); }
+  else if (d.res) { if (!e.dataset.sure) { e.dataset.sure = 1; e.textContent = t("Really restore?", "Vraiment restaurer ?"); return; } const r = await call("restore", { id: d.res }); toast(r.ok ? t("Restored: ", "Restauré : ") + r.path : r.denied ? DENIED() : t("Could not be restored.", "Impossible à restaurer.")); refresh(); }
   else if (d.del) { if (!e.dataset.sure) { e.dataset.sure = 1; e.textContent = t("Delete for good?", "Supprimer pour de bon ?"); return; } await call("delete", { id: d.del }); refresh(); }
   else if (d.dis) { ST = await call("dismiss", { id: d.dis }); render(); }
   else if (d.recopy) { await call("recopy", { id: d.recopy }); toast(t("Copied again.", "Recopiée.")); refresh(); }
   else if (d.unstart) { const r = await call("remove-startup", { id: d.unstart }); toast(r.ok ? t("Removed from start-up.", "Retiré du démarrage.") : t("Could not be changed.", "Impossible à changer.")); refresh(); }
   else if (d.hard) { e.disabled = true; const r = await call("harden", { what: d.hard }); e.disabled = false; toast(r.ok ? t("Done and checked.", "Fait et vérifié.") : t("Not changed. Windows refused or the approval was cancelled.", "Non modifié. Windows a refusé ou l'autorisation a été annulée.")); }
   else if (d.un) PHONE.uninstall(d.un); else if (d.app) PHONE.openApp(d.app); else if (d.set) PHONE.openSettings(d.set);
-  else if (d.trust) { const k = d.trust + ":" + ((A.apps[d.trust] || {}).hash || ""); store.set("trusted", [...store.get("trusted", []), k]); A.items = A.items.filter((x) => x.pkg !== d.trust); const s = store.get("phone", null); if (s) { s.items = A.items; store.set("phone", s); } render(); }
+  else if (d.trust) { const x = A.items.find((i) => i.pkg === d.trust); if (x && x.level === "danger" && !(await owner(t("Trust a dangerous app", "Faire confiance à une appli dangereuse")))) return; const k = d.trust + ":" + ((A.apps[d.trust] || {}).hash || ""); store.set("trusted", [...store.get("trusted", []), k]); A.items = A.items.filter((x) => x.pkg !== d.trust); const s = store.get("phone", null); if (s) { s.items = A.items; store.set("phone", s); } render(); }
 });
-document.addEventListener("change", async (ev) => { const e = ev.target; if (e.dataset.pick) { if (e.checked) picked.add(e.dataset.pick); else picked.delete(e.dataset.pick); const y = scrollY; render(); scrollTo(0, y); return; } if (e.dataset.layer) { ST = await call("set", { layers: { [e.dataset.layer]: e.checked } }); } else if (e.dataset.do) DO[e.dataset.do](e); });
+document.addEventListener("change", async (ev) => { const e = ev.target; if (e.dataset.pick) { if (e.checked) picked.add(e.dataset.pick); else picked.delete(e.dataset.pick); const y = scrollY; render(); scrollTo(0, y); return; } if (e.dataset.layer) await setPC({ layers: { [e.dataset.layer]: e.checked } }); else if (e.dataset.do) DO[e.dataset.do](e); });
 for (const k of ["dragover", "drop"]) document.addEventListener(k, (e) => e.preventDefault()); // a file dropped beside the box must not open
 
 /* ------------------------------ start ------------------------------ */
