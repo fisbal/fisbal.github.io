@@ -12,9 +12,11 @@ jobs:
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
         run: |
           python factory/build.py source virusfix src; python factory/build.py electron virusfix src build-app
-          cd build-app && npm install --no-audit --no-fund && npx electron-builder --win nsis --x64 --publish never
+          cp -r build-app build-old; cd build-app && npm install --no-audit --no-fund && npx electron-builder --win nsis --x64 --publish never; cd ..
+          cd build-old && npm install --no-audit --no-fund --ignore-scripts && node node_modules/electron/install.js && npx electron-builder --win nsis --x64 --publish never; cd ..
+          mkdir out; cp build-app/dist/*-Setup.exe out/new.exe; cp build-old/dist/*-Setup.exe out/old.exe
       - uses: actions/upload-artifact@v4
-        with: { name: setup, path: build-app/dist/*-Setup.exe }
+        with: { name: setup, path: out }
   install:
     needs: build
     runs-on: windows-latest
@@ -25,18 +27,13 @@ jobs:
         with: { name: setup }
       - shell: pwsh
         run: |
-          function Look { $d = "$env:LOCALAPPDATA\Programs"; Get-ChildItem $d -Directory -ErrorAction SilentlyContinue | % { "  dir $($_.Name) files $((Get-ChildItem $_.FullName -Recurse -File).Count)" } }
-          $e = Get-ChildItem *-Setup.exe | Select-Object -First 1
-          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusSignatureVersion | Format-List
-          foreach ($try in 1,2) {
-            $t = Get-Date; $p = Start-Process $e.FullName -ArgumentList '/S' -PassThru
-            for ($i = 0; $i -lt 400 -and -not $p.HasExited; $i++) { Start-Sleep -Milliseconds 500; if ($i -in 30,60,160) { "--- after $($i/2) s"; Look; Get-CimInstance Win32_Process | ? { $_.Name -match 'VirusFix|Setup|taskkill|cmd.exe|powershell' } | % { "  $($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" } } }
-            $sec = [math]::Round(((Get-Date) - $t).TotalSeconds, 1)
+          function Clean {
+            Get-Process | ? { $_.Name -match 'VirusFix' } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2
+            Get-ChildItem "$env:LOCALAPPDATA\Programs" -Directory -ErrorAction SilentlyContinue | ? { $_.Name -match 'virusfix' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            foreach ($r in 'HKCU:\Software', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall') { Get-ChildItem $r -ErrorAction SilentlyContinue | ? { "$($_.GetValue('InstallLocation')) $($_.GetValue('DisplayName'))" -match 'virusfix' } | Remove-Item -Recurse -Force }
+          }
+          foreach ($v in 'old','new','old','new','old','new') {
+            $t = Get-Date; $p = Start-Process (Resolve-Path "$v.exe") -ArgumentList '/S' -PassThru -Wait
             $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'VirusFix*.exe' -ErrorAction SilentlyContinue | Where-Object Name -notmatch 'ninstall|Setup' | Select-Object -First 1
-            "RESULT try=$try seconds=$sec exit=$($p.ExitCode) installed=$([bool]$app)"; Look
-            if ($app) { break }
-            Get-MpThreatDetection | Format-List | Out-String
-            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1,2,3; StartTime = $t } -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message | Out-String
-            Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; StartTime = $t } -ErrorAction SilentlyContinue | Format-List TimeCreated, Id, Message | Out-String
-            Get-ChildItem $env:TEMP | Sort-Object LastWriteTime -Descending | Select-Object -First 10 | Out-String; Get-PSDrive C | Out-String
+            "RESULT $v exit=$($p.ExitCode) installed=$([bool]$app) $($app.DirectoryName)"; Clean
           }
