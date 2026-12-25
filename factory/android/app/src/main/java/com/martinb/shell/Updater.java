@@ -42,7 +42,7 @@ final class Updater {
 
     /** Android never answered: its screen was closed or never opened. */
     static final int NO_ANSWER = -100;
-    private static final long PATIENCE = 60_000, PATIENCE_BACK = 15_000;
+    private static final long PATIENCE = 180_000, PATIENCE_BACK = 60_000; // a scan by Android can take a while
 
     static final String TAG = "MBUpdate";
     static final String ACTION_STATUS = "com.martinb.shell.UPDATE_STATUS";
@@ -59,6 +59,7 @@ final class Updater {
     private volatile boolean installing;
     private volatile boolean asking; // Android's own question is on the screen
     private volatile int session = -1;
+    boolean testAsk; // emulator test only: Android must ask, as it does on phones that do not install quietly
     private final Runnable giveUp = () -> stopped(NO_ANSWER);
 
     Updater(Context ctx, String feed, boolean auto, Listener listener) {
@@ -160,7 +161,7 @@ final class Updater {
                 PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 params.setAppPackageName(ctx.getPackageName());
                 params.setSize(apk.length());
-                if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+                if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(testAsk ? PackageInstaller.SessionParams.USER_ACTION_REQUIRED : PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
                 if (Build.VERSION.SDK_INT >= 33) params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE);
                 int id = pi.createSession(params);
                 session = id;

@@ -59,7 +59,7 @@ fail() { adb logcat -d -s MBUpdate:* | tee -a android-result.txt; adb exec-out s
 
 # ---- Round 0: an install that does not finish must give the button back (it once stayed on "Installation…" for ever)
 adb logcat -c
-adb shell am start -n "$ACT" --es mbUpdateUrl "$FEED"
+adb shell am start -n "$ACT" --es mbUpdateUrl "$FEED" --ez mbUpdateAsk true
 wait_log "downloaded build" 90 || fail "round 0: no download"
 tap_text "Mettre à jour" || fail "round 0: no update button"
 wait_log "install status -1" 30 || fail "round 0: Android did not ask"
@@ -72,7 +72,7 @@ wait_log "install status -1" 30 || fail "round 0: the second try did not ask"
 has_text "(Cancel|Annuler)" 20 || fail "round 0: Android's question is not on the screen"
 adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell am start -n "$ACT"
-wait_log "did not complete" 30 || fail "round 0: question left unanswered, still waiting"
+wait_log "did not complete" 50 || fail "round 0: question left unanswered, still waiting"
 has_text "Mise à jour pas terminée" 10 || fail "round 0: the bar did not come back"
 tap_text "Mettre à jour" || fail "round 0: no button after an unanswered question"
 has_text "(Cancel|Annuler)" 20 || fail "round 0: the third try did not ask"

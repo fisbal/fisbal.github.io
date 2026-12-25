@@ -149,6 +149,7 @@ public class MainActivity extends Activity {
             }
             @Override public void onStopped(int why) { showUpdateStopped(why); }
         });
+        updater.testAsk = testFeed != null && getIntent().getBooleanExtra("mbUpdateAsk", false);
         UpdateReceiver.updater = updater;
         updater.checkIfDue(true);
     }
@@ -177,7 +178,7 @@ public class MainActivity extends Activity {
         go.setPadding(dp(14), dp(7), dp(14), dp(7));
         go.setContentDescription("Mettre à jour maintenant");
         // no button while Android is installing: it comes back if the install stops (showUpdateStopped)
-        go.setOnClickListener(v -> { updateText.setText("Installation…"); go.setVisibility(View.GONE); updater.install(); });
+        go.setOnClickListener(v -> { updateText.setText("Installation… L'app va se fermer. Rouvre-la après."); go.setVisibility(View.GONE); updater.install(); });
         updateStrip.addView(go);
         updateGo = go;
         return updateStrip;
