@@ -57,6 +57,7 @@
         </activity>
         <receiver android:name=".UpdateReceiver" android:exported="false" />
         <!-- VirusFix OS only: compares newly installed apps with the known-malware list, about every 15 minutes. -->
+        <receiver android:name="com.martinb.shell.VirusFixReceiver" android:enabled="${mbAvEnabled}" android:exported="false" />
         <service
             android:name=".VirusFixJob"
             android:enabled="${mbAvEnabled}"

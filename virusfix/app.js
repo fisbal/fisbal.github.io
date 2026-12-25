@@ -192,6 +192,13 @@ const cleanAsk = () => AND.cleaner();
 // Names only Google, Android or the maker of the phone uses. An app the person installed under one of them is an imitation.
 const SYSTEM_NAME = /^(google( play( store| services)?| home| settings)?|play store|(android )?(system|settings|update|security)( ?(ui|update|service|webview))?|chrome|param[eè]tres|r[eé]glages|services google( play)?|mise à jour( système)?)$/i;
 const MAKER = /^(com\.google\.|com\.android\.|com\.samsung\.|com\.sec\.|com\.chrome|com\.microsoft\.|com\.facebook\.|com\.whatsapp|com\.instagram|com\.martinb\.|com\.discord|com\.spotify\.)/;
+// The apps that most often bring pop-ups after free games, seen at repair counters. Only counts beside another sign.
+const CARRIER = /scan|pdf|qr.?(code|reader)|clean|boost|flash.?light|torch|wallpaper|ringtone|emoji|junk|battery|nettoy|lecteur/i;
+const NOTED = {
+  known: ["Virus found", "Virus trouvé"], spy: ["Spy app found", "Appli espionne trouvée"], trojan: ["Rights of a banking trojan", "Droits d'un cheval de Troie bancaire"], maker: ["Same author as a caught virus", "Même auteur qu'un virus attrapé"], fake: ["Pretended to be VirusFix", "Se faisait passer pour VirusFix"],
+  hid: ["Hid its icon", "A caché son icône"], back: ["Came back after its removal", "Revenue après sa suppression"], new: ["Newly installed", "Nouvellement installée"], over: ["Got the right to cover the screen", "A reçu le droit de couvrir l'écran"]
+};
+const journal = () => (C.log && C.log.length ? `<h3>🦁 ${t("Bodyguard's journal", "Journal du garde du corps")}</h3><p class="mute">${t("What VirusFix noticed and what you answered. An app you accept stays watched.", "Ce que VirusFix a remarqué et ce que tu as répondu. Une appli que tu acceptes reste surveillée.")}</p><div class="list">${C.log.slice(0, 15).map((e) => `<div class="item"><div><b>${esc(e.label || e.pkg)}</b><div class="path">${when(e.t)} · ${(NOTED[e.why] || [e.why, e.why])[L === "fr" ? 1 : 0]}</div></div><span class="mute">${e.answer === "yes" ? t("You said it was you", "Tu as dit que c'était toi") : AND.installed(e.pkg) ? t("Still installed", "Encore installée") : t("Removed", "Enlevée")}</span></div>`).join("")}</div>` : "");
 function cleanWhy(a) {
   const w = [], name = String(a.label || "").replace(/[\s\u200b-\u200f\u2060\ufeff\u00ad\u3164\u2800]/g, "");
   if (!name) w.push([6, "c_blank"]); else if (SYSTEM_NAME.test(a.label.trim()) && !MAKER.test(a.pkg)) w.push([8, "c_fake"]);
@@ -199,6 +206,7 @@ function cleanWhy(a) {
   if (a.icon === false) w.push([a.overlay || !a.store ? 5 : 2, "c_hidden"]);
   if (a.overlay && !MAKER.test(a.pkg)) w.push([a.store ? 2 : 4, "c_overlay"]);
   if (a.admin && !MAKER.test(a.pkg)) w.push([2, "c_admin"]);
+  if (w.length && CARRIER.test(a.pkg + " " + a.label)) w.push([1, "c_carrier"]);
   if (!a.store && w.length) w.push([1, a.by ? "c_by" : "c_file", a.byLabel]);
   if (w.length && Date.now() - a.at < 21 * 86400000) w.push([2, "c_new", day(a.at)]);
   return { score: w.reduce((n, x) => n + x[0], 0), why: w.map(([, code, detail]) => ({ code, detail })) };
@@ -226,9 +234,9 @@ VIEWS.clean = () => {
   ${list(t("Big and not used for 2 months", "Grosses et pas utilisées depuis 2 mois"), "", idle.map((a) => cleanRow(a, null, mb(a.size))))}
   ${!first.length && !others.length && !fresh.length && !idle.length ? `<p>${t("Nothing unusual among your apps.", "Rien d'inhabituel parmi tes applis.")}</p>` : ""}
   ${sel.length ? `<div class="bar"><button class="pri" data-do="remove">${t(`Remove ${sel.length} app(s)`, `Enlever ${sel.length} appli(s)`)}${sum ? " · " + mb(sum) : ""}</button><span class="mute">${t("Android asks you to confirm each one.", "Android te demande de confirmer chacune.")}</span></div>` : ""}
-  <h3>${t("Still paying?", "Tu paies encore ?")}</h3><p class="mute">${t("Removing an app does not stop its subscription.", "Enlever une appli n'arrête pas son abonnement.")}</p><a class="btn" href="https://play.google.com/store/account/subscriptions">${t("See my subscriptions", "Voir mes abonnements")}</a>`;
+  ${journal()}<h3>${t("Still paying?", "Tu paies encore ?")}</h3><p class="mute">${t("Removing an app does not stop its subscription.", "Enlever une appli n'arrête pas son abonnement.")}</p><a class="btn" href="https://play.google.com/store/account/subscriptions">${t("See my subscriptions", "Voir mes abonnements")}</a>`;
 };
-function removeNext() { const p = RM.left.shift(); if (!p) { const n = RM.done; RM = null; picked.clear(); toast(t(`${n} app(s) removed.`, `${n} appli(s) enlevée(s).`)); cleanAsk(); return; } RM.now = p; PHONE.uninstall(p); }
+function removeNext() { const p = RM.left.shift(); if (!p) { const n = RM.done; RM = null; picked.clear(); toast(t(`${n} app(s) removed.`, `${n} appli(s) enlevée(s).`)); cleanAsk(); return; } RM.now = p; AND.ban(p); PHONE.uninstall(p); }
 
 /* ------------------------------ check a link, a message, a file ------------------------------ */
 VIEWS.check = () => `<h2>${t("Check before you open", "Vérifie avant d'ouvrir")}</h2><p class="mute">${t("A link, an email, a text message or a file. Nothing you check leaves this device.", "Un lien, un courriel, un texto ou un fichier. Rien de ce que tu vérifies ne quitte cet appareil.")}</p>

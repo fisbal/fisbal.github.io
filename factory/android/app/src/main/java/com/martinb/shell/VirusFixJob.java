@@ -70,6 +70,7 @@ public class VirusFixJob extends JobService {
         JSONObject seen = fresh ? new JSONObject() : new JSONObject(sp.getString("seen", "{}")), next = new JSONObject();
         List<PackageInfo> apps = VirusFixEngine.installed(this);
         HashSet<String> told = new HashSet<>(sp.getStringSet("told", new HashSet<>()));
+        HashSet<String> loud = new HashSet<>(); // apps already announced as dangerous in this round: no second question
         for (PackageInfo p : apps) {
             if (stopped) return;
             if (seen.optLong(p.packageName, 0) == p.lastUpdateTime) { next.put(p.packageName, p.lastUpdateTime); continue; }
@@ -77,12 +78,12 @@ public class VirusFixJob extends JobService {
             next.put(p.packageName, p.lastUpdateTime);
             String why = a.optBoolean("known") ? "known" : a.optBoolean("fake") ? "fake" : a.optBoolean("maker") ? "maker" : a.has("stalker") && !"watchware".equals(a.optString("stalkerType")) ? "spy" : VirusFixEngine.trojanProfile(a) ? "trojan" : null;
             String key = p.packageName + ":" + a.optString("hash") + ":" + why;
-            if (why != null && told.add(key)) alert(this, a.optString("label"), why, p.packageName.hashCode(), sp.getString("lang", "en"));
+            if (why != null && told.add(key)) { loud.add(p.packageName); alert(this, a.optString("label"), why, p.packageName.hashCode(), sp.getString("lang", "en"), p.packageName); }
         }
         org.json.JSONArray changed = VirusFixCleaner.track(this);
         for (int i = 0; i < changed.length(); i++) {
             JSONObject x = changed.getJSONObject(i);
-            alert(this, x.optString("label"), x.getString("why"), x.getString("pkg").hashCode() + 1, sp.getString("lang", "en"));
+            if (!(loud.contains(x.getString("pkg")) && "new".equals(x.getString("why")))) alert(this, x.optString("label"), x.getString("why"), x.getString("pkg").hashCode() + 1, sp.getString("lang", "en"), x.getString("pkg"));
         }
         sp.edit().putString("seen", next.toString()).putStringSet("told", told).putLong("jobAt", now).apply();
     }
@@ -94,12 +95,14 @@ public class VirusFixJob extends JobService {
         TEXT.put("fake", new String[] { "Fake VirusFix: %s", "It uses our name but is not ours. Tap to remove it.", "Faux VirusFix : %s", "Elle utilise notre nom mais n'est pas la nôtre. Touche pour l'enlever." });
         TEXT.put("hid", new String[] { "%s just hid its icon", "Apps that cause pop-ups do this. Tap to see it and remove it.", "%s vient de cacher son icône", "Les applis à pop-ups font ça. Touche pour la voir et l'enlever." });
         TEXT.put("back", new String[] { "%s came back", "You removed it, and something installed it again. Tap to see which app.", "%s est revenue", "Tu l'avais enlevée, et quelque chose l'a réinstallée. Touche pour voir quelle appli." });
+        TEXT.put("new", new String[] { "%s was just installed. Was it you?", "It did not come from a store, or it asks for rights that pop-up apps use. If it was not you, remove it.", "%s vient d'être installée. C'était toi ?", "Elle ne vient pas d'une boutique, ou demande des droits utilisés par les applis à pop-ups. Si ce n'était pas toi, enlève-la." });
+        TEXT.put("over", new String[] { "%s can now cover your screen. Did you allow it?", "It got the right to show things over other apps, which pop-ups use. If it was not you, remove it.", "%s peut maintenant couvrir ton écran. C'est toi qui l'as permis ?", "Elle a reçu le droit de s'afficher par-dessus les autres applis, utilisé par les pop-ups. Si ce n'était pas toi, enlève-la." });
         TEXT.put("test", new String[] { "VirusFix can warn you", "This is only a test. An alert will look like this.", "VirusFix peut t'avertir", "Ce n'est qu'un essai. Une alerte ressemblera à ceci." });
         TEXT.put("spy", new String[] { "Spy app found: %s", "This app can follow what you do. Tap to see what to do.", "Application espionne trouvée : %s", "Cette application peut suivre ce que tu fais. Touche pour voir quoi faire." });
         TEXT.put("trojan", new String[] { "Careful with %s", "It can read your screen and your messages, and did not come from a store.", "Prudence avec %s", "Elle peut lire ton écran et tes messages, et ne vient pas d'une boutique." });
     }
 
-    static void alert(Context c, String app, String why, int id, String lang) {
+    static void alert(Context c, String app, String why, int id, String lang, String pkg) {
         NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
         if (nm == null) return;
         int i = "fr".equals(lang) ? 2 : 0;
@@ -113,6 +116,14 @@ public class VirusFixJob extends JobService {
         b.setSmallIcon(android.R.drawable.stat_sys_warning).setContentTitle(String.format(t[i], app)).setContentText(t[i + 1])
             .setStyle(new Notification.BigTextStyle().bigText(t[i + 1])).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        if (pkg != null) {
+            boolean ask = "new".equals(why) || "over".equals(why) || "back".equals(why);
+            Intent del = new Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            b.addAction(new Notification.Action.Builder(null, i == 2 ? "Enlever" : "Remove", PendingIntent.getActivity(c, id, del, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
+            if (ask) b.addAction(new Notification.Action.Builder(null, i == 2 ? "Oui, c'était moi" : "Yes, it was me", PendingIntent.getBroadcast(c, id,
+                new Intent(c, VirusFixReceiver.class).putExtra("pkg", pkg).putExtra("label", app).putExtra("why", why).putExtra("id", id), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
+            VirusFixCleaner.log(c, pkg, app, why, null);
+        }
         nm.notify(id, b.build());
     }
 }

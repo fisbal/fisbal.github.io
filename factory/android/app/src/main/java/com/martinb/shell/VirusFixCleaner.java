@@ -131,6 +131,39 @@ final class VirusFixCleaner {
         return out;
     }
 
+    // Kinds of apps that most often bring pop-ups to a repair shop, after free games. Never a reason by itself.
+    private static final java.util.regex.Pattern CARRIER = java.util.regex.Pattern.compile("scan|pdf|qr.?(code|reader)|clean|boost|flash.?light|torch|wallpaper|ringtone|emoji|junk|battery|nettoy|lecteur", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern MAKER = java.util.regex.Pattern.compile("^com\\.(google|android|samsung|sec|microsoft|facebook|whatsapp|martinb)\\.|^com\\.whatsapp$");
+
+    @SuppressWarnings("deprecation")
+    private static boolean overlay(Context c, ApplicationInfo ai) {
+        try { return ((AppOpsManager) c.getSystemService(Context.APP_OPS_SERVICE)).checkOpNoThrow(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, ai.uid, ai.packageName) == AppOpsManager.MODE_ALLOWED; } catch (Exception e) { return false; }
+    }
+
+    /** Wants to draw over other apps, read the screen, or install other apps. */
+    private static boolean strong(Context c, String pkg) {
+        try {
+            PackageInfo p = c.getPackageManager().getPackageInfo(pkg, PackageManager.GET_PERMISSIONS | PackageManager.GET_SERVICES);
+            if (p.requestedPermissions != null) for (String x : p.requestedPermissions) if (x.endsWith(".SYSTEM_ALERT_WINDOW") || x.endsWith(".REQUEST_INSTALL_PACKAGES") || x.endsWith(".USE_FULL_SCREEN_INTENT")) return true;
+            if (p.services != null) for (android.content.pm.ServiceInfo s : p.services) if ("android.permission.BIND_ACCESSIBILITY_SERVICE".equals(s.permission)) return true;
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    /** The journal: what was noticed, and the person's answer when there is one. Stays on the phone. */
+    static synchronized void log(Context c, String pkg, String label, String why, String answer) {
+        try {
+            SharedPreferences sp = VirusFixEngine.get(c).prefs();
+            JSONArray old = new JSONArray(sp.getString("log", "[]")), l = new JSONArray();
+            JSONObject e = null;
+            if (answer != null) for (int i = 0; i < old.length() && e == null; i++) { JSONObject x = old.getJSONObject(i); if (x.optString("pkg").equals(pkg) && x.optString("why").equals(why)) e = x; }
+            if (e != null) e.put("answer", answer).put("answered", System.currentTimeMillis());
+            else l.put(new JSONObject().put("t", System.currentTimeMillis()).put("pkg", pkg).put("label", label).put("why", why).put("answer", answer == null ? "" : answer));
+            for (int i = 0; i < old.length() && l.length() < 60; i++) l.put(old.get(i));
+            sp.edit().putString("log", l.toString()).apply();
+        } catch (JSONException ignored) { }
+    }
+
     /**
      * What changed since last time: an app that hid its own icon after its arrival (the usual trick of pop-up apps),
      * and an app that came back after it was removed. Returns what deserves an alert: { pkg, label, why, by }.
@@ -139,6 +172,7 @@ final class VirusFixCleaner {
         SharedPreferences sp = VirusFixEngine.get(c).prefs();
         JSONObject here = new JSONObject(sp.getString("here", "{}")), next = new JSONObject(), gone = new JSONObject(sp.getString("gone", "{}")), back = new JSONObject(sp.getString("back", "{}"));
         Set<String> icons = withIcon(c);
+        Set<String> banned = sp.getStringSet("banned", new HashSet<>());
         JSONArray tell = new JSONArray();
         long now = System.currentTimeMillis();
         for (PackageInfo p : VirusFixEngine.installed(c)) {
@@ -146,14 +180,20 @@ final class VirusFixCleaner {
             boolean icon = icons.contains(k);
             JSONObject was = here.optJSONObject(k);
             boolean had = was != null && was.optBoolean("icon"), hid = was != null && was.optBoolean("hid");
+            // The bodyguard asks "Was it you?" for what opens the door to pop-ups: an app that did not come from a store, a
+            // scanner, PDF, cleaner or similar app that wants strong rights, or a right to draw over the others just given.
+            boolean over = overlay(c, p.applicationInfo), knownMaker = MAKER.matcher(k).find();
+            if (was != null && over && !was.optBoolean("over") && !knownMaker) tell.put(new JSONObject().put("pkg", k).put("label", label(c, k)).put("why", "over"));
+            else if (was == null && here.length() > 0 && !gone.has(k) && !knownMaker && (!VirusFixEngine.STORES.contains(installer(c, k)) || (CARRIER.matcher(k + " " + label(c, k)).find() && strong(c, k))))
+                tell.put(new JSONObject().put("pkg", k).put("label", label(c, k)).put("why", "new"));
             if (had && !icon && p.applicationInfo.enabled) { hid = true; tell.put(new JSONObject().put("pkg", k).put("label", label(c, k)).put("why", "hid")); }
             if (gone.has(k)) {
                 gone.remove(k);
                 back.put(k, back.optInt(k) + 1);
                 String by = installer(c, k);
-                if (!VirusFixEngine.STORES.contains(by)) tell.put(new JSONObject().put("pkg", k).put("label", label(c, k)).put("why", "back").put("by", label(c, by)));
+                if (banned.contains(k) || !VirusFixEngine.STORES.contains(by)) tell.put(new JSONObject().put("pkg", k).put("label", label(c, k)).put("why", "back").put("by", label(c, by)));
             }
-            next.put(k, new JSONObject().put("icon", icon).put("hid", hid && !icon));
+            next.put(k, new JSONObject().put("icon", icon).put("hid", hid && !icon).put("over", over));
         }
         for (Iterator<String> i = here.keys(); i.hasNext(); ) { String k = i.next(); if (!next.has(k)) gone.put(k, now); }
         sp.edit().putString("here", next.toString()).putString("gone", gone.toString()).putString("back", back.toString()).apply();

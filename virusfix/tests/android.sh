@@ -41,7 +41,10 @@ tap "Home"; tap "Clean up"; want "Has no icon" "hidden app listed first"; shot 8
 tap "android.widget.CheckBox"; tap "Remove 1 app"; sleep 3; tap 'text="OK"'; sleep 5
 adb shell pm list packages | grep -q $F && { echo "::error::selected app not removed"; fail=1; } || echo "ok   selected app removed"
 shot 9-removed
-adb shell cmd jobscheduler run -f $P 7301; sleep 6; adb install fake.apk; adb shell cmd jobscheduler run -f $P 7301; sleep 8
-adb shell dumpsys notification --noredact | grep -q "came back" && echo "ok   alert when a removed app comes back" || { echo "::error::return not noticed"; fail=1; }
+adb shell cmd jobscheduler run -f $P 7301; sleep 6; adb install fake.apk; adb shell cmd jobscheduler run -f $P 7301; sleep 8; BACK=0; adb shell dumpsys notification --noredact | grep -q "came back" && BACK=1
+adb shell dumpsys notification --noredact | grep -q "Yes, it was me" && echo "ok   the bodyguard asks if it was you" || { echo "::error::no question"; fail=1; }
+adb shell cmd statusbar expand-notifications; sleep 2; shot 10-question; tap "Yes, it was me"; sleep 2; adb shell cmd statusbar collapse; sleep 1
+adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 2; tap "Home"; tap "Clean up"; sleep 3; for i in 1 2 3; do adb shell input swipe 500 1700 500 500 300; sleep 1; done; want "You said it was you" "the answer is in the journal"; shot 11-journal
+if [ $BACK = 1 ]; then echo "ok   alert when a removed app comes back"; else { echo "::error::return not noticed"; fail=1; }; fi
 adb logcat -d | grep -E "FATAL EXCEPTION" -A12 && { echo "::error::a crash was logged"; fail=1; } || true
 exit $fail

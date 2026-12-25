@@ -56,9 +56,17 @@ final class VirusFixBridge {
     public void cleaner() {
         new Thread(() -> {
             JSONObject o = new JSONObject();
-            try { o.put("usage", VirusFixCleaner.usageAllowed(activity)).put("apps", VirusFixCleaner.apps(activity)).put("recent", VirusFixCleaner.recent(activity, 60)); } catch (Exception ignored) { }
+            try { o.put("usage", VirusFixCleaner.usageAllowed(activity)).put("apps", VirusFixCleaner.apps(activity)).put("recent", VirusFixCleaner.recent(activity, 60)).put("log", new org.json.JSONArray(VirusFixEngine.get(activity).prefs().getString("log", "[]"))); } catch (Exception ignored) { }
             send("cleaner", o);
         }, "virusfix-cleaner").start();
+    }
+
+    /** An app the person removes as unwanted: its return is announced, whoever installs it. */
+    @JavascriptInterface
+    public void ban(String pkg) {
+        android.content.SharedPreferences sp = VirusFixEngine.get(activity).prefs();
+        java.util.Set<String> s = new java.util.HashSet<>(sp.getStringSet("banned", new java.util.HashSet<>()));
+        if (s.add(pkg)) sp.edit().putStringSet("banned", s).apply();
     }
 
     /** Opens "Usage access", on VirusFix's own line where Android allows it. */
@@ -166,7 +174,7 @@ final class VirusFixBridge {
                 byte[] h = VirusFixEngine.sha256(f);
                 e.known(h);
                 o.put("ok", h != null && e.count() > 0).put("ms", (System.nanoTime() - t0) / 1000000).put("mb", f.length() / 1048576.0);
-                VirusFixJob.alert(activity, "", "test", 7302, e.prefs().getString("lang", "en"));
+                VirusFixJob.alert(activity, "", "test", 7302, e.prefs().getString("lang", "en"), null);
             } catch (Exception ignored) { }
             send("test", o);
         }, "virusfix-test").start();
