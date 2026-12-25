@@ -69,6 +69,7 @@ public class MainActivity extends Activity {
     private static final int REQ_CONTACT = 45;
 
     private WebView web;
+    static final boolean VARIANT_NOSAFE = false;
     private ImageButton maxButton;
     private String appName = "MartinB";
     private String home;
@@ -272,6 +273,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setGeolocationEnabled(location);
+        if (local && antivirus && VARIANT_NOSAFE && Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(false);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);

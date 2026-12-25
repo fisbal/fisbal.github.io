@@ -1,0 +1,35 @@
+name: first start experiment (temporary)
+on: { push: { branches: [claude/virusfix-firststart] } }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - run: |
+          pip install --quiet pillow; python3 factory/build.py source virusfix src
+          keytool -genkeypair -keystore a.p12 -storetype PKCS12 -storepass throwaway -keypass throwaway -alias virusfix -keyalg RSA -keysize 2048 -validity 100 -dname CN=test
+          export VIRUSFIX_KEY="throwaway:$(base64 -w0 a.p12)"; python3 factory/build.py android virusfix src b
+          (cd b && gradle assembleRelease --no-daemon -q) && cp b/app/build/outputs/apk/release/app-release.apk old.apk
+          grep -rl "VARIANT_NOSAFE = false" b --include=MainActivity.java | xargs sed -i 's/VARIANT_NOSAFE = false/VARIANT_NOSAFE = true/'
+          (cd b && gradle assembleRelease --no-daemon -q) && cp b/app/build/outputs/apk/release/app-release.apk nosafe.apk
+          cmp old.apk nosafe.apk && exit 1 || true
+      - uses: actions/upload-artifact@v4
+        with: { name: apks, path: "*.apk" }
+  start:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { v: [old, nosafe], n: [1, 2, 3, 4, 5, 6, 7, 8] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apks }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 35, target: google_apis, arch: x86_64, profile: pixel_7, script: "bash tmpx/first.sh ${{ matrix.v }}" }
