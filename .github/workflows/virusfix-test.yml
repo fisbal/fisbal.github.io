@@ -22,6 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node virusfix/tests/engine.test.js
+      - name: The account server (its real function and SQL, on a small Postgres)
+        run: |
+          npm i --no-save --no-package-lock --no-audit --no-fund @electric-sql/pglite@0.6.4
+          node virusfix/tests/account.test.mjs
 
   computer:
     strategy:
