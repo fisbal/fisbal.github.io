@@ -86,14 +86,28 @@ final class VpnStore {
             put(e, "name", name); put(e, "pkg", pkg); put(e, "app", label); put(e, "browser", browser); put(e, "first", System.currentTimeMillis());
         }
         put(e, "by", by);
-        put(e, "n", e.optInt("n") + 1);
-        put(e, "t", System.currentTimeMillis());
+        // An app that gets no address asks again at once, several times: that is one call, not many.
+        long now = System.currentTimeMillis();
+        if (now - e.optLong("c") > 60_000) { put(e, "n", e.optInt("n") + 1); put(e, "c", now); }
+        put(e, "t", now);
         out.put(e);
         for (int i = 0; a != null && i < a.length() && out.length() < 60; i++) if (a.opt(i) != e) out.put(a.opt(i));
         put(d, "events", out);
         save();
         return fresh;
     }
+
+    /** How many separate times this app called dangerous sites. */
+    synchronized int calls(String pkg) {
+        JSONArray a = d.optJSONArray("events");
+        int n = 0;
+        for (int i = 0; a != null && i < a.length(); i++) if (pkg.equals(a.optJSONObject(i).optString("pkg"))) n += a.optJSONObject(i).optInt("n");
+        return n;
+    }
+
+    /** The person's own choice always wins: an app they let connect is never cut off again by itself. */
+    synchronized void choose(String pkg, boolean cut) { isolate(pkg, cut); list("trusted", pkg, !cut); }
+    synchronized boolean mayCut(String pkg) { return !d.optBoolean("noAuto") && indexOf(d.optJSONArray("trusted"), pkg) < 0 && !isIsolated(pkg); }
 
     synchronized void clearEvents() { d.remove("events"); save(); }
     synchronized long blockedCount() { return d.optLong("blocked"); }

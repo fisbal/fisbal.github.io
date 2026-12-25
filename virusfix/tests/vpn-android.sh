@@ -41,6 +41,17 @@ sees "isitblocked.org" 15
 adb exec-out screencap -p > shots/2-guard.png
 screen | grep -oE 'text="[^"]*(µs| ms)"' || true
 
+say "An app that keeps calling dangerous sites is named, then cut off"
+adb install -r BadApp.apk >/dev/null
+BAD=$(adb shell dumpsys package com.example.badapp | grep -oE 'userId=[0-9]+' | head -1 | cut -d= -f2)
+as_bad() { adb shell "su $BAD ping -c1 -W2 $1 2>&1" | head -1 || true; }
+R=$(as_bad example.com); echo "$R"; echo "$R" | grep -qE '\(([0-9]+\.){3}[0-9]+\)' || fail "the app must start with internet"
+for _ in 1 2 3; do as_bad isitblocked.org; sleep 62; done
+adb shell dumpsys notification --noredact | grep -q "cut off from the internet" || fail "no message about the cut"
+R=$(as_bad example.com); echo "$R"; echo "$R" | grep -qi 'unknown host' || fail "the app must be cut off"
+R=$(lookup example.com); echo "$R"; echo "$R" | grep -qE '\(([0-9]+\.){3}[0-9]+\)' || fail "other apps must keep internet"
+adb exec-out screencap -p > shots/2b-cut.png
+
 say "Guard off"
 tap Guard switch
 sees "You are not protected on the network" 15

@@ -66,7 +66,8 @@ public final class VirusFixVpnBridge {
                 case "tunnel-save": save(p.optString("conf")); break;
                 case "tunnel-delete": tunnel(false, () -> { try { store.conf(""); } catch (IOException ignored) { } }); break;
                 case "tunnel-filter": store.flag("noFilter", !p.optBoolean("on", true)); break;
-                case "isolate": store.isolate(p.getString("pkg"), p.optBoolean("on")); break;
+                case "isolate": store.choose(p.getString("pkg"), p.optBoolean("on")); break;
+                case "auto-cut": store.flag("noAuto", !p.optBoolean("on", true)); break;
                 case "allow": store.allow(p.getString("name"), p.optBoolean("on")); forget(); break;
                 case "clear": store.clearEvents(); break;
                 case "uninstall": open(new Intent(Intent.ACTION_DELETE, android.net.Uri.fromParts("package", p.getString("pkg"), null))); break;
@@ -235,6 +236,7 @@ public final class VirusFixVpnBridge {
         VpnStore.put(r, "error", error);
         VpnStore.put(r, "events", store.events());
         VpnStore.put(r, "isolated", store.isolated());
+        VpnStore.put(r, "autoCut", !store.flag("noAuto"));
         VpnStore.put(r, "blocked", store.blockedCount());
         if (!exit.isEmpty()) try { VpnStore.put(r, "exit", new JSONObject(exit)); } catch (org.json.JSONException ignored) { }
         return r;

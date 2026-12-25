@@ -42,9 +42,11 @@ jobs:
           python3 factory/build.py android virusfix src build-android
           cd build-android && gradle assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../VirusFix.apk
-          ls -la ../VirusFix.apk
+          gradle assembleRelease --no-daemon -q -PmbAppId=com.example.badapp
+          cp app/build/outputs/apk/release/app-release.apk ../BadApp.apk # stands for an app that calls dangerous sites
+          ls -la ../*.apk
       - uses: actions/upload-artifact@v4
-        with: { name: apk, path: VirusFix.apk, retention-days: 7 }
+        with: { name: apk, path: "*.apk", retention-days: 7 }
 
   android:
     needs: apk

@@ -54,7 +54,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public class VirusFixVpnService extends VpnService implements VpnUpstream.Net {
     static final String STOP = "com.martinb.shell.VPN_STOP";
     private static final String CH_ON = "vf_guard", CH_ALERT = "vf_guard_alert";
-    private static final int NOTE = 7311;
+    private static final int NOTE = 7311, CUT_AFTER = 3;
     private static final String ADDRESS = "10.111.222.1", DNS = "10.111.222.2", LIST_HOST = "fisbal.github.io";
 
     static volatile VirusFixVpnService running;
@@ -310,15 +310,34 @@ public class VirusFixVpnService extends VpnService implements VpnUpstream.Net {
     private void caught(String name, int uid, String by) {
         refused.incrementAndGet();
         String pkg = "", label = "";
+        boolean system = false;
         PackageManager pm = getPackageManager();
         String[] pkgs = uid >= Process.FIRST_APPLICATION_UID ? pm.getPackagesForUid(uid) : null;
         if (pkgs != null && pkgs.length > 0) {
             pkg = pkgs[0];
-            try { ApplicationInfo ai = pm.getApplicationInfo(pkg, 0); label = String.valueOf(pm.getApplicationLabel(ai)); }
+            try { ApplicationInfo ai = pm.getApplicationInfo(pkg, 0); label = String.valueOf(pm.getApplicationLabel(ai)); system = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0; }
             catch (PackageManager.NameNotFoundException e) { label = pkg; }
         }
         boolean browser = browsers.contains(pkg);
-        if (store.blocked(name, pkg, label, browser, by)) alert(name, label, browser);
+        boolean fresh = store.blocked(name, pkg, label, browser, by);
+        // Lion: an app that keeps calling dangerous sites loses its access by itself. A browser only follows its
+        // user, and a system app may carry the phone's own services, so those are only reported.
+        if (!pkg.isEmpty() && !browser && !system && store.mayCut(pkg) && store.calls(pkg) >= CUT_AFTER) cutOff(this, pkg, label);
+        else if (fresh) alert(name, label, browser);
+    }
+
+    /** Cuts an app off and says so. Also for the virus scan (VirusFixJob), when it finds a known virus on the phone.
+     *  Works while the Guard is on. False when the person chose to let this app connect. */
+    static boolean cutOff(Context c, String pkg, String label) {
+        VpnStore store = VpnStore.get(c);
+        if (pkg.equals(c.getPackageName()) || !store.mayCut(pkg)) return false;
+        store.isolate(pkg, true);
+        VirusFixVpnService s = running;
+        if (s != null) {
+            String[] t = VpnTexts.of(store.text("lang", "en"));
+            s.post(t[6].replace("{app}", label), t[7]);
+        }
+        return true;
     }
 
     private synchronized void speed(long nanos) {
@@ -402,8 +421,14 @@ public class VirusFixVpnService extends VpnService implements VpnUpstream.Net {
         try {
             String[] t = VpnTexts.of(store.text("lang", "en"));
             boolean known = !app.isEmpty() && !browser;
-            Notification n = note(CH_ALERT, t[3], NotificationManager.IMPORTANCE_HIGH)
-                    .setContentTitle(known ? t[4].replace("{app}", app) : t[5]).setContentText(name).setAutoCancel(true).build();
+            post(known ? t[4].replace("{app}", app) : t[5], name);
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void post(String title, String text) {
+        try {
+            Notification n = note(CH_ALERT, VpnTexts.of(store.text("lang", "en"))[3], NotificationManager.IMPORTANCE_HIGH)
+                    .setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true).build();
             int id = alertId.incrementAndGet();
             ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(7400 + id % 8, n);
         } catch (RuntimeException ignored) { }

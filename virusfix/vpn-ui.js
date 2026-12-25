@@ -63,6 +63,9 @@
     suspect: ["This app keeps calling dangerous sites. It may be infected: cut it off, then scan or uninstall it.", "Cette app continue d'appeler des sites dangereux. Elle est peut-être infectée : coupe-la, puis analyse-la ou désinstalle-la.", "Esta app sigue llamando a sitios peligrosos. Puede estar infectada: córtala y luego analízala o desinstálala.", "Este app continua chamando sites perigosos. Pode estar infectado: corte o acesso e depois verifique ou desinstale.", "Diese App ruft weiter gefährliche Seiten auf. Sie ist vielleicht infiziert: Trenne sie, dann scanne oder deinstalliere sie."],
     cut: ["Cut it off", "La couper", "Cortarla", "Cortar", "Trennen"], uncut: ["Let it connect", "La laisser se connecter", "Dejarla conectar", "Deixar conectar", "Wieder verbinden"],
     cutNote: ["Cut off while the Guard is on: it gets no site address. Uninstalling is the full solution.", "Coupée tant que le Guard est actif : elle n'obtient aucune adresse de site. La désinstaller est la solution complète.", "Cortada mientras el Guard está activo: no recibe direcciones de sitios. Desinstalarla es la solución completa.", "Cortado enquanto o Guard está ativo: não recebe endereços de sites. Desinstalar é a solução completa.", "Getrennt, solange der Guard an ist: Sie erhält keine Seitenadressen. Deinstallieren ist die vollständige Lösung."],
+    autoCut: ["Cut off an app by itself after 3 dangerous calls", "Couper une app toute seule après 3 appels dangereux", "Cortar una app automáticamente tras 3 llamadas peligrosas", "Cortar um app automaticamente após 3 chamadas perigosas", "Eine App nach 3 gefährlichen Aufrufen automatisch trennen"],
+    sure: ["If you let {app} connect, VirusFix won't cut it off again by itself, and what it does is your choice. Dangerous sites stay blocked.", "Si tu laisses {app} se connecter, VirusFix ne la coupera plus tout seul et ce qu'elle fait relève de ton choix. Les sites dangereux restent bloqués.", "Si dejas conectar {app}, VirusFix no la cortará de nuevo por sí solo y lo que haga es tu decisión. Los sitios peligrosos siguen bloqueados.", "Se você deixar {app} conectar, o VirusFix não o cortará de novo sozinho, e o que ele fizer é escolha sua. Os sites perigosos continuam bloqueados.", "Wenn du {app} verbindest, trennt VirusFix sie nicht mehr automatisch; was sie tut, ist deine Entscheidung. Gefährliche Seiten bleiben blockiert."],
+    keep: ["Keep it cut off", "La garder coupée", "Mantenerla cortada", "Manter cortado", "Getrennt lassen"],
     cutApps: ["Cut-off apps", "Apps coupées", "Apps cortadas", "Apps cortados", "Getrennte Apps"],
     uninstall: ["Uninstall", "Désinstaller", "Desinstalar", "Desinstalar", "Deinstallieren"],
     allow: ["This site is safe", "Ce site est sûr", "Este sitio es seguro", "Este site é seguro", "Diese Seite ist sicher"],
@@ -98,7 +101,7 @@
   };
 
   const PROFILE = "https://fisbal.github.io/virusfix/vpn/virusfix-guard.mobileconfig";
-  let root = null, li = 0, timer = null, S = null, asking = "", shown = "", lastRefused = 0, gen = 0;
+  let root = null, li = 0, timer = null, S = null, asking = "", sure = "", shown = "", lastRefused = 0, gen = 0;
   const t = (k, v) => { let s = (T[k] || ERR[k] || [k])[li]; for (const n in v || {}) s = s.split("{" + n + "}").join(v[n]); return s; };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -193,7 +196,11 @@
           <div class="vfv-btns">${app && !cut ? btn("cut", t("cut"), "main", e.pkg) : ""}${app ? btn("uninstall", t("uninstall"), "", e.pkg) : ""}${btn("allow", t("allow"), "", e.name)}</div></li>`;
       }).join("") + `</ul><div class="vfv-btns">${btn("clear", t("clear"))}</div>`;
     }
-    if (iso.length) o += `<h3>${esc(t("cutApps"))}</h3><p>${esc(t("cutNote"))}</p><ul class="vfv-list">` + iso.map((p) => `<li class="vfv-row"><b>${esc((ev.find((e) => e.pkg === p) || {}).app || p)}</b>${btn("uncut", t("uncut"), "", p)}</li>`).join("") + `</ul>`;
+    if (!pc && g.names) o += `<label class="vfv-check"><input type="checkbox" data-act="autocut"${S.autoCut !== false ? " checked" : ""}><span>${esc(t("autoCut"))}</span></label>`;
+    if (iso.length) o += `<h3>${esc(t("cutApps"))}</h3><p>${esc(t("cutNote"))}</p><ul class="vfv-list">` + iso.map((p) => {
+      const name = (ev.find((e) => e.pkg === p) || {}).app || p;
+      return `<li><b>${esc(name)}</b>${sure === p ? `<p>${esc(t("sure", { app: name }))}</p>` : ""}<div class="vfv-btns">${sure === p ? btn("keep", t("keep"), "main") + btn("uncut", t("uncut"), "", p) : btn("ask", t("uncut"), "", p) + btn("uninstall", t("uninstall"), "", p)}</div></li>`;
+    }).join("") + `</ul>`;
     return o + `</section>`;
   }
   function country(c) { try { return new Intl.DisplayNames([LANGS[li]], { type: "region" }).of(c) || c; } catch (_) { return c || "?"; } }
@@ -239,13 +246,16 @@
     else if (a === "exit") act("check-exit");
     else if (a === "dns") act("settings", { which: "private-dns" });
     else if (a === "cut") act("isolate", { pkg: v, on: true });
-    else if (a === "uncut") act("isolate", { pkg: v, on: false });
+    else if (a === "ask") { sure = v; draw(); }
+    else if (a === "keep") { sure = ""; draw(); }
+    else if (a === "uncut") { sure = ""; act("isolate", { pkg: v, on: false }); }
     else if (a === "uninstall") act("uninstall", { pkg: v });
     else if (a === "allow") act("allow", { name: v, on: true });
     else if (a === "clear") act("clear");
   }
   async function change(e) {
     if (e.target.type === "file") { const f = e.target.files[0]; if (f) act("tunnel-save", { conf: f.size > 20000 ? "" : await f.text() }); }
+    else if (e.target.dataset.act === "autocut") act("auto-cut", { on: e.target.checked });
     else if (e.target.dataset.act === "filter") act("tunnel-filter", { on: e.target.checked });
   }
   async function tick() {
