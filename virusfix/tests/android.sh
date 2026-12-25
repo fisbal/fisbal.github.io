@@ -3,7 +3,12 @@
 # pretends to be VirusFix (signed with another key), and checks that it is found by the scan and in the background.
 set -eu
 P=com.martinb.virusfix; mkdir -p shots; fail=0
-ui() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1 || true; adb exec-out cat /sdcard/u.xml 2>/dev/null || true; }
+raw() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1 || true; adb exec-out cat /sdcard/u.xml 2>/dev/null || true; }
+ui() { # what is on the screen; the test phone's own "Pixel Launcher isn't responding" window is closed first
+  local x b; x=$(raw)
+  if echo "$x" | grep -q "t responding"; then b=$(echo "$x" | tr '>' '\n' | grep -F 'text="Wait"' | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | grep -oE '[0-9]+' | tr '\n' ' ') || true
+    if [ -n "$b" ]; then set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)) >/dev/null; sleep 2; x=$(raw); fi; fi
+  echo "$x"; }
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
 tap() { # taps the first element whose text contains $1
   for i in 1 2 3 4 5 6 7 8; do
@@ -63,6 +68,10 @@ adb logcat -c; n=0
 for i in $(seq 1 10); do adb shell am force-stop $P; adb shell am start -W -n $P/com.martinb.shell.MainActivity >/dev/null; sleep 3; for k in 1 2 3 4 5 6 7 8; do if ui | grep -q "Clean up"; then n=$((n+1)); break; fi; sleep 1; done; done
 echo "note: self-repairs in these ten starts: $(adb logcat -d | grep -c 'VirusFix.*not ready')"
 [ $n = 10 ] && echo "ok   10 cold starts out of 10" || { echo "::error::$n cold starts out of 10"; fail=1; }
+# The window is recreated right after the start (here: another text size), before the page had loaded: it must not stay black.
+n=0; for i in 1 2 3 4 5 6; do adb shell am force-stop $P; adb shell "am start -n $P/com.martinb.shell.MainActivity >/dev/null; sleep 0.$((i+2)); settings put system font_scale 1.$i"; sleep 4; for k in 1 2 3 4 5 6 7 8; do if ui | grep -q "Clean up"; then n=$((n+1)); break; fi; sleep 1; done; done; adb shell settings put system font_scale 1.0
+echo "note: page loaded again after an empty restore: $(adb logcat -d | grep -c 'MBShell.*nothing to restore')"
+[ $n = 6 ] && echo "ok   the page is there after the window is recreated" || { echo "::error::black screen after the window is recreated ($n of 6)"; fail=1; }
 # The page's own process is stopped on purpose, as Android sometimes does right after an install: the app must open the page in a new one.
 adb root >/dev/null; adb wait-for-device; sleep 3; adb shell am force-stop $P; sleep 2; adb logcat -c; adb shell am start -n $P/com.martinb.shell.MainActivity >/dev/null
 for i in $(seq 1 100); do R=$(adb shell ps -A -o PID,NAME | grep "sandboxed_process" | awk '{print $1}' | tail -1); [ -n "$R" ] && break; done; adb shell kill -STOP $R
