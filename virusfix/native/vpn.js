@@ -183,24 +183,23 @@ async function judge(d, listed) {
   if (seen.size > 5000) seen.clear();
   return out;
 }
-let looking = false;
-async function look() {
-  if (looking || !WIN || !D.hostListed) return;
-  looking = true;
-  try {
-    const d = parse(await ps(LOOK));
-    if (!d) return;
-    for (const h of await judge(d, D.hostListed)) {
-      let e = S.events.find((x) => x.name === h.name && x.pkg === h.path);
-      const fresh = !e, again = e && Date.now() - e.t < 10 * 60000;
-      if (!e) { e = { name: h.name, pkg: h.path, app: h.app, browser: h.browser, first: Date.now(), n: 0, by: "list" }; }
-      e.connected = h.connected; if (!again) e.n++; e.t = Date.now();
-      S.events = [e].concat(S.events.filter((x) => x !== e)).slice(0, 60);
-      if (fresh && D.notify) D.notify(h);
-      if (fresh && D.send) D.send({ type: "vpn", events: S.events.slice(0, 60) });
-    }
-    save();
-  } finally { looking = false; }
+let looking = null;
+/** One look at a time: a second caller waits for the one that is running. */
+function look() { return looking || (looking = lookOnce().finally(() => { looking = null; })); }
+async function lookOnce() {
+  if (!WIN || !D.hostListed) return;
+  const d = parse(await ps(LOOK));
+  if (!d) return;
+  for (const h of await judge(d, D.hostListed)) {
+    let e = S.events.find((x) => x.name === h.name && x.pkg === h.path);
+    const fresh = !e, again = e && Date.now() - e.t < 10 * 60000;
+    if (!e) { e = { name: h.name, pkg: h.path, app: h.app, browser: h.browser, first: Date.now(), n: 0, by: "list" }; }
+    e.connected = h.connected; if (!again) e.n++; e.t = Date.now();
+    S.events = [e].concat(S.events.filter((x) => x !== e)).slice(0, 60);
+    if (fresh && D.notify) D.notify(h);
+    if (fresh && D.send) D.send({ type: "vpn", events: S.events.slice(0, 60) });
+  }
+  save();
 }
 function schedule() {
   clearInterval(timer); timer = null;

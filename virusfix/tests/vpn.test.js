@@ -44,7 +44,7 @@ const CONF = `[Interface]\r\nPrivateKey = ${key(1)}\r\nAddress = 10.2.0.2/32\r\n
   console.log(run("Get-DnsClientServerAddress | Format-Table -Auto | Out-String; Resolve-DnsName example.com -Type A | Out-String; try { Resolve-DnsName isitblocked.org -ErrorAction Stop | Out-String; 'NOT BLOCKED' } catch { 'refused: ' + $_ }"));
   console.log(run("ping -n 1 example.com | Out-String; Get-DnsClientCache | Select-Object -First 12 Entry,Name,Type,Status,Data | Format-Table -Auto | Out-String"));
   const raw = await T.ps(T.LOOK); console.log("look", raw.length, raw.slice(0, 600));
-  await T.look();
+  await T.look(); await T.look(); // the first may be the one the Guard started before the look-up
   s = await V.handle("vpn-get");
   console.log("spider", JSON.stringify(s.events), notes);
   assert(s.events.some((e) => e.name === "example.com"), "the Spider sees a listed name");
