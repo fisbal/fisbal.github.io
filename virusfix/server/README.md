@@ -16,9 +16,9 @@ Optional sign-in with email and password, and an email to the owner when someone
    - read and write: Project settings, Database, Auth config, Edge Functions, Edge function secrets, Organization projects
    - read only: Organizations, Projects (account-wide, if offered), API keys
 2. Choose the mailbox that sends. With Gmail: a new address only for VirusFix, 2-Step Verification on, then an app password.
-3. In this repository, Settings, Secrets and variables, Actions, add `SUPABASE_ACCESS_TOKEN`, `VF_SMTP_USER` (the address) and `VF_SMTP_PASS` (the app password). For another service, also `VF_SMTP_HOST` and `VF_SMTP_FROM`; it must accept port 465.
-4. Run the workflow "VirusFix account server". It prints the two public values for `account-config.js`.
-5. Fill in `account-config.js`, with the name and contact of the person in charge of personal information.
+3. In this repository, Settings, Secrets and variables, Actions, add `SUPABASE_ACCESS_TOKEN`, `VF_SMTP_PASS` (the app password), and `VF_SMTP_USER` (the address) if it is not virusfix.os@gmail.com. For another service, also `VF_SMTP_HOST` and `VF_SMTP_FROM`; it must accept port 465.
+4. Run the workflow "VirusFix account server". It prints the two public values for `account-config.js`, then sends real test emails to an alias of the sending mailbox and deletes the test account.
+5. Fill in `account-config.js`, with the title and contact of the person in charge of personal information.
 6. Delete the access token at Supabase once it works. A later update needs a new one.
 
 Never put the token, the app password or a `sb_secret_` key in a file here: this repository is public.
@@ -44,4 +44,4 @@ To be read and completed by the person in charge. This is a working document, no
 | Main risks | Password reuse (12 characters at least, sign-in limits), stolen session (cannot switch off, sign out or delete without the password; can only send fixed texts to the owner), leaked server key (kept as a secret, function only) |
 | Deletion | In the app, at once |
 | If something leaks | Write it in a register, judge the risk of serious harm, and if there is one tell the Commission d'accès à l'information and the people concerned promptly |
-| Left to do | Name the person in charge, accept the provider's data agreement, have a lawyer read the policy before selling |
+| Left to do | Accept the provider's data agreement, have a lawyer read the policy before selling |

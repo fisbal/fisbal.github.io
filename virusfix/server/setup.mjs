@@ -1,11 +1,11 @@
 // Creates or updates the VirusFix account server at Supabase. Run by .github/workflows/virusfix-server.yml, started by
-// hand. It needs four repository secrets (see README.md here) and prints none of them. Safe to run again.
+// hand. It needs two repository secrets (see README.md here) and prints none of them. Safe to run again.
 import { readFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 
 const E = process.env, API = "https://api.supabase.com/v1", NAME = "virusfix", REGION = "ca-central-1";
 const need = (k) => { const v = (E[k] || "").trim(); if (!v) { console.error(`The repository secret ${k} is missing.`); process.exit(1); } return v; };
-const TOKEN = need("SUPABASE_ACCESS_TOKEN"), HOST = (E.VF_SMTP_HOST || "").trim() || "smtp.gmail.com", USER = need("VF_SMTP_USER"), PASS = need("VF_SMTP_PASS").replace(HOST === "smtp.gmail.com" ? /\s/g : /$^/, ""), FROM = (E.VF_SMTP_FROM || "").trim() || USER;
+const TOKEN = need("SUPABASE_ACCESS_TOKEN"), HOST = (E.VF_SMTP_HOST || "").trim() || "smtp.gmail.com", USER = (E.VF_SMTP_USER || "").trim() || "virusfix.os@gmail.com", PASS = need("VF_SMTP_PASS").replace(HOST === "smtp.gmail.com" ? /\s/g : /$^/, ""), FROM = (E.VF_SMTP_FROM || "").trim() || USER;
 const here = (f) => new URL(f, import.meta.url), wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
 
 async function api(method, path, body) {
@@ -56,3 +56,19 @@ const keys = await api("GET", at + "/api-keys"), pub = (keys.find((k) => k.type 
 const probe = await fetch(`https://${ref}.supabase.co/functions/v1/account`, { method: "POST", headers: { apikey: pub, "content-type": "application/json" }, body: "{}" });
 if (probe.status !== 401) throw new Error("The function does not answer as expected: " + probe.status);
 console.log(`\nPublic values for virusfix/account-config.js (safe to show):\n  url: "https://${ref}.supabase.co"\n  key: "${pub}"`);
+
+// A real warning, from sign-in to mailbox, with a throwaway account on an alias of the sending mailbox. Deleted at the end.
+const secret = (await api("GET", at + "/api-keys?reveal=true")).filter((k) => k.type === "secret" || k.name === "service_role").sort((a) => (a.type === "secret" ? -1 : 1))[0].api_key;
+if (E.GITHUB_ACTIONS) console.log("::add-mask::" + secret);
+const to = USER.replace("@", "+test@"), password = randomBytes(24).toString("base64url"), base = `https://${ref}.supabase.co`;
+const call = async (path, key, body, token) => { const r = await fetch(base + path, { method: "POST", headers: { apikey: key, "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body) }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(`Test, ${path.split("?")[0]} ${body.op || ""}: ${r.status} ${String(d.error_code || d.error || d.msg || "").slice(0, 200)}`); return d; };
+const user = await call("/auth/v1/admin/users", secret, { email: to, password, email_confirm: true }, secret.startsWith("eyJ") ? secret : "");
+try {
+  const token = (await call("/auth/v1/token?grant_type=password", pub, { email: to, password })).access_token, fn = (op, more) => call("/functions/v1/account", pub, { op, device: "Test", zone: "America/Toronto", ...more }, token);
+  await fn("on"); const w = await fn("warn", { kind: "protection_off" }); if (!w.enabled) throw new Error("Test: the warnings did not stay on.");
+  console.log("Real warning emails accepted by the mail server.");
+  await call("/auth/v1/recover", pub, { email: to }); console.log("Real code email accepted by the mail server.");
+} finally {
+  const r = await fetch(`${base}/auth/v1/admin/users/${user.id}`, { method: "DELETE", headers: { apikey: secret, "content-type": "application/json", ...(secret.startsWith("eyJ") ? { authorization: "Bearer " + secret } : {}) }, body: "{}" });
+  console.log(r.ok ? "Test account deleted." : "The test account could not be deleted: " + r.status);
+}
