@@ -1,4 +1,4 @@
-/* VirusFix VPN screen: window.VFVpn.mount(element, { lang }) draws it, window.VFVpn.unmount() stops it.
+/* VirusFix VPN screen: window.VFVpn.mount(element, { lang, owner }) draws it, window.VFVpn.unmount() stops it.
    Everything shown comes from the state the device reports (VirusFixVpnBridge.java, native/vpn.js). */
 (function () {
   "use strict";
@@ -64,6 +64,9 @@
     cut: ["Cut it off", "La couper", "Cortarla", "Cortar", "Trennen"], uncut: ["Let it connect", "La laisser se connecter", "Dejarla conectar", "Deixar conectar", "Wieder verbinden"],
     cutNote: ["Cut off while the Guard is on: it gets no site address. Uninstalling is the full solution.", "Coupée tant que le Guard est actif : elle n'obtient aucune adresse de site. La désinstaller est la solution complète.", "Cortada mientras el Guard está activo: no recibe direcciones de sitios. Desinstalarla es la solución completa.", "Cortado enquanto o Guard está ativo: não recebe endereços de sites. Desinstalar é a solução completa.", "Getrennt, solange der Guard an ist: Sie erhält keine Seitenadressen. Deinstallieren ist die vollständige Lösung."],
     autoCut: ["Cut off an app by itself after 3 dangerous calls", "Couper une app toute seule après 3 appels dangereux", "Cortar una app automáticamente tras 3 llamadas peligrosas", "Cortar um app automaticamente após 3 chamadas perigosas", "Eine App nach 3 gefährlichen Aufrufen automatisch trennen"],
+    whyOff: ["Turn off the Guard", "Couper le Guard", "Apagar el Guard", "Desligar o Guard", "Den Guard ausschalten"],
+    whyLet: ["Let a blocked app or site connect", "Laisser une app ou un site bloqué se connecter", "Dejar conectar una app o un sitio bloqueado", "Deixar conectar um app ou site bloqueado", "Eine blockierte App oder Seite zulassen"],
+    whyAuto: ["Stop cutting off dangerous apps", "Ne plus couper les apps dangereuses", "No cortar más las apps peligrosas", "Parar de cortar apps perigosos", "Gefährliche Apps nicht mehr trennen"],
     sure: ["If you let {app} connect, VirusFix won't cut it off again by itself, and what it does is your choice. Dangerous sites stay blocked.", "Si tu laisses {app} se connecter, VirusFix ne la coupera plus tout seul et ce qu'elle fait relève de ton choix. Les sites dangereux restent bloqués.", "Si dejas conectar {app}, VirusFix no la cortará de nuevo por sí solo y lo que haga es tu decisión. Los sitios peligrosos siguen bloqueados.", "Se você deixar {app} conectar, o VirusFix não o cortará de novo sozinho, e o que ele fizer é escolha sua. Os sites perigosos continuam bloqueados.", "Wenn du {app} verbindest, trennt VirusFix sie nicht mehr automatisch; was sie tut, ist deine Entscheidung. Gefährliche Seiten bleiben blockiert."],
     keep: ["Keep it cut off", "La garder coupée", "Mantenerla cortada", "Manter cortado", "Getrennt lassen"],
     cutApps: ["Cut-off apps", "Apps coupées", "Apps cortadas", "Apps cortados", "Getrennte Apps"],
@@ -89,6 +92,7 @@
     appleTitle: ["Turn on the Guard in Apple's settings", "Active le Guard dans les réglages Apple", "Activa el Guard en los ajustes de Apple", "Ative o Guard nos ajustes da Apple", "Schalte den Guard in Apples Einstellungen ein"]
   };
   const ERR = {
+    denied: ["Not changed: the owner did not confirm.", "Rien changé : le propriétaire n'a pas confirmé.", "Nada cambió: el dueño no confirmó.", "Nada mudou: o dono não confirmou.", "Nichts geändert: Der Besitzer hat nicht bestätigt."],
     cancelled: ["You did not approve the Windows question, so nothing changed.", "Tu n'as pas accepté la question de Windows : rien n'a changé.", "No aprobaste la pregunta de Windows: nada cambió.", "Você não aprovou a pergunta do Windows: nada mudou.", "Du hast die Windows-Abfrage nicht bestätigt: Nichts wurde geändert."],
     refused: ["Android did not allow the VPN. Check whether another VPN is set to “Always on”.", "Android n'a pas autorisé le VPN. Vérifie si un autre VPN est réglé sur « Toujours activé ».", "Android no permitió la VPN. Revisa si otra VPN está en «Siempre activa».", "O Android não permitiu a VPN. Veja se outra VPN está como “Sempre ativa”.", "Android hat das VPN nicht erlaubt. Prüfe, ob ein anderes VPN auf „Immer an“ steht."],
     "bad-file": ["This is not a complete WireGuard file. Download it again from your provider.", "Ce n'est pas un fichier WireGuard complet. Télécharge-le à nouveau chez ton fournisseur.", "No es un archivo WireGuard completo. Descárgalo de nuevo de tu proveedor.", "Este não é um arquivo WireGuard completo. Baixe de novo no seu provedor.", "Das ist keine vollständige WireGuard-Datei. Lade sie erneut bei deinem Anbieter."],
@@ -102,6 +106,7 @@
 
   const PROFILE = "https://fisbal.github.io/virusfix/vpn/virusfix-guard.mobileconfig";
   let root = null, li = 0, timer = null, S = null, asking = "", sure = "", shown = "", lastRefused = 0, gen = 0;
+  let owner = null; // asks the owner of the phone to prove it is them: resolves to true or false
   const t = (k, v) => { let s = (T[k] || ERR[k] || [k])[li]; for (const n in v || {}) s = s.split("{" + n + "}").join(v[n]); return s; };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -230,14 +235,16 @@
     try { const r = await call(op, p); if (mine !== gen) return; S = r; } catch (_) { if (S) { S.busy = ""; S.error = "failed"; } }
     draw();
   }
+  /** Weakens the protection: only once the app has checked that it is the owner (on a PC, native/main.js asks). */
+  async function weaken(why, op, p) { const mine = gen; if (owner && !(await owner(t(why)))) { if (mine === gen) { shown = ""; draw(); } return; } if (mine === gen) await act(op, p); }
   function turnOn(what) { if (!S.consent) { asking = what; draw(); root.querySelector("[data-act=agree]").focus(); } else act(what + "-on"); }
 
   function click(e) {
     const b = e.target.closest("[data-act]"); if (!b || !root.contains(b)) return;
     const a = b.dataset.act, v = b.dataset.v;
-    if (a === "guard") S.guard.on ? act("guard-off") : turnOn("guard");
+    if (a === "guard") S.guard.on ? weaken("whyOff", "guard-off") : turnOn("guard");
     else if (a === "tunnel") S.tunnel.state !== "off" ? act("tunnel-off") : turnOn("tunnel");
-    else if (a === "agree") { const w = asking; asking = ""; act("consent").then(() => act(w + "-on")); }
+    else if (a === "agree") { const w = asking; asking = ""; act("consent").then(() => act(w + "-on")); root.scrollIntoView({ block: "start" }); }
     else if (a === "disagree") { asking = ""; draw(); }
     else if (a === "pick") root.querySelector("input[type=file]").click();
     else if (a === "save") act("tunnel-save", { conf: root.querySelector("textarea").value });
@@ -248,14 +255,14 @@
     else if (a === "cut") act("isolate", { pkg: v, on: true });
     else if (a === "ask") { sure = v; draw(); }
     else if (a === "keep") { sure = ""; draw(); }
-    else if (a === "uncut") { sure = ""; act("isolate", { pkg: v, on: false }); }
+    else if (a === "uncut") { sure = ""; weaken("whyLet", "isolate", { pkg: v, on: false }); }
     else if (a === "uninstall") act("uninstall", { pkg: v });
-    else if (a === "allow") act("allow", { name: v, on: true });
+    else if (a === "allow") weaken("whyLet", "allow", { name: v, on: true });
     else if (a === "clear") act("clear");
   }
   async function change(e) {
     if (e.target.type === "file") { const f = e.target.files[0]; if (f) act("tunnel-save", { conf: f.size > 20000 ? "" : await f.text() }); }
-    else if (e.target.dataset.act === "autocut") act("auto-cut", { on: e.target.checked });
+    else if (e.target.dataset.act === "autocut") e.target.checked ? act("auto-cut", { on: true }) : weaken("whyAuto", "auto-cut", { on: false });
     else if (e.target.dataset.act === "filter") act("tunnel-filter", { on: e.target.checked });
   }
   async function tick() {
@@ -268,6 +275,7 @@
 
   function mount(el, o) {
     unmount();
+    owner = (o && o.owner) || null;
     root = el; shown = ""; lastRefused = -1; asking = "";
     const l = String((o && o.lang) || document.documentElement.lang || navigator.language || "en").slice(0, 2);
     li = Math.max(0, LANGS.indexOf(l));

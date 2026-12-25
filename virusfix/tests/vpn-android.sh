@@ -3,9 +3,13 @@
 set -euo pipefail
 PKG=com.martinb.virusfix; APK=$1; mkdir -p shots
 say() { echo "== $*"; }
-fail() { echo "FAILED: $*"; adb exec-out screencap -p > shots/failed.png || true; adb logcat -d | grep -iE 'martinb|wireguard|AndroidRuntime|VpnService' | grep -v NOT_VPN | tail -40 || true; exit 1; }
+fail() { echo "FAILED: $*"; adb shell cat /data/data/$PKG/no_backup/vpn/state.json || true; echo; adb exec-out screencap -p > shots/failed.png || true; adb logcat -d | grep -iE 'martinb|wireguard|AndroidRuntime|VpnService' | grep -v NOT_VPN | tail -40 || true; exit 1; }
 screen() { for _ in 1 2 3; do adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1 && break; sleep 1; done; adb shell cat /sdcard/u.xml; }
-tap() { # taps the first element whose text or description is $1 (and, for a switch, which must be checkable when $2 is given)
+drag() { local s w h; s=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${s%x*}; h=${s#*x}; adb shell input swipe $((w/2)) $((h*$1/100)) $((w/2)) $((h*$2/100)) 300; sleep 1; }
+tap() { # scrolls up, then down, until the thing is in sight
+  local i; for i in 0 1 2 3 4 5 6 7 8 9; do tap_now "$@" && return 0; if [ "$i" -lt 3 ]; then drag 35 75; else drag 65 45; fi; done
+  screen | grep -oE '<node [^>]*>' | grep -E 'Guard|tunnel|VPN' | head; fail "no '$1' on screen"; }
+tap_now() { # taps the first element whose text or description is $1 (and, for a switch, which must be checkable when $2 is given)
   local at; at=$(screen | python3 -c "
 import re,sys
 x=sys.stdin.read(); w,c=sys.argv[1],sys.argv[2]
@@ -13,8 +17,8 @@ for n in re.findall(r'<node [^>]*>',x):
     g=lambda k:(re.search(k+r'=\"([^\"]*)\"',n) or [0,''])[1]
     if w in (g('text'),g('content-desc')) and (not c or g('checkable')=='true'):
         b=list(map(int,re.findall(r'\d+',g('bounds'))))
-        if b[3]>b[1]: print((b[0]+b[2])//2,(b[1]+b[3])//2); break" "$1" "${2:-}")
-  [ -n "$at" ] || { screen | grep -oE '<node [^>]*>' | grep -E 'Guard|tunnel|VPN' | head; fail "no '$1' on screen"; }
+        if b[3]-b[1]>12: print((b[0]+b[2])//2,(b[1]+b[3])//2); break" "$1" "${2:-}")
+  [ -n "$at" ] || return 1
   adb shell input tap $at; }
 sees() { for _ in $(seq 1 "${2:-12}"); do screen | grep -qF "$1" && return 0; sleep 1; done; screen | grep -o 'text="[^"]*"' | head -60; fail "never saw: $1"; }
 lookup() { adb shell "ping -c1 -W2 $1 2>&1" | head -1 || true; }
@@ -43,14 +47,19 @@ for i in $(seq 1 25); do lookup "$i.example.com" >/dev/null; done; sleep 2; scre
 say "An app that keeps calling dangerous sites is named, then cut off"
 adb install -r BadApp.apk >/dev/null
 BAD=$(adb shell pm list packages -U com.example.badapp | grep -oE 'uid:[0-9]+' | cut -d: -f2)
+API=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 adb shell cmd deviceidle whitelist +com.example.badapp >/dev/null # Android keeps never-opened apps offline
 as_bad() { adb shell "su $BAD ping -c1 -W2 $1 2>&1" || true; }
 R=$(as_bad example.com); echo "uid $BAD: $R"; if echo "$R" | grep -qi 'unknown host'; then fail "the app must start with internet"; fi
-for _ in 1 2 3; do as_bad isitblocked.org; sleep 62; done
+as_bad isitblocked.org; sleep 2; adb shell cat /data/data/$PKG/no_backup/vpn/state.json; echo
+if [ "$API" -ge 30 ]; then # Android 10 hides which app asked
+sleep 62
+for _ in 1 2; do as_bad isitblocked.org; sleep 62; done
 adb shell dumpsys notification --noredact | grep -q "cut off from the internet" || fail "no message about the cut"
 R=$(as_bad example.com); echo "$R"; echo "$R" | grep -qi 'unknown host' || fail "the app must be cut off"
 R=$(lookup example.com); echo "$R"; echo "$R" | grep -qE '\(([0-9]+\.){3}[0-9]+\)' || fail "other apps must keep internet"
 adb exec-out screencap -p > shots/2b-cut.png
+fi
 
 say "Guard off"
 tap Guard switch

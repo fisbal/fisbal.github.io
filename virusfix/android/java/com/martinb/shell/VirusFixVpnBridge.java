@@ -220,7 +220,7 @@ public final class VirusFixVpnBridge {
             VpnStore.put(g, "noNetwork", s.noNetwork);
         }
         VpnStore.put(g, "bypass", VirusFixVpnService.privateDnsBypass(activity));
-        VpnStore.put(g, "names", Build.VERSION.SDK_INT >= 29); // can it say which app asked
+        VpnStore.put(g, "names", VirusFixVpnService.NAMES); // can it say which app asked
         String conf = store.conf();
         VpnStore.put(t, "saved", !conf.isEmpty());
         VpnStore.put(t, "everything", VpnPackets.coversEverything(conf));

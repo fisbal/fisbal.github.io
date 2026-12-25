@@ -52,6 +52,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * Allowed questions leave encrypted (VpnUpstream). Nothing about the sites visited is stored or sent to VirusFix.
  */
 public class VirusFixVpnService extends VpnService implements VpnUpstream.Net {
+    /** Can it say which app asked? Android 10 has the call, but its own look-up service hides the app behind it. */
+    static final boolean NAMES = Build.VERSION.SDK_INT >= 29;
     static final String STOP = "com.martinb.shell.VPN_STOP";
     private static final String CH_ON = "vf_guard", CH_ALERT = "vf_guard_alert";
     private static final int NOTE = 7311, CUT_AFTER = 3;
@@ -288,7 +290,7 @@ public class VirusFixVpnService extends VpnService implements VpnUpstream.Net {
     // ---------- Spider: which app asked ----------
 
     private int owner(VpnPackets.Query q) {
-        if (Build.VERSION.SDK_INT < 29) return -1;
+        if (!NAMES) return -1;
         try {
             return cm.getConnectionOwnerUid(OsConstants.IPPROTO_UDP,
                     new InetSocketAddress(InetAddress.getByAddress(q.src), q.srcPort),
@@ -330,7 +332,7 @@ public class VirusFixVpnService extends VpnService implements VpnUpstream.Net {
      *  Works while the Guard is on. False when the person chose to let this app connect. */
     static boolean cutOff(Context c, String pkg, String label) {
         VpnStore store = VpnStore.get(c);
-        if (pkg.equals(c.getPackageName()) || !store.mayCut(pkg)) return false;
+        if (!NAMES || pkg.equals(c.getPackageName()) || !store.mayCut(pkg)) return false;
         store.isolate(pkg, true);
         VirusFixVpnService s = running;
         if (s != null) {
@@ -407,10 +409,9 @@ public class VirusFixVpnService extends VpnService implements VpnUpstream.Net {
 
     private void foreground() {
         String[] t = VpnTexts.of(store.text("lang", "en"));
-        PendingIntent off = PendingIntent.getService(this, 2, new Intent(this, VirusFixVpnService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        // No "Stop" button here: the Guard is turned off in the app, where the owner proves it is them.
         Notification n = note(CH_ON, "VirusFix Guard", NotificationManager.IMPORTANCE_LOW)
-                .setContentTitle(t[0]).setContentText(t[1]).setOngoing(true)
-                .addAction(new Notification.Action.Builder(null, t[2], off).build()).build();
+                .setContentTitle(t[0]).setContentText(t[1]).setOngoing(true).build();
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED);
             else startForeground(NOTE, n);

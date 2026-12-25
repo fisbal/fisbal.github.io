@@ -36,12 +36,14 @@ function load() {
 function save() { try { fs.mkdirSync(D.dir, { recursive: true }); fs.writeFileSync(file(), JSON.stringify(S)); } catch (_) {} }
 
 /* ------------------------------- PowerShell ------------------------------- */
+// Started from PowerShell 7, its own modules would be offered to Windows' PowerShell, which cannot load them.
+const ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== "psmodulepath"));
 const b64 = (s) => Buffer.from(s, "utf16le").toString("base64");
 const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 function ps(script, timeout) {
   return new Promise((resolve) => execFile("powershell.exe",
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", b64("$ProgressPreference='SilentlyContinue';" + script)],
-    { timeout: timeout || 60000, windowsHide: true, maxBuffer: 8 * 1048576 }, (e, out) => resolve(String(out || ""))));
+    { env: ENV, timeout: timeout || 60000, windowsHide: true, maxBuffer: 8 * 1048576 }, (e, out) => resolve(String(out || ""))));
 }
 function parse(out) {
   const i = out.lastIndexOf("@@VF "); if (i < 0) return null;
@@ -257,7 +259,7 @@ async function tunnelOn() {
 icacls $d /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
 ${REMOVE}
 $f = Join-Path $d '${NAME}.conf'; Copy-Item -LiteralPath ${q(tmp)} -Destination $f -Force
-if ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash -ne '${hash}') { Remove-Item $f; throw 'changed' }
+if ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($f))).Replace('-', '') -ne '${hash}') { Remove-Item $f; throw 'changed' }
 Start-Process -FilePath ${q(WG)} -ArgumentList '/installtunnelservice',('"' + $f + '"') -Wait
 for ($k = 0; $k -lt 120 -and (Get-Service -Name 'WireGuardTunnel$${NAME}' -ErrorAction SilentlyContinue).Status -ne 'Running'; $k++) { Start-Sleep -Milliseconds 250 }
 if ((Get-Service -Name 'WireGuardTunnel$${NAME}').Status -ne 'Running') { throw 'service' }`);

@@ -54,7 +54,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { api: [29, 34] }
+      matrix: { api: [29, 30, 34] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -84,6 +84,15 @@ jobs:
           target: google_apis
           disable-animations: true
           script: bash virusfix/tests/vpn-android.sh VirusFix.apk
+      - name: Small copies of the screens in the log
+        if: always()
+        run: |
+          pip install --quiet --break-system-packages pillow
+          python3 -c "
+          import base64,glob,io
+          from PIL import Image
+          for f in sorted(glob.glob('shots/*.png')):
+              i=Image.open(f).convert('RGB'); i.thumbnail((400,800)); b=io.BytesIO(); i.save(b,'WEBP',quality=60); print('@@SHOT',f,base64.b64encode(b.getvalue()).decode())"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "shots-${{ matrix.api }}", path: shots, retention-days: 7 }
