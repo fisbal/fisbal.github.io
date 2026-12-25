@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
@@ -93,7 +94,8 @@ public class MainActivity extends Activity {
     private Uri cameraPhoto;
     private Updater updater;
     private LinearLayout updateStrip;
-    private TextView updateText;
+    private TextView updateText, updateGo;
+    private boolean updateShown = false;
     private boolean updateSilent;
 
     @Override
@@ -140,7 +142,13 @@ public class MainActivity extends Activity {
         // The app updates itself: checks for a new version now and every 6 hours.
         String testFeed = Updater.testFeed(getIntent());
         updater = new Updater(this, testFeed != null ? testFeed : cfg.optString("update", ""),
-                testFeed != null && getIntent().getBooleanExtra("mbUpdateAuto", false), this::showUpdateReady);
+                testFeed != null && getIntent().getBooleanExtra("mbUpdateAuto", false), new Updater.Listener() {
+            @Override public void onReady(String version, boolean silent) { showUpdateReady(version, silent); }
+            @Override public void onConfirm(Intent screen) {
+                try { startActivity(screen); } catch (Exception e) { updater.stopped(Updater.NO_ANSWER); }
+            }
+            @Override public void onStopped(int why) { showUpdateStopped(why); }
+        });
         UpdateReceiver.updater = updater;
         updater.checkIfDue(true);
     }
@@ -168,8 +176,10 @@ public class MainActivity extends Activity {
         go.setBackgroundColor(GOLD);
         go.setPadding(dp(14), dp(7), dp(14), dp(7));
         go.setContentDescription("Mettre à jour maintenant");
-        go.setOnClickListener(v -> { updateText.setText("Installation…"); updater.install(); });
+        // no button while Android is installing: it comes back if the install stops (showUpdateStopped)
+        go.setOnClickListener(v -> { updateText.setText("Installation…"); go.setVisibility(View.GONE); updater.install(); });
         updateStrip.addView(go);
+        updateGo = go;
         return updateStrip;
     }
 
@@ -178,7 +188,25 @@ public class MainActivity extends Activity {
         updateText.setText(silent
                 ? "Version " + version + " prête. Elle s'installe toute seule quand tu quittes l'app."
                 : "Version " + version + " prête. Une touche suffit, tes données sont gardées.");
-        updateStrip.setVisibility(View.VISIBLE);
+        updateGo.setVisibility(View.VISIBLE);
+        updateShown = true;
+        placeUpdateStrip();
+    }
+
+    private void showUpdateStopped(int why) {
+        updateText.setText(why == PackageInstaller.STATUS_FAILURE_BLOCKED
+                ? "Android a bloqué l'installation. Vérifie le « Blocage automatique » dans les réglages de sécurité, puis réessaie."
+                : why == PackageInstaller.STATUS_FAILURE_STORAGE
+                ? "Pas assez de place sur le téléphone pour la mise à jour."
+                : why == PackageInstaller.STATUS_FAILURE_ABORTED || why == Updater.NO_ANSWER
+                ? "Mise à jour pas terminée. Touche le bouton, puis accepte la question d'Android."
+                : "Mise à jour impossible pour l'instant. Réessaie dans un moment.");
+        updateGo.setVisibility(View.VISIBLE);
+    }
+
+    /** Installing restarts the app: not offered while the page must keep running (a host's restart closes the table for all). */
+    private void placeUpdateStrip() {
+        updateStrip.setVisibility(updateShown && !(background && keepAlive) ? View.VISIBLE : View.GONE);
     }
 
     @Override
@@ -479,6 +507,7 @@ public class MainActivity extends Activity {
             keepTitle = title;
             keepText = text;
             if (!on) KeepAliveService.stop(MainActivity.this);
+            runOnUiThread(MainActivity.this::placeUpdateStrip);
         }
     }
 
@@ -620,7 +649,7 @@ public class MainActivity extends Activity {
         // set again on every return to the app, on the window and on the page view itself, so nothing can drop it
         if (keepOn) { getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); if (web != null) web.setKeepScreenOn(true); }
         if (immersive) applyImmersive();
-        if (updater != null) updater.checkIfDue(false);
+        if (updater != null) { updater.backInFront(); updater.checkIfDue(false); }
     }
 
     // Turning the phone (or coming back to the app turned another way) sometimes leaves the page laid out at the
@@ -652,6 +681,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (updater != null) updater.close();
         if (background) KeepAliveService.stop(this);
         if (voiceBridge != null) { voiceBridge.shutdown(); voiceBridge = null; }
         if (web != null) { web.destroy(); web = null; }

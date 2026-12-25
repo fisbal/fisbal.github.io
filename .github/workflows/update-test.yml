@@ -14,6 +14,13 @@ on:
         description: "App id (default: hub)"
         required: false
         default: "hub"
+  # A change to the Android updater: the app is built from the branch (nothing is published) and tested the same way.
+  pull_request:
+    paths:
+      - factory/android/app/src/main/java/com/martinb/shell/Update*.java
+      - factory/android/app/src/main/java/com/martinb/shell/MainActivity.java
+      - .github/scripts/android-update-test.sh
+      - .github/workflows/update-test.yml
   schedule:
     - cron: "23 9 * * 1"
 
@@ -21,11 +28,12 @@ permissions:
   contents: read
 
 env:
-  APP: ${{ github.event.inputs.app || 'hub' }}
+  APP: ${{ github.event.inputs.app || (github.event_name == 'pull_request' && 'tablegamesos') || 'hub' }}
   REL: https://github.com/${{ github.repository }}/releases/download
 
 jobs:
   windows:
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     steps:
       - name: Download the published app and its update.json
@@ -157,6 +165,7 @@ jobs:
             windows-update.log
 
   mac:
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
       - name: Download the published app and install it in a writable Applications folder
@@ -233,7 +242,27 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        if: github.event_name == 'pull_request'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        if: github.event_name == 'pull_request'
+        with:
+          gradle-version: "8.9"
+      - name: Build the app from this branch
+        if: github.event_name == 'pull_request'
+        run: |
+          pip install --quiet pillow
+          python3 factory/build.py source "$APP" src
+          python3 factory/build.py android "$APP" src build-android
+          cd build-android && gradle assembleRelease --no-daemon -q
+          mkdir -p ../feed && cp app/build/outputs/apk/release/app-release.apk ../feed/app.apk
+          python3 -c "import json,os;json.dump({'build':int(os.environ['GITHUB_RUN_NUMBER'])+1,'version':'test','apk':'http://10.0.2.2:8000/app.apk','apkSize':os.path.getsize('../feed/app.apk')},open('../feed/update.json','w'))"
+          cp ../feed/app.apk ../app.apk
       - name: Download the published app
+        if: github.event_name != 'pull_request'
         run: |
           curl -sSfL -o update.json "$REL/$APP-latest/update.json"; cat update.json
           curl -sSfL -o app.apk "$(python3 -c "import json;print(json.load(open('update.json'))['apk'])")"
@@ -242,6 +271,8 @@ jobs:
           d = json.load(open("update.json")); d["build"] += 1
           os.makedirs("feed", exist_ok=True); json.dump(d, open("feed/update.json", "w"))
           PY
+      - name: Find the package name
+        run: |
           sudo apt-get install -y -qq aapt >/dev/null 2>&1 || true
           echo "PKG=$(aapt dump badging app.apk | sed -n "s/package: name='\([^']*\)'.*/\1/p")" >> $GITHUB_ENV
       - name: Test on Android 14
