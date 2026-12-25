@@ -15,6 +15,8 @@ adb install -r main.apk
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS || true
 adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 8; shot 1-home
 want "First scan to do" "first screen"
+adb logcat -d | grep -E "VirusFix *:|chromium|Render|cr_" | grep -iE "not ready|crash|gone|error|hang" | tail -30
+[ $fail = 0 ] || { adb logcat -d | tail -150; adb shell ps -A | grep -iE "virusfix|webview"; exit 1; }
 tap "Scan my apps"; want "No threat found|app\(s\) to look at" "scan of a clean phone finishes"; shot 2-clean
 ui | grep -q "No threat found" && echo "ok   nothing reported on a clean phone" || { echo "::error::false alarm on a clean phone"; fail=1; }
 tap "Settings"; tap "See what works here"; want "Checks new apps" "limits screen"; adb shell input swipe 500 1700 500 500 300; sleep 1; tap "Test now"; want "checked in" "own test"; shot 3-limits
