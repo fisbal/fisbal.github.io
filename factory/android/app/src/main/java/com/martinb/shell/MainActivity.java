@@ -336,13 +336,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                 if (!antivirus) return false; // Android's own way: the app closes
-                if (view == web) {
-                    web = null;
-                    ViewGroup p = (ViewGroup) view.getParent();
-                    if (p != null) p.removeView(view);
-                    view.destroy();
-                    if (!isFinishing()) recreate();
-                }
+                newPage(view);
                 return true;
             }
 
@@ -399,6 +393,16 @@ public class MainActivity extends Activity {
                 openOutside(Uri.parse(url));
             }
         });
+    }
+
+    /** VirusFix OS only: gives up a page whose process ended or can't be ended, and opens a new window with a new page. */
+    void newPage(WebView view) {
+        if (view != web) return;
+        web = null;
+        ViewGroup p = (ViewGroup) view.getParent();
+        if (p != null) p.removeView(view);
+        view.destroy();
+        if (!isFinishing()) recreate();
     }
 
     /** True when the page asks for pictures (accept="image/*", or nothing said). */
