@@ -178,6 +178,22 @@ final class VpnPackets {
         return a;
     }
 
+    /** Android keeps answers for as long as they say. Never longer than this, so an app that is cut off loses the
+     *  sites it had just looked up as well. Our own copy still answers at once in the meantime. */
+    static final int KEEP = 30;
+    static void shorten(byte[] d) {
+        try {
+            int o = 12;
+            for (int i = 0; i < u16(d, 4); i++) o = skipName(d, o) + 4;
+            int records = u16(d, 6) + u16(d, 8);
+            for (int i = 0; i < records; i++) {
+                o = skipName(d, o);
+                if (u16(d, o + 4) != 0 || u16(d, o + 6) > KEEP) { put16(d, o + 4, 0); put16(d, o + 6, KEEP); }
+                o += 10 + u16(d, o + 8);
+            }
+        } catch (ArrayIndexOutOfBoundsException ignored) { }
+    }
+
     private static int skipName(byte[] d, int o) {
         while (true) {
             int n = d[o] & 255;

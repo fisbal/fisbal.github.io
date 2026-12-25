@@ -65,6 +65,11 @@ public class VpnPacketsTest {
         a[o + 12] = 1;
         ok(!VpnPackets.readAnswer(a).nullAddress, "a real address");
 
+        VpnPackets.shorten(a);
+        ok(VpnPackets.readAnswer(a).ttl == 30 && a[o + 12] == 1, "answers live 30 s at most");
+        a[o + 9] = 5; VpnPackets.shorten(a);
+        ok(VpnPackets.readAnswer(a).ttl == 5, "a shorter life stays");
+
         // Same keys as hostKeys() in shield.js.
         ok(VpnPackets.hostKeys("a.b.shop.co.uk").equals(Arrays.asList("a.b.shop.co.uk", "b.shop.co.uk", "shop.co.uk")), "keys co.uk");
         ok(VpnPackets.hostKeys("www.evil.com").equals(Arrays.asList("evil.com")), "keys www");

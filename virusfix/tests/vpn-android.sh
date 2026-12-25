@@ -55,7 +55,7 @@ R=$(as_bad example.com); echo "uid $BAD: $R"; if echo "$R" | grep -qi 'unknown h
 as_bad isitblocked.org; sleep 2; adb shell cat /data/data/$PKG/no_backup/vpn/state.json; echo
 if [ "$API" -ge 30 ]; then # Android 10 hides which app asked
 sleep 62
-for _ in 1 2; do as_bad isitblocked.org; sleep 62; done
+for _ in 1 2; do as_bad isitblocked.org; sleep 62; done # and Android forgets the addresses it knew (30 s)
 adb shell dumpsys notification --noredact | grep -q "cut off from the internet" || fail "no message about the cut"
 R=$(as_bad example.com); echo "$R"; echo "$R" | grep -qi 'unknown host' || fail "the app must be cut off"
 R=$(lookup example.com); echo "$R"; echo "$R" | grep -qE '\(([0-9]+\.){3}[0-9]+\)' || fail "other apps must keep internet"

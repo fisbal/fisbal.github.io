@@ -276,6 +276,7 @@ public class VirusFixVpnService extends VpnService implements VpnUpstream.Net {
             caught(q.name, uid, r.by);
             return VpnPackets.refuse(q, 3);
         }
+        if (a != null) VpnPackets.shorten(r.dns);
         if (a != null && a.ttl > 0 && (a.rcode == 0 || a.rcode == 3)) {
             Kept k = new Kept();
             k.dns = r.dns;
