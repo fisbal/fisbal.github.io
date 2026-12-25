@@ -13,11 +13,12 @@ tap_now() { # taps the first element whose text or description is $1 (and, for a
   local at; at=$(screen | python3 -c "
 import re,sys
 x=sys.stdin.read(); w,c=sys.argv[1],sys.argv[2]
+low=max(map(int,re.findall(r'bounds=\"\[\d+,\d+\]\[\d+,(\d+)\]',x)),default=0)*(1 if w=='VPN' else .87) # lower is the app's bottom bar
 for n in re.findall(r'<node [^>]*>',x):
     g=lambda k:(re.search(k+r'=\"([^\"]*)\"',n) or [0,''])[1]
     if w in (g('text'),g('content-desc')) and (not c or g('checkable')=='true'):
         b=list(map(int,re.findall(r'\d+',g('bounds'))))
-        if b[3]-b[1]>12: print((b[0]+b[2])//2,(b[1]+b[3])//2); break" "$1" "${2:-}")
+        if b[3]-b[1]>12 and (b[1]+b[3])/2<low: print((b[0]+b[2])//2,(b[1]+b[3])//2); break" "$1" "${2:-}")
   [ -n "$at" ] || return 1
   adb shell input tap $at; }
 sees() { for _ in $(seq 1 "${2:-12}"); do screen | grep -qF "$1" && return 0; sleep 1; done; screen | grep -o 'text="[^"]*"' | head -60; fail "never saw: $1"; }
