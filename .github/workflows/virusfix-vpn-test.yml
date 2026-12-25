@@ -62,7 +62,8 @@ jobs:
           wg genkey > s.key; wg genkey > p.key
           echo "PHONE_PUB=$(wg pubkey < p.key)" >> "$GITHUB_ENV"
           sudo ip link add wgvf type wireguard
-          sudo wg set wgvf listen-port 51820 private-key s.key peer "$(wg pubkey < p.key)" allowed-ips 10.9.0.2/32
+          sudo install -m 600 s.key /etc/wireguard/s.key # Ubuntu lets wg read keys only there
+          sudo wg set wgvf listen-port 51820 private-key /etc/wireguard/s.key peer "$(wg pubkey < p.key)" allowed-ips 10.9.0.2/32
           sudo ip addr add 10.9.0.1/24 dev wgvf && sudo ip link set wgvf up
           sudo sysctl -q net.ipv4.ip_forward=1
           sudo iptables -t nat -A POSTROUTING -s 10.9.0.0/24 ! -o wgvf -j MASQUERADE

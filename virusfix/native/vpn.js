@@ -327,4 +327,4 @@ async function handle(op, p) {
 function init(deps) { D = deps || {}; load(); schedule(); }
 function stop() { clearInterval(timer); timer = null; }
 
-module.exports = { init, stop, handle, _test: { cleanConf, everything, withSafeDns, judge, tunnelState, look, ps, admin, setState: (s) => { S = Object.assign({}, DEFAULTS, s); } } };
+module.exports = { init, stop, handle, _test: { cleanConf, everything, withSafeDns, judge, tunnelState, look, LOOK, ps, admin, setState: (s) => { S = Object.assign({}, DEFAULTS, s); } } };
