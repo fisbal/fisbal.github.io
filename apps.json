@@ -194,7 +194,7 @@
       "pkg": "com.martinb.virusfix",
       "desc": "Antivirus for PC and phone: scans, live protection, quarantine, spy app check, link and scam check.",
       "factory": true,
-      "source": { "local": "virusfix", "exclude": ["tests", "tools", "README.md"] },
+      "source": { "local": "virusfix", "exclude": ["tests", "tools", "server", "README.md"] },
       "electron": { "native": "native" },
       "android": { "antivirus": true },
       "signSecret": "VIRUSFIX_KEY",
