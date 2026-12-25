@@ -73,4 +73,6 @@ dependencies {
     // Only used by apps whose mb-config.json has mail:true; the classes just sit unused in the others.
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
+    // VirusFix only (apps.json android.vpn): the official WireGuard tunnel library, about 3 MB per processor type.
+    if (prop("mbVpn", "false") == "true") implementation("com.wireguard.android:tunnel:1.0.20260102")
 }

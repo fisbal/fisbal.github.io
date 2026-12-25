@@ -41,8 +41,8 @@ function frame() {
   const n = threats().length;
   $("#nav").innerHTML = tabs().map(([k, name]) => `<button type="button" data-go="${k}"${k === view ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg><span>${name}</span>${k === "scan" && n ? `<span class="n">${n}</span>` : ""}</button>`).join("");
 }
-function render() { frame(); main.innerHTML = VIEWS[view](); if (view === "vpn" && window.VFVpn) window.VFVpn.mount($("#vpn"), { lang: L }); if (view === "account") window.VFAccount.mount($("#account")); if (view === "check") wireDrop(); }
-function go(v) { if (!VIEWS[v]) return; if (v === "clean") C = null; view = v; render(); main.focus({ preventScroll: true }); scrollTo(0, 0); }
+function render() { frame(); main.innerHTML = VIEWS[view](); if (view === "vpn" && window.VFVpn) window.VFVpn.mount($("#vpn"), { lang: L, owner: AND ? owner : null }); if (view === "account") window.VFAccount.mount($("#account")); if (view === "check") wireDrop(); }
+function go(v) { if (!VIEWS[v]) return; if (view === "vpn" && v !== "vpn" && window.VFVpn) window.VFVpn.unmount(); if (v === "clean") C = null; view = v; render(); main.focus({ preventScroll: true }); scrollTo(0, 0); }
 const seal = (state, pct, spin) => `<div class="seal ${state}${spin ? " spin" : ""}"><svg viewBox="0 0 200 200" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="t" cx="100" cy="100" r="92"/><circle class="r" cx="100" cy="100" r="92" transform="rotate(-90 100 100)" stroke-dasharray="578" stroke-dashoffset="${578 * (1 - pct)}"/><path class="s" stroke-width="5" d="M100 42l44 18v38c0 28-18 48-44 58-26-10-44-30-44-58V60z"/><path class="m" d="${state === "" ? "M80 100l14 14 27-30" : "M100 78v26M100 122v1"}"/></svg></div>`;
 
 /* ------------------------------ what needs attention ------------------------------ */

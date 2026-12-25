@@ -102,7 +102,18 @@ public class VirusFixJob extends JobService {
         TEXT.put("trojan", new String[] { "Careful with %s", "It can read your screen and your messages, and did not come from a store.", "Prudence avec %s", "Elle peut lire ton écran et tes messages, et ne vient pas d'une boutique." });
     }
 
+    /** The Lion: a dangerous app loses its internet at once while the VPN's Guard is on (virusfix/android/). Found by
+     *  name, because the other apps of this factory have no VPN. */
+    private static void cutOff(Context c, String pkg, String app) {
+        try {
+            java.lang.reflect.Method m = Class.forName("com.martinb.shell.VirusFixVpnService").getDeclaredMethod("cutOff", Context.class, String.class, String.class);
+            m.setAccessible(true);
+            m.invoke(null, c, pkg, app);
+        } catch (ReflectiveOperationException | RuntimeException ignored) { }
+    }
+
     static void alert(Context c, String app, String why, int id, String lang, String pkg) {
+        if (pkg != null && java.util.Arrays.asList("known", "spy", "maker", "fake", "trojan").contains(why)) cutOff(c, pkg, app);
         NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
         if (nm == null) return;
         int i = "fr".equals(lang) ? 2 : 0;

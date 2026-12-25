@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadType</key><string>Configuration</string>
+	<key>PayloadVersion</key><integer>1</integer>
+	<key>PayloadIdentifier</key><string>com.martinb.virusfix.guard</string>
+	<key>PayloadUUID</key><string>A6F94AE7-7420-5C9C-93D0-5040E15C3111</string>
+	<key>PayloadDisplayName</key><string>VirusFix Guard</string>
+	<key>PayloadOrganization</key><string>MartinB</string>
+	<key>PayloadDescription</key><string>Sends site look-ups encrypted to Quad9, which refuses known malware and phishing sites, in every app. Remove this profile at any time to go back.</string>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadType</key><string>com.apple.dnsSettings.managed</string>
+			<key>PayloadVersion</key><integer>1</integer>
+			<key>PayloadIdentifier</key><string>com.martinb.virusfix.guard.dns</string>
+			<key>PayloadUUID</key><string>DC25ECB0-28B0-5D89-8FD2-686C39A72D47</string>
+			<key>PayloadDisplayName</key><string>VirusFix Guard (Quad9)</string>
+			<key>DNSSettings</key>
+			<dict>
+				<key>DNSProtocol</key><string>HTTPS</string>
+				<key>ServerURL</key><string>https://dns.quad9.net/dns-query</string>
+				<key>ServerAddresses</key>
+				<array>
+					<string>9.9.9.9</string>
+					<string>149.112.112.112</string>
+					<string>2620:fe::fe</string>
+					<string>2620:fe::9</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+</dict>
+</plist>

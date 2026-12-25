@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
     private boolean mail = false;
     private boolean voice = false;
     private boolean watch = false;
+    private boolean vpn = false;
     // Apps that use the device position (mb-config.json location:true, e.g. GPS OS). Off for every other app.
     private boolean location = false;
     private boolean background = false; // apps.json android.background: keep running out of sight while the page asks (MBKeepAlive)
@@ -111,6 +112,7 @@ public class MainActivity extends Activity {
         mail = cfg.optBoolean("mail", false);
         voice = cfg.optBoolean("voice", false);
         watch = cfg.optBoolean("watch", false);
+        vpn = cfg.optBoolean("vpn", false);
         location = cfg.optBoolean("location", false);
         keepOn = cfg.optBoolean("keepScreenOn", false);
         background = cfg.optBoolean("background", false);
@@ -306,6 +308,14 @@ public class MainActivity extends Activity {
         // Apps that talk to a smartwatch only (mb-config.json watch:true): a live card the watch copies (WatchBridge.java).
         if (local && watch) web.addJavascriptInterface(new WatchBridge(this), "MBWatch");
         if (local && background) web.addJavascriptInterface(new KeepAliveBridge(), "MBKeepAlive");
+        // VirusFix only (mb-config.json vpn:true): its VPN. The class exists only in that app's build, so it is found by name.
+        if (local && vpn) {
+            try {
+                web.addJavascriptInterface(Class.forName("com.martinb.shell.VirusFixVpnBridge").getConstructor(Activity.class).newInstance(this), "VirusFixVpn");
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                // No VPN in this build: the page sees no bridge and says so.
+            }
+        }
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -326,13 +336,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                 if (!antivirus) return false; // Android's own way: the app closes
-                if (view == web) {
-                    web = null;
-                    ViewGroup p = (ViewGroup) view.getParent();
-                    if (p != null) p.removeView(view);
-                    view.destroy();
-                    if (!isFinishing()) recreate();
-                }
+                newPage(view);
                 return true;
             }
 
@@ -389,6 +393,16 @@ public class MainActivity extends Activity {
                 openOutside(Uri.parse(url));
             }
         });
+    }
+
+    /** VirusFix OS only: gives up a page whose process ended or can't be ended, and opens a new window with a new page. */
+    void newPage(WebView view) {
+        if (view != web) return;
+        web = null;
+        ViewGroup p = (ViewGroup) view.getParent();
+        if (p != null) p.removeView(view);
+        view.destroy();
+        if (!isFinishing()) recreate();
     }
 
     /** True when the page asks for pictures (accept="image/*", or nothing said). */
