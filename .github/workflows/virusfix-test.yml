@@ -22,6 +22,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node virusfix/tests/engine.test.js
+      - name: Is the private Android key in the repository secrets? (yes or no only)
+        env:
+          SET: ${{ secrets.VIRUSFIX_KEY != '' }}
+        run: |
+          echo "::notice title=VIRUSFIX_KEY::present: $SET"
 
   computer:
     permissions:
