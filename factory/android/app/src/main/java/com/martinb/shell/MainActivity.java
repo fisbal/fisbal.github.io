@@ -195,12 +195,15 @@ public class MainActivity extends Activity {
     }
 
     private void showUpdateStopped(int why) {
+        // Samsung's Auto Blocker stops updates of every app that does not come from a store, without telling the app
+        String samsung = "samsung".equalsIgnoreCase(Build.MANUFACTURER)
+                ? " Si ça bloque encore : Paramètres › Sécurité et confidentialité › Blocage automatique, désactive-le." : "";
         updateText.setText(why == PackageInstaller.STATUS_FAILURE_BLOCKED
-                ? "Android a bloqué l'installation. Vérifie le « Blocage automatique » dans les réglages de sécurité, puis réessaie."
+                ? "Android a bloqué l'installation." + samsung
                 : why == PackageInstaller.STATUS_FAILURE_STORAGE
                 ? "Pas assez de place sur le téléphone pour la mise à jour."
                 : why == PackageInstaller.STATUS_FAILURE_ABORTED || why == Updater.NO_ANSWER
-                ? "Mise à jour pas terminée. Touche le bouton, puis accepte la question d'Android."
+                ? "Mise à jour pas terminée. Touche le bouton, puis accepte la question d'Android." + samsung
                 : "Mise à jour impossible pour l'instant. Réessaie dans un moment.");
         updateGo.setVisibility(View.VISIBLE);
     }
