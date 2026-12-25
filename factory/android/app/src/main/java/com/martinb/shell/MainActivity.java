@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     private boolean local = true;
     private boolean immersive = false;
     private boolean diagnostics = false;
+    private boolean antivirus = false; // apps.json android.antivirus (VirusFix OS)
     private boolean mail = false;
     private boolean voice = false;
     private boolean watch = false;
@@ -105,6 +106,7 @@ public class MainActivity extends Activity {
         appHost = Uri.parse(home).getHost();
         immersive = cfg.optBoolean("immersive", false);
         diagnostics = cfg.optBoolean("diagnostics", false);
+        antivirus = cfg.optBoolean("antivirus", false);
         mail = cfg.optBoolean("mail", false);
         voice = cfg.optBoolean("voice", false);
         watch = cfg.optBoolean("watch", false);
@@ -285,6 +287,11 @@ public class MainActivity extends Activity {
         if (local) web.addJavascriptInterface(new Bridge(), "MBNative");
         // TechFix only (mb-config.json diagnostics:true): real phone readings + open the exact Settings screen for a fix.
         if (local && diagnostics) web.addJavascriptInterface(new TechFixBridge(this), "TechFixAndroid");
+        // VirusFix OS only (mb-config.json antivirus:true): the TechFix phone checks above, plus its own malware scan.
+        if (local && antivirus) {
+            web.addJavascriptInterface(new TechFixBridge(this), "TechFixAndroid");
+            web.addJavascriptInterface(new VirusFixBridge(this, web), "VirusFixAndroid");
+        }
         // Office In 1 only (mb-config.json mail:true): In 1 Mail reads and sends real mail by IMAP/SMTP (app password).
         if (local && mail) web.addJavascriptInterface(new MailBridge(web), "MBMail");
         // Apps with a narrator only (mb-config.json voice:true): reads text aloud with the phone's text-to-speech.

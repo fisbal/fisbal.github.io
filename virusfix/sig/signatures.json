@@ -1,0 +1,12 @@
+{
+ "count": 194072,
+ "date": 1798211823,
+ "size": 1552592,
+ "sha256": "c98bded35a921743135f159bb57e8b8d3f4356747ccd5d655e4954039780a779",
+ "sources": {
+  "malicious-hash": 183677,
+  "signature-base": 1177,
+  "malware-ioc": 6162,
+  "stalkerware": 3228
+ }
+}

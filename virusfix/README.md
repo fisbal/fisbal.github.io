@@ -1,0 +1,33 @@
+# VirusFix OS
+
+Antivirus for Windows, Mac and Android, with a web page for every other device. Built from the protection made for TechFix.
+
+**The idea:** the Spider feels a threat the moment it touches the web (downloads, copied links and commands, USB keys, programs that start, start-up changes, decoy documents). The Lion stops it, locks it away encrypted, keeps a "vaccine" (its fingerprint and the fingerprint of its code, or on Android its author's certificate) and destroys the original after 30 days. Anything locked away by mistake can be restored until then. Speeds shown in the app are measured on the device.
+
+| Folder | What |
+|---|---|
+| `engine/` | File, script, link and message checks. Same code on every platform |
+| `native/` | Windows and Mac: live protection, scans, quarantine, decoys |
+| `app.js`, `words.js` | The screens, English and French |
+| `tools/`, `sig/` | The list of known malware and how it is built (refreshed twice a day by `virusfix-signatures.yml`) |
+| `tests/` | Run on real Windows and Mac machines and an Android emulator by `virusfix-test.yml` |
+
+The Android side is in `factory/android/app/src/main/java/com/martinb/shell/VirusFix*.java`.
+
+## What it cannot do
+
+- **Windows, Mac:** it is told about a program just after it starts. Blocking before the first instruction needs a driver approved by Microsoft or Apple. Microsoft Defender does that and stays on underneath.
+- **Android:** no app may remove another app, or read its private files, without the person. New apps are checked within about 15 minutes when VirusFix is closed.
+- **iPhone:** Apple allows no app to scan the device.
+- It has not been tested by an independent laboratory.
+
+## The Android signing key
+
+The public certificate of an app is visible by design. The private key is what prevents copies, so it is never in this repository. The build reads it from the repository secret `VIRUSFIX_KEY`, in the form `password:base64 of the PKCS12 file` (alias `virusfix`), and stops if it is missing. Losing it means no more updates for installed copies.
+
+## Sources of the malware list
+
+- [malicious-hash](https://github.com/romainmarcoux/malicious-hash) (MIT), which includes MalwareBazaar and URLhaus of abuse.ch
+- [signature-base](https://github.com/Neo23x0/signature-base) by Florian Roth (Detection Rule License 1.1)
+- [ESET malware-ioc](https://github.com/eset/malware-ioc) (BSD 2-Clause)
+- [Echap stalkerware-indicators](https://github.com/AssoEchap/stalkerware-indicators) (CC BY 4.0)

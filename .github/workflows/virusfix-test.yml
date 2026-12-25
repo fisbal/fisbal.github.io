@@ -1,0 +1,126 @@
+name: VirusFix test
+
+# Real machines for VirusFix OS: the engine, the app on Windows and Mac (virusfix/tests/selftest.js, with harmless
+# files only), and the APK on an Android emulator. Nothing here is published, and the APK is signed with a
+# throwaway key: the real one is only used by factory.yml.
+
+on:
+  pull_request:
+    paths: [virusfix/**, factory/**, apps.json, .github/workflows/virusfix-test.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: virusfix-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node virusfix/tests/engine.test.js
+
+  computer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Prepare the project, with the test driver added
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" factory/build.py source virusfix src
+          "$PY" factory/build.py electron virusfix src build-app
+          cp virusfix/tests/selftest.js build-app/www/native/
+          cd build-app && npm install --no-audit --no-fund
+      - name: Build it as people receive it
+        working-directory: build-app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then npx electron-builder --win nsis --x64 --publish never; else npx electron-builder --mac dir --publish never && codesign --force --deep --sign - dist/mac*/*.app; fi
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $e = Get-ChildItem build-app/dist/*-Setup.exe | Select-Object -First 1
+          Start-Process $e.FullName -ArgumentList '/S' -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs", $env:ProgramFiles -Recurse -Filter 'VirusFix*.exe' -ErrorAction SilentlyContinue | Where-Object Name -notmatch 'ninstall|Setup' | Select-Object -First 1
+          if (-not $app) { throw 'not installed' }
+          "VF_APP=$($app.FullName)" >> $env:GITHUB_ENV
+      - name: Drive the installed app
+        run: |
+          export VF_SELFTEST="$RUNNER_TEMP/result.json"
+          [ "$RUNNER_OS" = Windows ] && VF_SELFTEST=$(cygpath -w "$VF_SELFTEST")
+          export VF_SELFTEST
+          if [ "$RUNNER_OS" = macOS ]; then VF_APP=$(ls -d build-app/dist/mac*/*.app/Contents/MacOS/* | head -1); fi
+          "$VF_APP" > "$RUNNER_TEMP/app.log" 2>&1 &
+          for i in $(seq 1 400); do [ -e "$RUNNER_TEMP/result.json.done" ] && break; sleep 2; done
+          tail -20 "$RUNNER_TEMP/app.log" || true
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync(process.env.VF_SELFTEST, "utf8")); let bad = 0;
+            for (const x of r) { const i = typeof x.info === "string" ? x.info : JSON.stringify(x.info); console.log((x.ok ? "ok    " : "FAIL  ") + x.name + (i ? " | " + i : "") + " | " + x.ms + " ms"); if (!x.ok) { bad++; console.log("::error title=" + x.name.replace(/[:,]/g, " ") + "::" + i.replace(/\n/g, " ")); } }
+            process.exit(bad || !require("fs").existsSync(process.env.VF_SELFTEST + ".done") ? 1 : 0);'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-${{ matrix.os }}
+          path: ${{ runner.temp }}/result.json*
+          retention-days: 7
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build two APKs with two throwaway keys (the second one only pretends to be VirusFix)
+        run: |
+          pip install --quiet pillow
+          python3 factory/build.py source virusfix src
+          key() { keytool -genkeypair -keystore "$1" -storetype PKCS12 -storepass throwaway -keypass throwaway -alias virusfix -keyalg RSA -keysize 2048 -validity 100 -dname CN=test; }
+          key a.p12; key b.p12
+          export VIRUSFIX_KEY="throwaway:$(base64 -w0 a.p12)"; python3 factory/build.py android virusfix src build-a
+          (cd build-a && gradle assembleRelease --no-daemon -q) && cp build-a/app/build/outputs/apk/release/app-release.apk main.apk
+          export VIRUSFIX_KEY="throwaway:$(base64 -w0 b.p12)"; python3 factory/build.py android virusfix src build-b
+          (cd build-b && gradle assembleRelease --no-daemon -q -PmbAppId=com.example.copycat) && cp build-b/app/build/outputs/apk/release/app-release.apk fake.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-throwaway-key
+          path: main.apk
+          retention-days: 7
+      - name: Allow the emulator to use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          script: bash virusfix/tests/android.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screens
+          path: shots
+          retention-days: 7

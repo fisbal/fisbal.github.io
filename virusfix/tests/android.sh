@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Runs inside the emulator step of .github/workflows/virusfix-test.yml: installs VirusFix OS, then an app that
+# pretends to be VirusFix (signed with another key), and checks that it is found by the scan and in the background.
+set -eu
+P=com.martinb.virusfix; mkdir -p shots; fail=0
+ui() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1 || true; adb exec-out cat /sdcard/u.xml 2>/dev/null || true; }
+shot() { adb exec-out screencap -p > "shots/$1.png"; }
+tap() { # taps the first element whose text contains $1
+  for i in 1 2 3 4 5 6 7 8; do
+    b=$(ui | tr '>' '\n' | grep -F "$1" | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
+    if [ -n "$b" ]; then set -- "$1" $b; adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); return 0; fi; sleep 2
+  done; echo "::error::no button \"$1\""; fail=1; }
+want() { for i in $(seq 1 20); do if ui | grep -qE "$1"; then echo "ok   $2"; return 0; fi; sleep 2; done; echo "::error::$2: not seen"; fail=1; }
+adb install -r main.apk
+adb shell pm grant $P android.permission.POST_NOTIFICATIONS || true
+adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 8; shot 1-home
+want "First scan to do" "first screen"
+tap "Scan my apps"; want "No threat found|app\(s\) to look at" "scan of a clean phone finishes"; shot 2-clean
+ui | grep -q "No threat found" && echo "ok   nothing reported on a clean phone" || { echo "::error::false alarm on a clean phone"; fail=1; }
+tap "Settings"; tap "See what works here"; want "Checks new apps" "limits screen"; tap "Test now"; want "checked in" "own test"; shot 3-limits
+adb shell dumpsys notification --noredact | grep -q "VirusFix can warn you" && echo "ok   test alert shown" || { echo "::error::no test alert"; fail=1; }
+adb shell cmd jobscheduler run -f $P 7301; sleep 8
+adb install -r fake.apk
+adb shell cmd jobscheduler run -f $P 7301; sleep 10
+adb shell dumpsys notification --noredact | grep -q "Fake VirusFix" && echo "ok   alert in the background for the new app" || { echo "::error::no background alert"; fail=1; }
+adb shell cmd statusbar expand-notifications; sleep 2; shot 4-alert; adb shell cmd statusbar collapse; sleep 1
+tap "Home"; tap "Scan my apps"; want "Pretends to be VirusFix" "the scan finds it"; shot 5-found
+tap "Uninstall"; sleep 4; shot 6-uninstall; ui | grep -qiE "uninstall this app|Do you want" && echo "ok   Android's own uninstall dialog opens" || { echo "::error::no uninstall dialog"; fail=1; }
+adb logcat -d | grep -E "FATAL EXCEPTION" -A12 && { echo "::error::a crash was logged"; fail=1; } || true
+exit $fail

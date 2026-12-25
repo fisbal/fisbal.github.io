@@ -1,0 +1,38 @@
+name: VirusFix signatures
+
+# Rebuilds the list of known malware every day and publishes it as the rolling release "virusfix-signatures",
+# where installed copies of VirusFix OS (Windows, Mac, Android) fetch it. A list that is suddenly too small is
+# not published: the previous one stays.
+
+on:
+  schedule:
+    - cron: "38 5,17 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [virusfix/tools/**, .github/workflows/virusfix-signatures.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: virusfix-signatures
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the list
+        env:
+          ABUSE_CH_KEY: ${{ secrets.ABUSE_CH_KEY }}
+        run: python3 virusfix/tools/build_signatures.py signatures.bin signatures.json
+      - name: Check it with the engine that will read it
+        run: |
+          node -e "const {SigDB}=require('./virusfix/engine/engine.js');const d=new SigDB(require('fs').readFileSync('signatures.bin'));if(d.count<50000)process.exit(1);console.log(d.count, new Date(d.date))"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view virusfix-signatures >/dev/null 2>&1 || gh release create virusfix-signatures --title "VirusFix OS : liste des virus connus" --notes "Reconstruite chaque jour. Sources et licences : virusfix/README.md" --latest=false
+          gh release upload virusfix-signatures --clobber signatures.bin signatures.json

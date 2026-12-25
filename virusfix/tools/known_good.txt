@@ -1,0 +1,1 @@
+# SHA-256 of clean files that a source listed by mistake, one per line, with a note. Checked before every build of the list.

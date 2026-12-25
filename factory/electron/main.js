@@ -19,12 +19,17 @@ if (connect) connect.init(cfg);
 const auto = cfg.diagnostics && process.platform === "win32" ? require("./auto") : null;
 // Same opt-in idea for Studio Manager Producer OS (`electron.studio`): its AI singer runs on this computer.
 const studio = cfg.studio && !cfg.url ? require("./studio") : null;
-const START_HIDDEN = !!(auto && auto.startedHidden());
 const shield = cfg.diagnostics && process.platform === "win32" ? require("./shield") : null;
 const BAR = 36;
 const MAC = process.platform === "darwin";
 const LOCAL = !cfg.url;
 const WWW = app.isPackaged ? path.join(process.resourcesPath, "www") : path.join(__dirname, "www");
+// Same opt-in for an app that brings its own computer-side code (`electron.native`: a folder of the app holding
+// main.js and preload.js, e.g. VirusFix OS). It lives with the app, so changing it rebuilds that app only.
+const nativeDir = cfg.native && !cfg.url && /^[a-z0-9_-]+$/i.test(cfg.native) ? path.join(WWW, cfg.native) : null;
+const native = nativeDir ? require(path.join(nativeDir, "main.js")) : null;
+const resident = auto || native; // whichever keeps the app running next to the clock
+const START_HIDDEN = !!(resident && resident.startedHidden());
 const HOME = LOCAL ? "app://local/" + (cfg.entry || "index.html") : cfg.url;
 const HOME_ORIGIN = new URL(HOME).origin;
 
@@ -44,8 +49,8 @@ const updater = new Updater(cfg, (state) => {
   updateState = state;
   if (win) win.webContents.send("mb-update-state", state);
   // TechFix sitting in the tray: install right away and reopen hidden, so it keeps updating itself.
-  if (state.status === "ready" && auto && auto.keepInTray() && win && !win.isVisible()) {
-    auto.markHiddenRestart();
+  if (state.status === "ready" && resident && resident.keepInTray() && win && !win.isVisible()) {
+    resident.markHiddenRestart();
     if (updater.apply(true)) { app.isQuitting = true; app.quit(); }
   }
 });
@@ -89,7 +94,7 @@ function createWindow() {
       contextIsolation: true, sandbox: true, nodeIntegration: false,
       // Only this one app's view gets a preload, and it exposes exactly three
       // IPC calls (scan / security / listFixes / fix) — see diagnostics-preload.js.
-      ...(diagnostics ? { preload: path.join(__dirname, "diagnostics-preload.js") } : studio ? { preload: path.join(__dirname, "studio-preload.js") } : {})
+      ...(diagnostics ? { preload: path.join(__dirname, "diagnostics-preload.js") } : studio ? { preload: path.join(__dirname, "studio-preload.js") } : native ? { preload: path.join(nativeDir, "preload.js") } : {})
     }
   });
   view.setBackgroundColor(cfg.bg || "#0B0A08");
@@ -134,7 +139,7 @@ function createWindow() {
   // A close request while the window is already hidden can't come from the person (there's nothing to click):
   // it's Windows or an installer asking the app to exit — then really quit, never block them.
   win.on("close", (e) => {
-    if (!(auto && auto.keepInTray()) || app.isQuitting || auto.quitting) return;
+    if (!(resident && resident.keepInTray()) || app.isQuitting || resident.quitting) return;
     if (!win.isVisible()) { app.isQuitting = true; setImmediate(() => app.quit()); return; }
     e.preventDefault(); win.hide();
   });
@@ -218,6 +223,8 @@ if (diagnostics) {
   });
 }
 
+const sendToView = (ch, ...d) => { try { if (view && !view.webContents.isDestroyed()) view.webContents.send(ch, ...d); } catch (_) {} };
+
 if (studio) studio.init({ getView: () => view, home: "app://local/" });
 
 // Closing the app installs a downloaded update quietly, so the next start is the new version.
@@ -251,6 +258,8 @@ app.whenReady().then(() => {
   updater.start();
   if (auto) auto.init({ diagnostics, repair: require("./repair"), getWin: () => win, showWin,
     send: (ch, d) => { try { if (view && !view.webContents.isDestroyed()) view.webContents.send(ch, d); } catch (_) {} } });
+  if (native) native.init({ getWin: () => win, showWin, visible: () => !!(win && win.isVisible() && win.isFocused()), send: sendToView,
+    fromView: (e) => !!view && e.sender === view.webContents, repair: () => require("./repair") });
   // Always-on shield (downloads, clipboard, USB keys, start-up programs) while TechFix is installed.
   if (shield) shield.init({ getWin: () => win, showWin, background: (on) => auto && auto.setShieldBackground(on),
     send: (ch, d) => { try { if (view && !view.webContents.isDestroyed()) view.webContents.send(ch, d); } catch (_) {} } });
