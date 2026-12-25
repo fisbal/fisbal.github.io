@@ -24,6 +24,7 @@ import android.util.Base64;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -291,6 +292,7 @@ public class MainActivity extends Activity {
         if (local && antivirus) {
             web.addJavascriptInterface(new TechFixBridge(this), "TechFixAndroid");
             web.addJavascriptInterface(new VirusFixBridge(this, web), "VirusFixAndroid");
+            PageWatch.start(this, web);
         }
         // Office In 1 only (mb-config.json mail:true): In 1 Mail reads and sends real mail by IMAP/SMTP (app password).
         if (local && mail) web.addJavascriptInterface(new MailBridge(web), "MBMail");
@@ -315,6 +317,20 @@ public class MainActivity extends Activity {
                 String scheme = u.getScheme() == null ? "" : u.getScheme();
                 if ((scheme.equals("http") || scheme.equals("https")) && appHost != null && appHost.equals(u.getHost())) return false;
                 openOutside(u);
+                return true;
+            }
+
+            /** VirusFix OS only: the page's process ended (memory, or PageWatch ended it because it was stuck): open the page in a new one. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                if (!antivirus) return false; // Android's own way: the app closes
+                if (view == web) {
+                    web = null;
+                    ViewGroup p = (ViewGroup) view.getParent();
+                    if (p != null) p.removeView(view);
+                    view.destroy();
+                    if (!isFinishing()) recreate();
+                }
                 return true;
             }
 
