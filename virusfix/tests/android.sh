@@ -11,9 +11,11 @@ tap() { # taps the first element whose text contains $1
     if [ -n "$b" ]; then set -- "$1" $b; adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); return 0; fi; sleep 2
   done; echo "::error::no button \"$1\""; fail=1; }
 want() { for i in $(seq 1 20); do if ui | grep -qE "$1"; then echo "ok   $2"; return 0; fi; sleep 2; done; echo "::error::$2: not seen"; fail=1; }
-stuck() { # what every thread of the app and of its page is waiting for
-  adb shell ps -A | grep -iE "virusfix|webview"; adb root >/dev/null; adb wait-for-device; sleep 2
-  for i in $(adb shell ps -A | grep -iE "$P|sandboxed_process" | awk '{print $2}'); do echo "== threads of $i"; adb shell debuggerd -j $i 2>&1 | head -700 || true; adb shell debuggerd -b $i 2>&1 | grep -vE "^$" | head -400 || true; done; }
+stuck() { # why the page is not there: the screen, small and as text, what the page says, and how busy the phone is
+  ui | head -c 6000; echo; adb exec-out screencap -p > shots/stuck.png
+  python3 -c "from PIL import Image;import base64,io;b=io.BytesIO();Image.open('shots/stuck.png').convert('RGB').resize((270,600)).save(b,'JPEG',quality=45);print('SCREEN '+base64.b64encode(b.getvalue()).decode())" || true
+  adb shell top -b -n 1 -m 15 || true; adb shell cat /proc/meminfo | head -4
+  for i in $(adb shell pidof $P); do adb forward tcp:9333 localabstract:webview_devtools_remote_$i; timeout 90 node --experimental-websocket virusfix/tests/webview-look.mjs || true; done; }
 adb install -r main.apk
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS || true
 adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 8; shot 1-home
