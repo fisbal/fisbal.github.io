@@ -85,7 +85,9 @@ echo "Round 0 OK: refused and unanswered installs can be tried again" | tee -a a
 if [ "$PKG" = com.martinb.tablegamesos ]; then
   has_text "Mettre à jour" 10 || fail "table: no button before"
   tap_class android.widget.EditText || fail "table: no name field"
-  sleep 1; adb shell input text Test; sleep 1
+  sleep 1; adb shell input text Test; sleep 2
+  # Back closes the keyboard; without a keyboard it would leave the app
+  adb shell dumpsys input_method | grep -q "mInputShown=true" && adb shell input keyevent KEYCODE_BACK; sleep 2
   for i in $(seq 12); do tap_text "(Open a table|Ouvrir une table)" 1 && break; adb shell input swipe 150 450 150 250 400; done
   sleep 6; adb exec-out screencap -p > android-table.png
   has_text "(Copy the code|Copier le code)" 10 || { grep -oE "text=\"[^\"]+\"" ui.xml | head -40 | tr "\n" " " | tee -a android-result.txt; fail "table: not opened"; }
