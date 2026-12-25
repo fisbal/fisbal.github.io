@@ -99,7 +99,7 @@ function background() {
   try {
     let img = ICON; if (U.MAC) img = require("electron").nativeImage.createFromPath(ICON).resize({ width: 18, height: 18 });
     tray = new Tray(img); tray.setToolTip("VirusFix");
-    tray.setContextMenu(Menu.buildFromTemplate([{ label: tx("open"), click: () => D.showWin() }, { label: tx("scan"), click: () => { D.showWin(); send("open", "scan"); scan("quick"); } }, { type: "separator" }, { label: tx("quit"), click: async () => { if (!(await owner("ownQuit"))) return; api.quitting = true; app.quit(); } }]));
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: tx("open"), click: () => D.showWin() }, { label: tx("scan"), click: () => { D.showWin(); send("open", "scan"); scan("quick"); } }, { type: "separator" }, { label: tx("quit"), click: async () => { if (!(await owner("ownQuit"))) return; await new Promise((r) => setTimeout(r, 2500)); api.quitting = true; app.quit(); } }]));
     tray.on("click", () => D.showWin());
   } catch (_) {}
 }
@@ -128,10 +128,11 @@ function scheduled() {
 let provedAt = 0, asking = null;
 /** True when the owner of the computer confirms (kept two minutes). A refusal is written in Activity. */
 async function owner(why) {
-  if (Date.now() - provedAt < 120000) return true;
+  if (Date.now() - provedAt < 120000) { send("owner", { ok: true, why }); return true; }
   if (!asking) asking = Promise.resolve(prove(tx(why))).catch(() => false).finally(() => { asking = null; });
   const ok = await asking;
   if (ok) provedAt = Date.now(); else { event("warn", "owner", { what: why }); notify(tx("ownTitle"), tx("ownBody"), "owner"); }
+  send("owner", { ok, why }); // the page emails the owner (account.js)
   return ok;
 }
 

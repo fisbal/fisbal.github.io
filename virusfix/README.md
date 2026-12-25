@@ -9,6 +9,7 @@ Antivirus for Windows, Mac and Android, with a web page for every other device. 
 | `engine/` | File, script, link and message checks. Same code on every platform |
 | `native/` | Windows and Mac: live protection, scans, quarantine, decoys |
 | `app.js`, `words.js` | The screens, English and French |
+| `account.js`, `server/` | The account and the email warnings: optional, everything else works without it. See `server/README.md` |
 | `tools/`, `sig/` | The list of known malware and how it is built (refreshed twice a day by `virusfix-signatures.yml`) |
 | `vpn-ui.js`, `vpn.css`, `native/vpn.js`, `android/` | The VPN: the Guard blocks dangerous sites on the device, the private tunnel runs the person's own WireGuard file. `vpn/` holds the profile for iPhone and Mac |
 | `tests/` | Run on real Windows and Mac machines and an Android emulator by `virusfix-test.yml` |

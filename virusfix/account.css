@@ -1,0 +1,3 @@
+.acc{display:grid;gap:12px;max-width:440px;margin:16px 0}.acc p{margin:0}.acc .fld{display:grid;gap:6px;font-weight:600;font-size:15px}.acc .fld input{width:100%;font:inherit;font-weight:400;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:46px}
+.acc #va-code{font-size:22px;letter-spacing:.2em}.acc .tick{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;color:#d8d1c2;padding:4px 0}.acc .tick input{width:20px;height:20px;flex:none;margin:1px 0 0;accent-color:var(--ok)}.acc .say:empty{display:none}
+#account a{color:var(--gold2)}.acc-card{margin-top:18px}

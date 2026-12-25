@@ -236,7 +236,7 @@
     draw();
   }
   /** Weakens the protection: only once the app has checked that it is the owner (on a PC, native/main.js asks). */
-  async function weaken(why, op, p) { const mine = gen; if (owner && !(await owner(t(why)))) { if (mine === gen) { shown = ""; draw(); } return; } if (mine === gen) await act(op, p); }
+  async function weaken(why, op, p, app) { const mine = gen; if (owner && !(await owner(t(why), app ? "trusted" : "protection_off", app))) { if (mine === gen) { shown = ""; draw(); } return; } if (mine === gen) await act(op, p); }
   function turnOn(what) { if (!S.consent) { asking = what; draw(); root.querySelector("[data-act=agree]").focus(); } else act(what + "-on"); }
 
   function click(e) {
@@ -255,7 +255,7 @@
     else if (a === "cut") act("isolate", { pkg: v, on: true });
     else if (a === "ask") { sure = v; draw(); }
     else if (a === "keep") { sure = ""; draw(); }
-    else if (a === "uncut") { sure = ""; weaken("whyLet", "isolate", { pkg: v, on: false }); }
+    else if (a === "uncut") { sure = ""; weaken("whyLet", "isolate", { pkg: v, on: false }, (S.events.find((x) => x.pkg === v) || {}).app || v); }
     else if (a === "uninstall") act("uninstall", { pkg: v });
     else if (a === "allow") weaken("whyLet", "allow", { name: v, on: true });
     else if (a === "clear") act("clear");

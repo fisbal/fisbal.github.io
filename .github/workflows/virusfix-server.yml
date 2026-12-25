@@ -1,0 +1,30 @@
+name: VirusFix account server
+
+# Creates or updates the sign-in and email-warning server of VirusFix OS (virusfix/server/). Only by hand, only from main.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: virusfix-server
+
+jobs:
+  setup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node virusfix/server/setup.mjs
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          VF_SMTP_HOST: ${{ secrets.VF_SMTP_HOST }}
+          VF_SMTP_USER: ${{ secrets.VF_SMTP_USER }}
+          VF_SMTP_PASS: ${{ secrets.VF_SMTP_PASS }}
+          VF_SMTP_FROM: ${{ secrets.VF_SMTP_FROM }}

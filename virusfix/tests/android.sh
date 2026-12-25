@@ -16,12 +16,17 @@ tap() { # taps the first element whose text contains $1
     if [ -n "$b" ]; then set -- "$1" $b; adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); return 0; fi; sleep 2
   done; echo "::error::no button \"$1\""; fail=1; }
 want() { for i in $(seq 1 20); do if ui | grep -qE "$1"; then echo "ok   $2"; return 0; fi; sleep 2; done; echo "::error::$2: not seen"; fail=1; }
+stuck() { # why the page is not there: the screen, small and as text, what the page says, and how busy the phone is
+  ui | head -c 6000; echo; adb exec-out screencap -p > shots/stuck.png
+  python3 -c "from PIL import Image;import base64,io;b=io.BytesIO();Image.open('shots/stuck.png').convert('RGB').resize((270,600)).save(b,'JPEG',quality=45);print('SCREEN '+base64.b64encode(b.getvalue()).decode())" || true
+  adb shell top -b -n 1 -m 15 || true; adb shell cat /proc/meminfo | head -4
+  for i in $(adb shell pidof $P); do adb forward tcp:9333 localabstract:webview_devtools_remote_$i; timeout 90 node --experimental-websocket virusfix/tests/webview-look.mjs || true; done; }
 adb install -r main.apk
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS || true
 adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 8; shot 1-home
 want "First scan to do" "first screen"
 adb logcat -d | grep -E "VirusFix *:|chromium|Render|cr_" | grep -iE "not ready|crash|gone|error|hang" | tail -30
-[ $fail = 0 ] || { adb logcat -d | tail -150; adb shell ps -A | grep -iE "virusfix|webview"; exit 1; }
+[ $fail = 0 ] || { adb logcat -d | tail -150; stuck; exit 1; }
 tap "Scan my apps"; want "No threat found|app\(s\) to look at" "scan of a clean phone finishes"; shot 2-clean
 ui | grep -q "No threat found" && echo "ok   nothing reported on a clean phone" || { echo "::error::false alarm on a clean phone"; fail=1; }
 tap "Settings"; tap "See what works here"; want "Checks new apps" "limits screen"; adb shell input swipe 500 1700 500 500 300; sleep 1; tap "Test now"; want "checked in" "own test"; shot 3-limits
