@@ -29,13 +29,13 @@ const TXT = {
     clipTitle: "Your copied wallet address was swapped", clipBody: "A program replaced the address you copied. VirusFix put yours back. Run a scan before sending anything.", pasteTitle: "Trap removed from your clipboard", pasteWarn: "You copied a command that downloads and runs something", pasteBody: "If a web page or a caller told you to paste it, don't. It installs viruses.", remoteTitle: "{n} is starting", remoteBody: "It lets someone else control this computer. If a caller asked you to open it, hang up and close it.", usbTitle: "USB key: something to check", startTitle: "A new program will start with Windows",
     rtTitle: "Real-time antivirus protection was turned off", hostsTitle: "The hosts file was changed", proxyTitle: "A proxy now intercepts your connection", onTitle: "VirusFix protection is on", onBody: "It watches downloads, copied links, USB keys and programs, and starts with your computer.",
     trapTitle: "Ransomware trap: a program was stopped", trapUnknown: "Something is rewriting your files", trapBody: "It changed a decoy document that only VirusFix knows. Open VirusFix to see it, and check your files.",
-    ownOff: "turn protection off", ownBack: "let a known virus back in", ownQuit: "stop VirusFix", ownTitle: "Protection kept on", ownBody: "Someone tried to change it, and the owner did not confirm.",
+    ownOff: "turn protection off", ownBack: "let an isolated file back in", ownQuit: "stop VirusFix", ownTitle: "Protection kept on", ownBody: "Someone tried to change it, and the owner did not confirm.",
     scanBad: "Scan finished: {n} threat(s) to look at", scanOk: "Scan finished: no threat found", click: "Click to see the details.", open: "Open VirusFix", scan: "Quick scan", quit: "Quit VirusFix (protection stops)", pick: "Choose a folder to scan" },
   fr: { qTitle: "VirusFix a isolé un fichier dangereux", defTitle: "Microsoft Defender a supprimé une menace", warnTitle: "Prudence avec ce fichier", linkTitle: "Lien dangereux copié. Ne l'ouvre pas", scamTitle: "Ce texte ressemble à une arnaque", progTitle: "VirusFix a arrêté un virus connu",
     clipTitle: "L'adresse de portefeuille copiée a été remplacée", clipBody: "Un programme a remplacé l'adresse copiée. VirusFix a remis la tienne. Lance une analyse avant d'envoyer quoi que ce soit.", pasteTitle: "Piège retiré de ton presse-papiers", pasteWarn: "Tu as copié une commande qui télécharge et lance quelque chose", pasteBody: "Si une page web ou un appelant te dit de la coller, ne le fais pas. Elle installe des virus.", remoteTitle: "{n} démarre", remoteBody: "Il permet à quelqu'un d'autre de contrôler cet ordinateur. Si un appelant t'a demandé de l'ouvrir, raccroche et ferme-le.", usbTitle: "Clé USB : quelque chose à vérifier", startTitle: "Un nouveau programme va démarrer avec Windows",
     rtTitle: "La protection antivirus en temps réel a été désactivée", hostsTitle: "Le fichier hosts a été modifié", proxyTitle: "Un proxy intercepte maintenant ta connexion", onTitle: "La protection VirusFix est active", onBody: "Elle surveille les téléchargements, les liens copiés, les clés USB et les programmes, et démarre avec l'ordinateur.",
     trapTitle: "Piège à rançongiciel : un programme a été arrêté", trapUnknown: "Quelque chose réécrit tes fichiers", trapBody: "Il a modifié un document leurre que seul VirusFix connaît. Ouvre VirusFix pour voir, et vérifie tes fichiers.",
-    ownOff: "couper la protection", ownBack: "laisser revenir un virus connu", ownQuit: "arrêter VirusFix", ownTitle: "Protection gardée active", ownBody: "Quelqu'un a essayé de la changer, et le propriétaire n'a pas confirmé.",
+    ownOff: "couper la protection", ownBack: "laisser revenir un fichier isolé", ownQuit: "arrêter VirusFix", ownTitle: "Protection gardée active", ownBody: "Quelqu'un a essayé de la changer, et le propriétaire n'a pas confirmé.",
     scanBad: "Analyse terminée : {n} menace(s) à regarder", scanOk: "Analyse terminée : aucune menace trouvée", click: "Clique pour voir les détails.", open: "Ouvrir VirusFix", scan: "Analyse rapide", quit: "Quitter VirusFix (la protection s'arrête)", pick: "Choisis un dossier à analyser" }
 };
 let D = null, S = null, Q = null, sigs = null, scanner = null, tray = null, saveT = null;
@@ -62,7 +62,7 @@ function event(level, kind, data) {
   if (level === "danger") S.stats.blocked++;
   save(); push();
 }
-const ctx = () => ({ sig: sigs.db, allow: new Set(S.allow), vaccine: (h) => S.antibodies.some((a) => a.kind === "file" && a.key === h), family: (c) => S.antibodies.some((a) => a.kind === "code" && a.key === c) });
+const ctx = () => ({ sig: sigs.db, ours: (h) => sigs.ours.has(h), allow: new Set(S.allow), vaccine: (h) => S.antibodies.some((a) => a.kind === "file" && a.key === h), family: (c) => S.antibodies.some((a) => a.kind === "code" && a.key === c) });
 
 // Places VirusFix never changes by itself: Windows, Defender, and VirusFix's own files.
 function untouchable(p) {
@@ -193,7 +193,7 @@ const OPS = {
   // One result of the last scan (never a path chosen by the page).
   async isolate(p) { const t = scanner.s && scanner.s.threats.find((x) => x.path === p.path && x.action !== "quarantined"); if (!t) return { ok: false }; t.action = await isolate(t.path, Object.assign({ program: true, learn: true }, t), "scan"); push(); return { ok: t.action === "quarantined", action: t.action }; },
   async ignore(p) { const t = scanner.s && scanner.s.threats.find((x) => x.path === p.path); if (!t || !t.hash) return { ok: false }; if (t.certain && !(await owner("ownBack"))) return { ok: false, denied: true }; S.allow = [...new Set([...S.allow, t.hash])]; scanner.s.threats = scanner.s.threats.filter((x) => x !== t); save(); push(); return { ok: true }; },
-  async restore(p) { const e = S.quarantine.find((x) => x.id === p.id); if (e && e.certain && !(await owner("ownBack"))) return { ok: false, denied: true }; const r = Q.restore(String(p.id)); if (r.ok) { S.allow = [...new Set([...S.allow, r.hash])]; S.antibodies = S.antibodies.filter((a) => a.key !== r.hash && a.key !== (e && e.code)); saveNow(); push(); } return r; },
+  async restore(p) { const e = S.quarantine.find((x) => x.id === p.id); if (e && !(await owner("ownBack"))) return { ok: false, denied: true }; const r = Q.restore(String(p.id)); if (r.ok) { S.allow = [...new Set([...S.allow, r.hash])]; S.antibodies = S.antibodies.filter((a) => a.key !== r.hash && a.key !== (e && e.code)); saveNow(); push(); } return r; },
   delete: (p) => { const r = Q.remove(String(p.id)); push(); return r; },
   limits, selfcheck,
   "check-url": async (p) => { const v = await shield.checkUrl(String(p.url || "").slice(0, 2000)); save(); return v; },
