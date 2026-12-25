@@ -98,5 +98,14 @@ exports.run = async function ({ OPS, shield, scanner, S, sigs, app, selfcheck, l
     const txt = await wc.executeJavaScript("document.querySelector('#main').innerText"); must(/scan|analyse/i.test(txt), txt.slice(0, 200));
     try { fs.writeFileSync(process.env.VF_SELFTEST + ".png", (await wc.capturePage()).toPNG()); } catch (_) {}
   });
+  await test("during a scan the turning arc stays on its ring, with the time and the steps shown", async () => {
+    const wc = require("electron").webContents.getAllWebContents().find((x) => x.getURL().startsWith("app://"));
+    const r = await wc.executeJavaScript(`(async () => { // the page's own scan screen, held on a scan in progress
+      ST.scan = { running: true, paused: false, kind: "quick", stage: "files", files: 10, skipped: 0, started: Date.now() - 5000, current: "x", threats: [] }; view = "scan"; render();
+      const at = (q) => new DOMPoint(100, 100).matrixTransform(document.querySelector(q).getScreenCTM()); let off = 0;
+      for (let i = 0; i < 15; i++) { const a = at(".seal .r"), b = at(".seal .t"); off = Math.max(off, Math.hypot(a.x - b.x, a.y - b.y)); await new Promise((f) => setTimeout(f, 130)); }
+      return { off, spin: !!document.querySelector(".seal.spin"), time: document.querySelector("#sc-t").textContent, steps: document.querySelectorAll(".steps .item").length }; })()`);
+    must(r.spin && r.off < 1 && /^0:0[5-9]$/.test(r.time) && r.steps >= 2, JSON.stringify(r)); return `off by ${r.off.toFixed(2)} px`;
+  });
   fs.writeFileSync(process.env.VF_SELFTEST + ".done", "1"); app.isQuitting = true; app.quit();
 };

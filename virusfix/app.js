@@ -43,7 +43,7 @@ function frame() {
 }
 function render() { frame(); main.innerHTML = VIEWS[view](); if (view === "vpn" && window.VFVpn) window.VFVpn.mount($("#vpn"), { lang: L, owner: AND ? owner : null }); if (view === "account") window.VFAccount.mount($("#account")); if (view === "check") wireDrop(); }
 function go(v) { if (!VIEWS[v]) return; if (view === "vpn" && v !== "vpn" && window.VFVpn) window.VFVpn.unmount(); if (v === "clean") C = null; view = v; render(); main.focus({ preventScroll: true }); scrollTo(0, 0); }
-const seal = (state, pct, spin) => `<div class="seal ${state}${spin ? " spin" : ""}"><svg viewBox="0 0 200 200" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="t" cx="100" cy="100" r="92"/><circle class="r" cx="100" cy="100" r="92" transform="rotate(-90 100 100)" stroke-dasharray="578" stroke-dashoffset="${578 * (1 - pct)}"/><path class="s" stroke-width="5" d="M100 42l44 18v38c0 28-18 48-44 58-26-10-44-30-44-58V60z"/><path class="m" d="${state === "" ? "M80 100l14 14 27-30" : "M100 78v26M100 122v1"}"/></svg></div>`;
+const seal = (state, pct, spin) => `<div class="seal ${state}${spin ? " spin" : ""}"><svg viewBox="0 0 200 200" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="t" cx="100" cy="100" r="92"/><circle class="r" cx="100" cy="100" r="92" stroke-dasharray="578" stroke-dashoffset="${578 * (1 - pct)}"/><path class="s" stroke-width="5" d="M100 42l44 18v38c0 28-18 48-44 58-26-10-44-30-44-58V60z"/><path class="m" d="${state === "" ? "M80 100l14 14 27-30" : "M100 78v26M100 122v1"}"/></svg></div>`;
 
 /* ------------------------------ what needs attention ------------------------------ */
 function threats() {
@@ -104,12 +104,26 @@ const layers = () => `<div class="list">${ST.available.slice().sort((a, b) => Ob
 
 /* ------------------------------ scans ------------------------------ */
 const STAGE = { prepare: ["Getting ready", "Préparation"], programs: ["Programs running now", "Programmes en cours"], files: ["Files", "Fichiers"], defender: ["Second opinion from Microsoft Defender", "Deuxième avis de Microsoft Defender"] };
+const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)), p = (n) => String(n).padStart(2, "0"), h = Math.floor(s / 3600); return `${h ? h + ":" + p(Math.floor(s / 60) % 60) : Math.floor(s / 60)}:${p(s % 60)}`; };
+const scanStart = () => (P === "pc" ? ST && ST.scan && ST.scan.running && ST.scan.started : A && A.running && A.started) || 0;
+setInterval(() => { const e = $("#sc-t"), s = scanStart(); if (e && s) e.textContent = clock(Date.now() - s); }, 1000);
+/** Three figures under the ring, all counted during this scan. [value, label, id, colour] */
+const tiles = (list) => `<div class="tiles">${list.map(([v, l, id, c]) => `<div><b${id ? ` id="${id}"` : ""}${c ? ` class="${c}"` : ""}>${v}</b><span>${l}</span></div>`).join("")}</div>`;
+/** The steps of this scan: done, now, next. */
+function steps(s) {
+  const k = [...(s.kind === "quick" ? ["programs"] : []), "files", ...(ST.defender ? ["defender"] : [])], at = k.indexOf(s.stage);
+  return `<h3>${t("Steps", "Étapes")}</h3><div class="list steps">${k.map((x, i) => `<div class="item ${i === at ? "now" : i < at ? "" : "next"}"><span class="dot${i < at ? " ok" : i === at ? " warn" : ""}"></span><div><b>${STAGE[x][L === "fr" ? 1 : 0]}</b></div><div class="state">${i < at ? t("Done", "Terminé") : i > at ? t("Next", "À venir") : s.paused ? t("Paused", "En pause") : t("In progress", "En cours")}</div></div>`).join("")}</div>`;
+}
+const listNote = (n, d) => `<p class="mute" style="margin-top:16px">${t(`Compared with a list of ${num(n)} known viruses, dated ${day(d)}.`, `Comparé à une liste de ${num(n)} virus connus, datée du ${day(d)}.`)}</p>`;
 function scanning() {
   if (P === "pc") {
     const s = ST.scan;
-    return `<div class="hero">${seal(s.threats.length ? "bad" : "", .25, !s.paused)}<div><h2 class="num" id="sc-n">${t(`${num(s.files)} files checked`, `${num(s.files)} fichiers vérifiés`)}</h2><p class="mute" id="sc-s">${scanStage(s)}</p><p class="cur" id="sc-c">${esc(s.current)}</p><div class="row">${s.stage === "defender" ? "" : `<button data-do="pause">${s.paused ? t("Resume", "Reprendre") : t("Pause", "Pause")}</button>`}<button data-do="cancel">${t("Stop", "Arrêter")}</button></div></div></div>${s.threats.length ? `<h3>${t("Found so far", "Trouvé jusqu'ici")}</h3>${threatList(s.threats, true)}` : ""}`;
+    return `<div class="hero">${seal(s.threats.length ? "bad" : "", .25, !s.paused)}<div><h2 class="num" id="sc-n">${t(`${num(s.files)} files checked`, `${num(s.files)} fichiers vérifiés`)}</h2><p class="mute" id="sc-s">${scanStage(s)}</p><p class="cur" id="sc-c">${esc(s.current)}</p><div class="row">${s.stage === "defender" ? "" : `<button data-do="pause">${s.paused ? t("Resume", "Reprendre") : t("Pause", "Pause")}</button>`}<button data-do="cancel">${t("Stop", "Arrêter")}</button></div></div></div>
+    ${tiles([[num(s.threats.length), t("found so far", "trouvé jusqu'ici"), "", s.threats.some((x) => x.level === "danger") ? "bad" : s.threats.length ? "warn" : ""], [clock(Date.now() - s.started), t("elapsed", "écoulé"), "sc-t"], [num(s.skipped), t("not readable or only online", "illisibles ou seulement en ligne"), "sc-k"]])}
+    ${s.threats.length ? `<h3>${t("Found so far", "Trouvé jusqu'ici")}</h3>${threatList(s.threats, true)}` : ""}${steps(s)}${ST.signatures && ST.signatures.count ? listNote(ST.signatures.count, ST.signatures.date) : ""}`;
   }
-  return `<div class="hero">${seal(A.items.some((x) => x.level === "danger") ? "bad" : "", A.total ? Math.max(.03, A.n / A.total) : .05)}<div><h2 class="num">${t(`${A.n} of ${A.total || "…"} apps`, `${A.n} applis sur ${A.total || "…"}`)}</h2><p class="cur">${esc(A.label || "")}</p><button data-do="cancel">${t("Stop", "Arrêter")}</button></div></div>`;
+  return `<div class="hero">${seal(A.items.some((x) => x.level === "danger") ? "bad" : "", A.total ? Math.max(.03, A.n / A.total) : .05)}<div><h2 class="num">${t(`${A.n} of ${A.total || "…"} apps`, `${A.n} applis sur ${A.total || "…"}`)}</h2><p class="cur">${esc(A.label || "")}</p><button data-do="cancel">${t("Stop", "Arrêter")}</button></div></div>
+  ${tiles([[num(A.items.length), t("known viruses found", "virus connus trouvés"), "", A.items.length ? "bad" : ""], [clock(Date.now() - A.started), t("elapsed", "écoulé"), "sc-t"], [A.total ? num(A.total - A.n) : "…", t("apps left", "applis restantes")]])}${listNote(aState().count, aState().date)}`;
 }
 const scanStage = (s) => (s.paused ? t("Paused", "En pause") : (STAGE[s.stage] || ["", ""])[L === "fr" ? 1 : 0]) + (s.threats.length ? ` · ${t(`${s.threats.length} found`, `${s.threats.length} trouvé(s)`)}` : "");
 VIEWS.scan = () => {
@@ -136,7 +150,7 @@ const aState = () => { try { return JSON.parse(AND.state()); } catch (_) { retur
 const aLayers = (s) => `<div class="list"><label class="item"><div><b>${t("Newly installed apps", "Nouvelles applis installées")}</b><br><span class="mute">${t("Checked in the background within about 15 minutes, later if the phone sleeps.", "Vérifiées en arrière-plan en 15 minutes environ, plus tard si le téléphone dort.")}</span></div><input type="checkbox" data-do="bg"${s.background ? " checked" : ""}></label></div>`;
 function aStart() {
   if (A && A.running) return;
-  A = { running: true, n: 0, total: 0, label: "", apps: {}, items: [], at: 0 };
+  A = { running: true, started: Date.now(), n: 0, total: 0, label: "", apps: {}, items: [], at: 0 };
   if (!AND.scan()) { A.running = false; toast(t("A scan is already running.", "Une analyse est déjà en cours.")); }
   render();
 }
@@ -401,7 +415,7 @@ if (PC) {
     if (kind === "scan" && ST) {
       const was = ST.scan; ST.scan = d;
       const same = was && was.running && d.running && was.threats.length === d.threats.length && was.paused === d.paused && was.stage === d.stage;
-      if (same && $("#sc-n")) { $("#sc-n").textContent = t(`${num(d.files)} files checked`, `${num(d.files)} fichiers vérifiés`); $("#sc-c").textContent = d.current; } else if (view === "home" || view === "scan") { if (!d.running && view === "home" && d.threats.length) view = "scan"; render(); }
+      if (same && $("#sc-n")) { $("#sc-n").textContent = t(`${num(d.files)} files checked`, `${num(d.files)} fichiers vérifiés`); $("#sc-c").textContent = d.current; const k = $("#sc-k"); if (k) k.textContent = num(d.skipped); } else if (view === "home" || view === "scan") { if (!d.running && view === "home" && d.threats.length) view = "scan"; render(); }
     }
   });
   render(); refresh();
