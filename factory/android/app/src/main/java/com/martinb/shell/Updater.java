@@ -32,7 +32,17 @@ import java.nio.charset.StandardCharsets;
  * after that, on Android 12 and later, updates install silently when you leave the app. Data is kept.
  */
 final class Updater {
-    interface Listener { void onReady(String version, boolean silent); }
+    interface Listener {
+        void onReady(String version, boolean silent);
+        /** Android needs the person's OK: show its screen. */
+        void onConfirm(Intent screen);
+        /** The install stopped without finishing; `why` is a PackageInstaller status, or NO_ANSWER. The button must work again. */
+        void onStopped(int why);
+    }
+
+    /** Android never answered: its screen was closed or never opened. */
+    static final int NO_ANSWER = -100;
+    private static final long PATIENCE = 180_000, PATIENCE_BACK = 60_000; // a scan by Android can take a while
 
     static final String TAG = "MBUpdate";
     static final String ACTION_STATUS = "com.martinb.shell.UPDATE_STATUS";
@@ -47,6 +57,10 @@ final class Updater {
     private volatile File ready;
     private volatile String readyVersion;
     private volatile boolean installing;
+    private volatile boolean asking; // Android's own question is on the screen
+    private volatile int session = -1;
+    boolean testAsk; // emulator test only: Android must ask, as it does on phones that do not install quietly
+    private final Runnable giveUp = () -> stopped(NO_ANSWER);
 
     Updater(Context ctx, String feed, boolean auto, Listener listener) {
         this.ctx = ctx.getApplicationContext();
@@ -134,15 +148,23 @@ final class Updater {
         final File apk = ready;
         if (apk == null || installing) return;
         installing = true;
+        asking = false;
+        session = -1;
+        main.removeCallbacks(giveUp);
         new Thread(() -> {
             try {
                 PackageInstaller pi = ctx.getPackageManager().getPackageInstaller();
+                // an earlier try that never finished would stay in the way
+                for (PackageInstaller.SessionInfo old : pi.getMySessions()) {
+                    try { pi.abandonSession(old.getSessionId()); } catch (Exception ignored) { }
+                }
                 PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 params.setAppPackageName(ctx.getPackageName());
                 params.setSize(apk.length());
-                if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+                if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(testAsk ? PackageInstaller.SessionParams.USER_ACTION_REQUIRED : PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
                 if (Build.VERSION.SDK_INT >= 33) params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE);
                 int id = pi.createSession(params);
+                session = id;
                 try (PackageInstaller.Session s = pi.openSession(id)) {
                     try (InputStream in = new FileInputStream(apk); OutputStream out = s.openWrite("update.apk", 0, apk.length())) {
                         byte[] b = new byte[65536];
@@ -154,19 +176,46 @@ final class Updater {
                     int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
                     PendingIntent pending = PendingIntent.getBroadcast(ctx, id, status, flags);
                     Log.i(TAG, "installing " + apk.getName() + (canInstallSilently() ? " silently" : " (asks once)"));
+                    main.postDelayed(giveUp, PATIENCE);
                     s.commit(pending.getIntentSender());
                 }
             } catch (Exception e) {
                 Log.w(TAG, "install failed: " + e);
-                installing = false;
+                main.post(() -> stopped(PackageInstaller.STATUS_FAILURE));
             }
         }, "mb-install").start();
     }
 
-    void installFinished(boolean ok) {
-        installing = false;
-        if (!ok) Log.w(TAG, "install did not complete; will retry later");
+    /** Answers about an earlier, abandoned try say nothing about this one. */
+    boolean isCurrent(int id) { return id == session; }
+
+    /** Android wants the person's OK. No time limit while its screen is open. False = nobody can show it. */
+    boolean confirm(Intent screen) {
+        main.removeCallbacks(giveUp);
+        asking = true;
+        if (listener == null) return false;
+        listener.onConfirm(screen);
+        return true;
     }
+
+    /** The app is in front again: either the OK was given and the install is running, or the screen was closed unanswered. */
+    void backInFront() {
+        if (!installing || !asking) return;
+        asking = false;
+        main.removeCallbacks(giveUp);
+        main.postDelayed(giveUp, PATIENCE_BACK);
+    }
+
+    void stopped(int why) {
+        main.removeCallbacks(giveUp);
+        if (!installing) return;
+        installing = false;
+        asking = false;
+        Log.w(TAG, "install did not complete (" + why + "); ready to try again");
+        if (listener != null) listener.onStopped(why);
+    }
+
+    void close() { main.removeCallbacks(giveUp); }
 
     private static byte[] fetch(String url) throws Exception {
         HttpURLConnection c = open(url);
