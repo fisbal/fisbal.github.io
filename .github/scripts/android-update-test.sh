@@ -22,7 +22,9 @@ for m in re.finditer(r'<node [^>]*>', xml):
     n = m.group(0)
     t = re.search(r' text="([^"]*)"', n); b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
     if t and b and re.fullmatch(sys.argv[1], t.group(1).strip(), re.I):
-        x1, y1, x2, y2 = map(int, b.groups()); print((x1 + x2) // 2, (y1 + y2) // 2); break
+        x1, y1, x2, y2 = map(int, b.groups())
+        if y2 - y1 < 16: continue  # scrolled out of sight
+        print((x1 + x2) // 2, (y1 + y2) // 2); break
 PY
 )
     if [ -n "$XY" ]; then adb exec-out screencap -p > android-confirm.png; adb shell input tap $XY; echo "tapped $1 at $XY"; return 0; fi
