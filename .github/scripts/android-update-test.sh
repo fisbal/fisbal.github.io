@@ -86,7 +86,7 @@ if [ "$PKG" = com.martinb.tablegamesos ]; then
   adb shell input text Test; adb shell input keyevent KEYCODE_BACK
   for i in 1 2 3 4 5 6; do tap_text "(Open a table|Ouvrir une table)" 1 && break; adb shell input swipe 150 450 150 250 400; done
   sleep 6; adb exec-out screencap -p > android-table.png
-  has_text "(Table code|Code de la table|TABLE CODE)" 10 || fail "table: not opened"
+  has_text "(Copy the code|Copier le code)" 10 || fail "table: not opened"
   has_text "Mettre à jour" 1 && fail "table: the update is offered at a table"
   echo "Table OK: no update offered at a table" | tee -a android-result.txt
 fi
