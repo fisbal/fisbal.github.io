@@ -53,7 +53,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public class VirusFixVpnService extends VpnService implements VpnUpstream.Net {
     /** Can it say which app asked? Android 10 has the call, but its own look-up service hides the app behind it. */
-    static final boolean NAMES = Build.VERSION.SDK_INT >= 29;
+    static final boolean NAMES = Build.VERSION.SDK_INT >= 30;
     static final String STOP = "com.martinb.shell.VPN_STOP";
     private static final String CH_ON = "vf_guard", CH_ALERT = "vf_guard_alert";
     private static final int NOTE = 7311, CUT_AFTER = 3;
