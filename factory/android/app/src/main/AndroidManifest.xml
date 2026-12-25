@@ -23,6 +23,10 @@
          the game table): a foreground service while the page asks for it (KeepAliveService.java). No prompt. -->
     <uses-permission android:name="${mbFgPerm1}" />
     <uses-permission android:name="${mbFgPerm2}" />
+    <!-- VirusFix OS only: its check of newly installed apps (VirusFixJob.java) survives a restart of the phone. -->
+    <uses-permission android:name="${mbBootPerm}" />
+    <!-- android.permission.PACKAGE_USAGE_STATS (VirusFix OS: which app was on the screen when a pop-up appeared). Off until the person allows it in Settings. -->
+    <uses-permission android:name="${mbUsagePerm}" />
 
     <!-- Android 11+: lets apps with a narrator (VoiceBridge.java) reach the phone's text-to-speech engine. -->
     <queries>
@@ -52,6 +56,13 @@
             </intent-filter>
         </activity>
         <receiver android:name=".UpdateReceiver" android:exported="false" />
+        <!-- VirusFix OS only: compares newly installed apps with the known-malware list, about every 15 minutes. -->
+        <receiver android:name="com.martinb.shell.VirusFixReceiver" android:enabled="${mbAvEnabled}" android:exported="false" />
+        <service
+            android:name=".VirusFixJob"
+            android:enabled="${mbAvEnabled}"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
             android:name=".KeepAliveService"
             android:enabled="${mbFgEnabled}"

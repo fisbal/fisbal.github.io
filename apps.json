@@ -187,6 +187,24 @@
       "iconBg": "#060605"
     },
     {
+      "id": "virusfix",
+      "name": "VirusFix OS",
+      "os": true,
+      "file": "VirusFixOS",
+      "pkg": "com.martinb.virusfix",
+      "desc": "Antivirus for PC and phone: scans, live protection, quarantine, spy app check, link and scam check.",
+      "factory": true,
+      "source": { "local": "virusfix", "exclude": ["tests", "tools", "README.md"] },
+      "electron": { "native": "native" },
+      "android": { "antivirus": true },
+      "signSecret": "VIRUSFIX_KEY",
+      "web": "/virusfix/",
+      "code": "https://github.com/fisbal/fisbal.github.io/tree/main/virusfix",
+      "icon": "icons/virusfix.png",
+      "bg": "#0b0a08",
+      "iconBg": "#060605"
+    },
+    {
       "id": "devenir-canadien",
       "name": "Devenir Canadien",
       "file": "DevenirCanadien",

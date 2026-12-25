@@ -1,0 +1,68 @@
+name: VirusFix signatures
+
+# Rebuilds the list of known malware every day and publishes it as the rolling release "virusfix-signatures",
+# where installed copies of VirusFix OS (Windows, Mac, Android) fetch it. A list that is suddenly too small is
+# not published: the previous one stays.
+
+on:
+  schedule:
+    - cron: "38 5,17 * * *"
+  workflow_dispatch:
+  workflow_run: # new versions of MartinB's apps enter the register of trusted files at once
+    workflows: ["MartinB app factory"]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths: [virusfix/tools/**, .github/workflows/virusfix-signatures.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: virusfix-signatures
+
+jobs:
+  # Fingerprints of the programs of a clean Windows signed by Microsoft: they are taken out of the list, because public
+  # lists sometimes name a genuine Windows file that a virus brought along.
+  genuine:
+    runs-on: windows-latest
+    steps:
+      - shell: pwsh
+        run: |
+          Get-ChildItem "$env:SystemRoot\System32", "$env:SystemRoot\SysWOW64", "$env:ProgramFiles\Windows Defender" -File -Recurse -Include *.exe, *.dll, *.sys, *.cpl -ErrorAction SilentlyContinue |
+            Get-FileHash -Algorithm SHA256 -ErrorAction SilentlyContinue | ForEach-Object { $_.Hash.ToLower() } | Sort-Object -Unique | Set-Content genuine.txt
+          (Get-Content genuine.txt).Count
+      - uses: actions/upload-artifact@v4
+        with:
+          name: genuine
+          path: genuine.txt
+          retention-days: 1
+
+  build:
+    needs: genuine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: genuine
+      - name: Build the list
+        env:
+          ABUSE_CH_KEY: ${{ secrets.ABUSE_CH_KEY }}
+        run: python3 virusfix/tools/build_signatures.py signatures.bin signatures.json genuine.txt
+      - name: Add the register of MartinB's own apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -sSfL -o previous.json https://github.com/fisbal/fisbal.github.io/releases/download/virusfix-signatures/signatures.json || cp virusfix/sig/signatures.json previous.json
+          python3 virusfix/tools/our_apps.py signatures.json previous.json
+      - name: Check it with the engine that will read it
+        run: |
+          node -e "const {SigDB}=require('./virusfix/engine/engine.js');const d=new SigDB(require('fs').readFileSync('signatures.bin'));if(d.count<50000)process.exit(1);console.log(d.count, new Date(d.date))"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view virusfix-signatures >/dev/null 2>&1 || gh release create virusfix-signatures --title "VirusFix OS : liste des virus connus" --notes "Reconstruite chaque jour. Sources et licences : virusfix/README.md" --latest=false
+          gh release upload virusfix-signatures --clobber signatures.bin signatures.json

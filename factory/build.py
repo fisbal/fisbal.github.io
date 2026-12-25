@@ -178,11 +178,11 @@ def cmd_source(app_id, out):
     label = app.get("label") or app["name"]
     meta = {"id": app["id"], "name": app["name"], "label": label, "file": app["file"], "pkg": app["pkg"], "desc": app.get("desc", "")}
     cfg = {"name": label, "entry": app.get("entry", "index.html"), "bg": app.get("bg", "#0B0A08")}
-    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch", "background")})
+    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch", "background", "antivirus")})
     # Opt-in native bridge for the Electron build only (main.js requires ./diagnostics when this
     # is true). Absent for every app except the ones that declare `electron.diagnostics` in
     # apps.json, so this changes nothing for any other app's mb-config.json.
-    cfg.update({k: v for k, v in app.get("electron", {}).items() if k in ("diagnostics", "studio")})
+    cfg.update({k: v for k, v in app.get("electron", {}).items() if k in ("diagnostics", "studio", "native")})
 
     if "url" in src:
         cfg["url"] = src["url"]
@@ -332,10 +332,28 @@ def cmd_android(app_id, src, work):
     if app.get("android", {}).get("background"):
         props.update({"mbFgPerm1": "android.permission.FOREGROUND_SERVICE",
                       "mbFgPerm2": "android.permission.FOREGROUND_SERVICE_SPECIAL_USE", "mbFgEnabled": "true"})
+    # VirusFix OS: sees every installed app, opens Android's uninstall dialog, warns by notification, and checks
+    # newly installed apps out of sight (VirusFixJob.java, restarted with the phone).
+    if app.get("android", {}).get("antivirus"):
+        props.update({"mbExtraPerm1": "android.permission.QUERY_ALL_PACKAGES", "mbExtraPerm2": "android.permission.REQUEST_DELETE_PACKAGES",
+                      "mbNotifyPerm": "android.permission.POST_NOTIFICATIONS", "mbNetPerm": "android.permission.ACCESS_NETWORK_STATE",
+                      "mbBootPerm": "android.permission.RECEIVE_BOOT_COMPLETED", "mbUsagePerm": "android.permission.PACKAGE_USAGE_STATS", "mbAvEnabled": "true"})
     if meta.get("keystore"):
         shutil.copy2(os.path.join(src, "keystore.jks"), os.path.join(work, "keys", "app.jks"))
         props.update({"mbStoreFile": "../keys/app.jks", "mbStorePass": meta["keystore"]["pass"],
                       "mbKeyAlias": meta["keystore"]["alias"]})
+    # An app with its own private signing key (apps.json "signSecret"): the key comes from this repository's secrets
+    # and never from the code, which is public. Without it the build stops: signing with the family key once would
+    # tie the app to it for ever, since Android only accepts updates signed with the first key.
+    if app.get("signSecret"):
+        import base64
+        # one secret holds "password:base64 of the PKCS12 file"
+        pw, _, key = os.environ.get(app["signSecret"], "").strip().partition(":")
+        if not key:
+            sys.exit(f"{app_id}: the repository secret {app['signSecret']} is missing (see {app['source']['local']}/README.md)")
+        with open(os.path.join(work, "keys", "app.jks"), "wb") as f:
+            f.write(base64.b64decode(key))
+        props.update({"mbStoreFile": "../keys/app.jks", "mbStorePass": pw, "mbKeyAlias": app_id})
     with open(os.path.join(work, "gradle.properties"), "a", encoding="utf-8") as f:
         f.write("\n" + "".join(f"{k}={v}\n" for k, v in props.items()))
     print(f"{app_id}: Android project ready in {work}")
@@ -358,6 +376,7 @@ def cmd_electron(app_id, src, work):
         "author": "Martin B",
         "main": "main.js",
         "private": True,
+        "scripts": {"postinstall": "node fix-installer.js"},  # a crash in this electron-builder's Windows installer
         "devDependencies": {"electron": "31.7.7", "electron-builder": "24.13.3"},
         "build": {
             "appId": meta["pkg"],
