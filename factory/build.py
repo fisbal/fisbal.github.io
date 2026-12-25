@@ -384,6 +384,7 @@ def cmd_electron(app_id, src, work):
         "author": "Martin B",
         "main": "main.js",
         "private": True,
+        "scripts": {"postinstall": "node fix-installer.js"},  # a crash in this electron-builder's Windows installer
         "devDependencies": {"electron": "31.7.7", "electron-builder": "24.13.3"},
         "build": {
             "appId": meta["pkg"],

@@ -8,9 +8,8 @@ import android.webkit.WebView;
 
 /**
  * VirusFix OS only: makes sure its page is really there. Android draws a page in a separate process, and that process can
- * stop answering (seen on Android 15 right after an install: a black screen for good). Loading the page again, or opening
- * a new window, uses the same stuck process. So this asks the page for a sign of life after every start, and ends the
- * stuck process when none comes; MainActivity then opens the page in a new one (onRenderProcessGone).
+ * stop answering; loading the page again would use the same stuck process. So this asks the page for a sign of life after
+ * every start, and ends the process when none comes; MainActivity then opens the page in a new one (onRenderProcessGone).
  */
 final class PageWatch implements Runnable {
     private static final int EVERY = 1000, FIRST = 6, MOST = 4;

@@ -63,7 +63,8 @@ jobs:
         shell: pwsh
         run: |
           $e = Get-ChildItem build-app/dist/*-Setup.exe | Select-Object -First 1
-          Start-Process $e.FullName -ArgumentList '/S' -Wait
+          $p = Start-Process $e.FullName -ArgumentList '/S' -Wait -PassThru
+          "installer exit code: $($p.ExitCode)"
           $app = Get-ChildItem "$env:LOCALAPPDATA\Programs", $env:ProgramFiles -Recurse -Filter 'VirusFix*.exe' -ErrorAction SilentlyContinue | Where-Object Name -notmatch 'ninstall|Setup' | Select-Object -First 1
           if (-not $app) { throw 'not installed' }
           "VF_APP=$($app.FullName)" >> $env:GITHUB_ENV

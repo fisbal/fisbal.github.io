@@ -133,8 +133,10 @@ public class MainActivity extends Activity {
         setContentView(root);
 
         setupWebView();
-        if (state != null) web.restoreState(state);
-        else web.loadUrl(home);
+        // Android can recreate the window before the page had loaded (a theme, font or size change just after the start).
+        // Nothing was saved then, and restoring nothing leaves a black screen for good: load the page instead.
+        android.webkit.WebBackForwardList back = state == null ? null : web.restoreState(state);
+        if (back == null || back.getSize() == 0) { if (state != null) android.util.Log.i("MBShell", "nothing to restore, page loaded again"); web.loadUrl(home); }
         applyImmersive();
 
         // The app updates itself: checks for a new version now and every 6 hours.
