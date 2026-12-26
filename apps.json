@@ -94,7 +94,7 @@
       "icon": "icons/tablegamesos.png",
       "bg": "#0b0a08",
       "iconBg": "#060605",
-      "android": { "background": true }
+      "android": { "background": true, "microphone": true }
     },
     {
       "id": "solitaire",

@@ -28,6 +28,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
+import android.webkit.PermissionRequest;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
@@ -68,6 +69,7 @@ public class MainActivity extends Activity {
     private static final int REQ_CAMERA = 43;
     private static final int REQ_LOCATION = 44;
     private static final int REQ_CONTACT = 45;
+    private static final int REQ_MIC = 46;
 
     private WebView web;
     private ImageButton maxButton;
@@ -91,6 +93,8 @@ public class MainActivity extends Activity {
     private boolean keepOn = false; // keepScreenOn: the screen never sleeps while the app is in front (GPS on the road)
     private GeolocationPermissions.Callback geoCallback;
     private String geoOrigin;
+    private boolean microphone = false; // apps.json android.microphone: the page may use the microphone (Table Games OS voice chat)
+    private PermissionRequest micRequest;
     private VoiceBridge voiceBridge;
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraPhoto;
@@ -123,6 +127,7 @@ public class MainActivity extends Activity {
         location = cfg.optBoolean("location", false);
         keepOn = cfg.optBoolean("keepScreenOn", false);
         background = cfg.optBoolean("background", false);
+        microphone = cfg.optBoolean("microphone", false);
         if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         LinearLayout root = new LinearLayout(this);
@@ -407,6 +412,25 @@ public class MainActivity extends Activity {
                 requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
             }
 
+            // getUserMedia: the microphone only (never the camera), only for apps that declare it, only for the app's own
+            // page, and only after Android's own permission dialog.
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                String[] want = request.getResources();
+                boolean mic = microphone && local && ASSET_HOST.equals(request.getOrigin().getHost())
+                        && want.length == 1 && PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(want[0]);
+                if (!mic) { request.deny(); return; }
+                if (hasMicPermission()) { request.grant(want); return; }
+                if (micRequest != null) micRequest.deny();
+                micRequest = request;
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (request == micRequest) micRequest = null;
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
@@ -597,6 +621,10 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean hasMicPermission() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private boolean hasLocationPermission() {
         return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
@@ -608,6 +636,13 @@ public class MainActivity extends Activity {
             geoCallback.invoke(geoOrigin, hasLocationPermission(), false);
             geoCallback = null;
             geoOrigin = null;
+            return;
+        }
+        if (requestCode == REQ_MIC) {
+            PermissionRequest request = micRequest;
+            micRequest = null;
+            if (request != null && hasMicPermission()) request.grant(request.getResources());
+            else if (request != null) request.deny();
             return;
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
