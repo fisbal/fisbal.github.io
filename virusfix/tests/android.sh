@@ -21,6 +21,11 @@ stuck() { # why the page is not there: the screen, small and as text, what the p
   python3 -c "from PIL import Image;import base64,io;b=io.BytesIO();Image.open('shots/stuck.png').convert('RGB').resize((270,600)).save(b,'JPEG',quality=45);print('SCREEN '+base64.b64encode(b.getvalue()).decode())" || true
   adb shell top -b -n 1 -m 15 || true; adb shell cat /proc/meminfo | head -4
   for i in $(adb shell pidof $P); do adb forward tcp:9333 localabstract:webview_devtools_remote_$i; timeout 90 node --experimental-websocket virusfix/tests/webview-look.mjs || true; done; }
+# The test phone's own home screen is often too slow at first. Android's "isn't responding" window then takes the next tap
+# or the typed PIN; without that window, everything goes to VirusFix. Real crashes are still found in the log at the end.
+adb shell settings put global hide_error_dialogs 1
+# Opens the Settings page, and taps again if the tap was lost. (Home shows "Newly installed apps" too, but with its scan button.)
+settings() { local i x; for i in 1 2 3 4; do tap "Settings"; sleep 2; x=$(ui); if echo "$x" | grep -q "Newly installed apps" && ! echo "$x" | grep -qE "Scan again|Scan my apps|the warning web"; then return 0; fi; echo "note: Settings tapped again"; done; echo "::error::the Settings page does not open"; fail=1; }
 adb install -r main.apk
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS || true
 adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 8; shot 1-home
@@ -29,7 +34,7 @@ adb logcat -d | grep -E "VirusFix *:|chromium|Render|cr_" | grep -iE "not ready|
 [ $fail = 0 ] || { adb logcat -d | tail -150; stuck; exit 1; }
 tap "Scan my apps"; want "No threat found|app\(s\) to look at" "scan of a clean phone finishes"; shot 2-clean
 ui | grep -q "No threat found" && echo "ok   nothing reported on a clean phone" || { echo "::error::false alarm on a clean phone"; fail=1; }
-tap "Settings"; sleep 1; adb shell input swipe 500 1500 500 900 300; sleep 1; tap "See what works here"; want "Checks new apps" "limits screen"; adb shell input swipe 500 1700 500 500 300; sleep 1; tap "Test now"; want "checked in" "own test"; shot 3-limits
+settings; adb shell input swipe 500 1500 500 900 300; sleep 1; tap "See what works here"; want "Checks new apps" "limits screen"; adb shell input swipe 500 1700 500 500 300; sleep 1; tap "Test now"; want "checked in" "own test"; shot 3-limits
 adb shell dumpsys notification --noredact | grep -q "VirusFix can warn you" && echo "ok   test alert shown" || { echo "::error::no test alert"; fail=1; }
 adb shell cmd jobscheduler run -f $P 7301; sleep 8
 adb install -r fake.apk
@@ -61,7 +66,7 @@ adb shell am start -W -n $P/com.martinb.shell.MainActivity; sleep 2; tap "Home";
 if [ $BACK = 1 ]; then echo "ok   alert when a removed app comes back"; else { echo "::error::return not noticed"; fail=1; }; fi
 # The owner's proof: with a PIN on the phone, switching the watch off needs it.
 on() { adb shell cmd jobscheduler get-job-state $P 7301 | grep -qiE "waiting|ready|active|pending"; }
-adb shell locksettings set-pin 1234; tap "Settings"; adb shell input swipe 500 700 500 1700 200; sleep 1; tap "android.widget.CheckBox"; sleep 3; shot 12-owner
+adb shell locksettings set-pin 1234; settings; adb shell input swipe 500 700 500 1700 200; sleep 1; tap "android.widget.CheckBox"; sleep 3; shot 12-owner
 for i in 1 2 3; do ui | grep -q "android.widget.CheckBox" && break; adb shell input keyevent BACK; sleep 2; done
 on && echo "ok   the watch stays on without the owner" || { echo "::error::switched off without proof"; fail=1; }
 # The PIN is typed once Android's own question is really in front (a busy test phone can need more than a few seconds).
