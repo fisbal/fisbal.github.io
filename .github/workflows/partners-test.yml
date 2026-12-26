@@ -1,0 +1,93 @@
+name: Partners test
+
+# TechFix and VirusFix OS installed together, as people have them: each finds and opens the other, TechFix rests while
+# VirusFix keeps watch and takes over when it stops. Nothing here is published; the APKs use throwaway keys.
+
+on:
+  pull_request:
+    paths: [factory/electron/**, factory/android/**, factory/build.py, apps.json, techfix/**, virusfix/**, .github/workflows/partners-test.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: partners-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  computer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node virusfix/tests/team.test.js
+      - name: Build both
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          PY=$(command -v python3 || command -v python); pids=
+          for a in techfix virusfix; do
+            ( "$PY" factory/build.py source $a src-$a && "$PY" factory/build.py electron $a src-$a app-$a && cd app-$a && npm install --no-audit --no-fund &&
+              if [ "$RUNNER_OS" = Windows ]; then npx electron-builder --win nsis --x64 --publish never; else npx electron-builder --mac dir --publish never && codesign --force --deep --sign - dist/mac*/*.app; fi ) > $a.log 2>&1 & pids="$pids $!"
+          done
+          for p in $pids; do wait $p || { tail -40 *.log; exit 1; }; done
+      - name: Install both (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: foreach ($a in 'techfix','virusfix') { $e = Get-ChildItem "app-$a/dist/*-Setup.exe" | Select-Object -First 1; Start-Process $e.FullName -ArgumentList '/S' -Wait }
+      - name: Install both (Mac)
+        if: runner.os == 'macOS'
+        run: cp -R app-techfix/dist/mac*/*.app app-virusfix/dist/mac*/*.app /Applications/
+      - run: npm i --no-save --no-package-lock --no-audit --no-fund ws@8 && node virusfix/tests/partners.mjs
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build TechFix, VirusFix OS, and a VirusFix OS signed by somebody else
+        run: |
+          pip install --quiet pillow
+          python3 factory/build.py source virusfix src-v
+          for k in real other; do
+            keytool -genkeypair -keystore $k.p12 -storetype PKCS12 -storepass throwaway -keypass throwaway -alias virusfix -keyalg RSA -keysize 2048 -validity 100 -dname CN=$k
+            VIRUSFIX_KEY="throwaway:$(base64 -w0 $k.p12)" python3 factory/build.py android virusfix src-v v-$k
+            (cd v-$k && gradle assembleRelease --no-daemon -q) && cp v-$k/app/build/outputs/apk/release/app-release.apk $k.apk
+          done
+          export MB_PARTNER_CERT=$(keytool -exportcert -keystore real.p12 -storepass throwaway -alias virusfix | sha256sum | cut -d' ' -f1)
+          python3 factory/build.py source techfix src-t && python3 factory/build.py android techfix src-t t && (cd t && gradle assembleRelease --no-daemon -q) && cp t/app/build/outputs/apk/release/app-release.apk techfix.apk
+      - name: Allow the emulator to use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          script: bash virusfix/tests/partners-android.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: partners-screens
+          path: shots
+          retention-days: 7

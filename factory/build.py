@@ -184,6 +184,11 @@ def cmd_source(app_id, out):
     # apps.json, so this changes nothing for any other app's mb-config.json.
     cfg.update({k: v for k, v in app.get("electron", {}).items() if k in ("diagnostics", "studio", "native")})
 
+    # TechFix recognises the real VirusFix OS on a phone by its certificate (PartnerBridge.java), never by its name.
+    if app.get("partner"):
+        cfg["partner"] = app["partner"]
+        cfg["partnerCert"] = os.environ.get("MB_PARTNER_CERT") or app_by_id(app["partner"]).get("cert", "")
+
     if "url" in src:
         cfg["url"] = src["url"]
         with open(os.path.join(www, "README.txt"), "w") as f:
@@ -394,7 +399,7 @@ def cmd_electron(app_id, src, work):
             # diagnostics.js / diagnostics-preload.js are only required at runtime when
             # mb-config.json has diagnostics:true, but they're harmless to package for every
             # app (a few extra KB) — far simpler than making this list conditional per app.
-            "files": ["main.js", "preload.js", "updater.js", "bar.html", "diagnostics.js", "repair.js", "connect.js", "format.js", "fat32.cs", "auto.js", "procs.js", "fixlog.js", "shield.js", "shield-rules.js", "diagnostics-preload.js", "studio.js", "studio-preload.js", "mb-config.json", "icon.png", "package.json"],
+            "files": ["main.js", "preload.js", "updater.js", "bar.html", "diagnostics.js", "repair.js", "connect.js", "format.js", "fat32.cs", "auto.js", "procs.js", "fixlog.js", "shield.js", "shield-rules.js", "partner.js", "diagnostics-preload.js", "studio.js", "studio-preload.js", "mb-config.json", "icon.png", "package.json"],
             "extraResources": [{"from": "www", "to": "www"}],
             "win": {"target": [{"target": "nsis", "arch": ["x64"]}], "icon": "icon.png"},
             # Mac: one app for Apple Silicon and Intel; signed ad hoc and packed into a .dmg by the workflow.

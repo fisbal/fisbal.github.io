@@ -18,6 +18,7 @@ const shield = require("./shield.js");
 const decoys = require("./decoys.js");
 let { prove } = require("./owner.js");
 const vpn = require("./vpn.js");
+const antivirus = require("./antivirus.js");
 const R = require("../engine/rules.js");
 
 const ICON = path.join(__dirname, "..", "icon-192.png"), HIDDEN = "--vf-background";
@@ -213,6 +214,8 @@ const OPS = {
   dismiss: (p) => { S.events = p.id === "all" ? [] : S.events.filter((e) => e.id !== p.id); save(); push(); return publicState(); },
   // Windows' own protection, through the TechFix repair engine (one administrator approval, checked before and after).
   async harden(p) { const id = { windows: "shield-harden", folders: "cfa-on", "folders-off": "cfa-off", realtime: "realtime-on" }[p.what]; if (!U.WIN || !id) return { ok: false }; const r = (await D.repair().fixPlan([id], () => {}))[0] || {}; return { ok: r.state === "fixed" || r.state === "ok", state: r.state, code: r.code }; },
+  // Microsoft Defender and the other antivirus of this PC, read only (antivirus.js).
+  antivirus: (p) => antivirus.look(!!p.now),
   "open-security": () => { if (U.WIN) shell.openExternal("windowsdefender:"); return true; }
 };
 
@@ -225,6 +228,8 @@ async function vpnCall(op, p) {
 
 function init(deps) {
   D = deps; load();
+  shield.friend(D.partner);
+  antivirus.init(S, { save, event, notify });
   const store = { get: () => S.quarantine, set: (v) => { S.quarantine = v; saveNow(); } }; // the key of an isolated file is saved at once
   Q = new Quarantine(path.join(dir(), "quarantine"), store);
   sigs = new Signatures(dir(), (u, o) => net.fetch(u, o)); sigs.load();
@@ -241,8 +246,10 @@ function init(deps) {
   const refresh = async () => { if (await sigs.update()) push(); };
   setTimeout(refresh, 15000); setInterval(refresh, 4 * 3600000);
   setTimeout(scheduled, 10 * 60000); setInterval(scheduled, 30 * 60000);
-  app.on("before-quit", () => { shield.stop(); decoys.stop(); vpn.stop(); saveNow(); });
+  app.on("before-quit", () => { shield.stop(); antivirus.stop(); decoys.stop(); vpn.stop(); saveNow(); });
   // Only in the test builds of virusfix-test.yml: the released app does not contain that file.
-  if (process.env.VF_SELFTEST && fs.existsSync(path.join(__dirname, "selftest.js"))) require("./selftest.js").run({ OPS, shield, scanner, S, Q, sigs, ctx, isolate, app, selfcheck, limits, setProof: (f) => { prove = f; provedAt = 0; } });
+  if (process.env.VF_SELFTEST && fs.existsSync(path.join(__dirname, "selftest.js"))) require("./selftest.js").run({ OPS, shield, scanner, S, Q, sigs, ctx, isolate, app, selfcheck, limits, antivirus, partner: D.partner, watching, setProof: (f) => { prove = f; provedAt = 0; } });
 }
-const api = module.exports = { init, keepInTray, startedHidden: () => hiddenStart, markHiddenRestart: () => { try { fs.writeFileSync(flag(), String(Date.now())); } catch (_) {} }, quitting: false };
+/** What VirusFix watches right now: TechFix rests the same parts of its own shield (factory/electron/partner.js). */
+const watching = () => (S && shield.running() ? { layers: shield.layers.filter((k) => S.layers[k]), lastScan: S.lastScan && { at: S.lastScan.at, threats: S.lastScan.threats } } : null);
+const api = module.exports = { watching, init, keepInTray, startedHidden: () => hiddenStart, markHiddenRestart: () => { try { fs.writeFileSync(flag(), String(Date.now())); } catch (_) {} }, quitting: false };

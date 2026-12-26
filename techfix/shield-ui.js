@@ -112,17 +112,18 @@ function shEventHtml(e){
 }
 
 function renderShield(){
+  if(window.tfPartner) window.tfPartner.render();
   const box = el("#shield-panel"); if(!box) return;
   if(!shHas()){ box.innerHTML = ""; return; }
   const s = SH.st;
   if(!s){ box.innerHTML = `<div class="panel"><div class="stat-note">${tfEsc(T("Loading the shield…"))}</div></div>`; return; }
   if(!s.supported){ box.innerHTML = ""; return; }
-  const on = s.on, st = s.stats || {};
+  const on = s.on, st = s.stats || {}, resting = s.resting || []; // resting: the parts VirusFix OS is watching right now
   const feed = s.feed ? T("{n} sites, updated {date}", { n: shNum(s.feed.count), date: new Date(s.feed.updated).toLocaleDateString(shLoc()) }) : T("Not downloaded yet (needs internet once)");
   box.innerHTML = `<div class="panel sh">
     <div class="panel-head"><div class="panel-title">${ICON.shield || ""}${tfEsc(T("TechFix shield"))}</div>
       <label class="sh-switch"><input type="checkbox" id="sh-on"${on ? " checked" : ""}><span>${tfEsc(on ? T("On") : T("Off"))}</span></label></div>
-    <div class="sh-status ${on ? "ok" : "off"}">${on ? "✓ " + tfEsc(T("Protection on — TechFix watches this PC all the time, even with its window closed, and starts with Windows.")) : tfEsc(T("Protection off — downloads, copied links, USB keys and start-up programs are not watched."))}</div>
+    <div class="sh-status ${on ? "ok" : "off"}">${on && resting.length === SH_LAYERS.length ? "✓ " + tfEsc(T("VirusFix OS is doing this")) : on ? "✓ " + tfEsc(T("Protection on — TechFix watches this PC all the time, even with its window closed, and starts with Windows.")) : tfEsc(T("Protection off — downloads, copied links, USB keys and start-up programs are not watched."))}</div>
     <div class="sh-tiles">
       <div class="sh-tile"><b>${shNum(st.files)}</b><span>${tfEsc(T("files checked"))}</span></div>
       <div class="sh-tile"><b>${shNum(st.links)}</b><span>${tfEsc(T("links checked"))}</span></div>
@@ -134,7 +135,7 @@ function renderShield(){
     ${s.defender ? "" : `<div class="cx-callout warn"><div class="finding-meta">${tfEsc(T("Microsoft Defender's scanner wasn't found on this PC, so files are checked by TechFix's rules only. If another antivirus is installed, it keeps scanning files itself."))}</div></div>`}
     <div class="sh-h" style="margin-top:12px;">${tfEsc(T("What the shield watches"))}</div>
     <div class="sh-layers">${SH_LAYERS.map(([k, name, note]) => `<label class="auto-level${s.layers[k] ? " on" : ""}"><input type="checkbox" data-sh-layer="${k}"${s.layers[k] ? " checked" : ""}${on ? "" : " disabled"}>
-      <span class="auto-level-body"><span class="auto-level-name">${tfEsc(T(name))}</span><span class="auto-level-note">${tfEsc(T(note))}</span></span></label>`).join("")}</div>
+      <span class="auto-level-body"><span class="auto-level-name">${tfEsc(T(name))}${on && resting.includes(k) ? ` <span class="fix-badge ok">${tfEsc(T("VirusFix OS is doing this"))}</span>` : ""}</span><span class="auto-level-note">${tfEsc(T(note))}</span></span></label>`).join("")}</div>
     <div class="sh-h" style="margin-top:12px;">${tfEsc(T("Make Windows' own protection stronger"))}</div>
     <div class="sh-row"><div class="stat-note">${tfEsc(T("One administrator approval: blocks dangerous sites for every app (network protection), blocks adware bundles, and makes Defender block unknown files faster."))}</div>
       <button class="btn sm primary" data-sh-fix="shield-harden">${tfEsc(T("Harden Windows"))}</button></div>

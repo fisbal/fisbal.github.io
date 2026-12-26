@@ -43,6 +43,7 @@ const sfile = () => path.join(dir(), "shield.json");
 const DEFAULTS = {
   on: true, lang: "en", announced: false,
   layers: { downloads: true, clipboard: true, usb: true, startup: true },
+  share: true, // VirusFix OS keeps watch when it is there (partner.js)
   stats: { files: 0, links: 0, blocked: 0 },
   events: [], quarantine: [], antibodies: [], allow: [], baseline: null
 };
@@ -423,9 +424,10 @@ async function startupTick() {
   const fresh = Object.keys(now.items).filter((k) => !base.items[k]);
   for (const k of fresh.slice(0, 10)) {
     const it = now.items[k];
-    const level = SUSPECT_CMD.test(it.cmd || "") ? "danger" : "warn";
+    const friend = !!(D && D.partner && D.partner.isPartnerStartup(it.cmd));
+    const level = friend ? "info" : SUSPECT_CMD.test(it.cmd || "") ? "danger" : "warn";
     event(level, "startup", { item: it, key: k, removable: it.kind === "run" && /^HKCU/.test(it.where) || it.kind === "startup" && !/ProgramData/i.test(it.where) });
-    notify(tx("startTitle"), it.name, "st:" + k);
+    if (!friend) notify(tx("startTitle"), it.name, "st:" + k);
   }
   if (base.defender && base.defender.rt && now.defender && now.defender.rt === false && now.defender.mode === "Normal") { event("danger", "realtime", {}); notify(tx("rtTitle"), "", "rt"); }
   const added = now.hosts.filter((l) => !base.hosts.includes(l));
@@ -447,20 +449,26 @@ async function removeStartup(eventId) {
 
 /* ------------------------------- lifecycle ------------------------------- */
 function stop() { for (const t of timers) clearInterval(t); timers = []; for (const w of watchers) { try { w.close(); } catch (_) {} } watchers = []; started = false; }
+// VirusFix OS watching the same places: TechFix rests those parts, and takes them back when VirusFix stops.
+let resting = [];
+const restNow = () => { const w = S.share && D && D.partner ? D.partner.watch() : null; return w ? Object.keys(DEFAULTS.layers).filter((k) => w.layers.includes(k)) : []; };
+function duty() { const r = restNow(); if (r.join() === resting.join()) return; start(); push(); }
+const mine = (k) => S.layers[k] && !resting.includes(k);
 function start() {
   stop();
+  resting = restNow();
   if (!S.on || !WIN) return;
   started = true;
   refreshFeed(false);
   timers.push(setInterval(() => refreshFeed(false), 6 * 3600000));
-  if (S.layers.downloads) watchFolders();
-  if (S.layers.clipboard) timers.push(setInterval(clipboardTick, 1000));
-  if (S.layers.usb) timers.push(setInterval(() => usbTick().catch(() => {}), 8000));
-  if (S.layers.startup) { setTimeout(() => startupTick().catch(() => {}), 25000); timers.push(setInterval(() => startupTick().catch(() => {}), 3 * 60000)); }
+  if (mine("downloads")) watchFolders();
+  if (mine("clipboard")) timers.push(setInterval(clipboardTick, 1000));
+  if (mine("usb")) timers.push(setInterval(() => usbTick().catch(() => {}), 8000));
+  if (mine("startup")) { timers.push(setTimeout(() => startupTick().catch(() => {}), 25000)); timers.push(setInterval(() => startupTick().catch(() => {}), 3 * 60000)); }
 }
 function publicState() {
   return {
-    supported: WIN, on: !!S.on, running: started, layers: S.layers, stats: Object.assign({ vaccines: S.antibodies.filter((a) => !a.shared).length }, S.stats),
+    supported: WIN, on: !!S.on, running: started, layers: S.layers, share: S.share, resting, stats: Object.assign({ vaccines: S.antibodies.filter((a) => !a.shared).length }, S.stats),
     feed: meta ? { count: meta.count, updated: meta.updated, sources: meta.sources } : null,
     events: S.events.slice(0, 40), quarantine: S.quarantine.slice(0, 40), defender: !!defenderExe()
   };
@@ -468,6 +476,7 @@ function publicState() {
 async function setSettings(p) {
   if (typeof p.lang === "string" && TXT[p.lang]) S.lang = p.lang;
   if (typeof p.on === "boolean") S.on = p.on;
+  if (typeof p.share === "boolean") S.share = p.share;
   if (p.layers && typeof p.layers === "object") for (const k of Object.keys(DEFAULTS.layers)) if (typeof p.layers[k] === "boolean") S.layers[k] = p.layers[k];
   save();
   if (D && D.background) D.background(!!S.on);
@@ -482,6 +491,7 @@ function init(deps) {
   if (D.background) D.background(!!S.on);
   if (S.on && !S.announced) { S.announced = true; save(); setTimeout(() => notify(tx("onTitle"), tx("onBody")), 8000); }
   start();
+  if (D.partner) setInterval(duty, D.partner.EVERY);
 }
 async function handle(op, p) {
   p = p || {};
@@ -501,4 +511,4 @@ async function handle(op, p) {
   }
   return { error: "unknown" };
 }
-module.exports = { init, handle, publicState, stop, _test: { hostKeys, inspectFile, clipboardTick, WATCH_PS, SUSPECT_CMD, load: () => load(), state: () => S } };
+module.exports = { init, handle, publicState, stop, _test: { duty, hostKeys, inspectFile, clipboardTick, WATCH_PS, SUSPECT_CMD, load: () => load(), state: () => S } };

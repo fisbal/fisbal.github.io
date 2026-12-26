@@ -77,6 +77,7 @@ public class MainActivity extends Activity {
     private boolean local = true;
     private boolean immersive = false;
     private boolean diagnostics = false;
+    private PartnerBridge partner; // TechFix and VirusFix OS only
     private boolean antivirus = false; // apps.json android.antivirus (VirusFix OS)
     private boolean mail = false;
     private boolean voice = false;
@@ -111,6 +112,9 @@ public class MainActivity extends Activity {
         immersive = cfg.optBoolean("immersive", false);
         diagnostics = cfg.optBoolean("diagnostics", false);
         antivirus = cfg.optBoolean("antivirus", false);
+        // TechFix and VirusFix OS: each can open the other. A restored window is not opened anew, so its old word is spent.
+        if (local && (diagnostics || antivirus) && !cfg.optString("partner", "").isEmpty())
+            partner = new PartnerBridge(this, cfg.optString("partner"), cfg.optString("partnerCert", ""), state == null ? getIntent() : null);
         mail = cfg.optBoolean("mail", false);
         voice = cfg.optBoolean("voice", false);
         watch = cfg.optBoolean("watch", false);
@@ -335,6 +339,7 @@ public class MainActivity extends Activity {
             web.addJavascriptInterface(new VirusFixBridge(this, web), "VirusFixAndroid");
             PageWatch.start(this, web);
         }
+        if (partner != null) web.addJavascriptInterface(partner, "MBPartner");
         // Office In 1 only (mb-config.json mail:true): In 1 Mail reads and sends real mail by IMAP/SMTP (app password).
         if (local && mail) web.addJavascriptInterface(new MailBridge(web), "MBMail");
         // Apps with a narrator only (mb-config.json voice:true): reads text aloud with the phone's text-to-speech.
@@ -662,6 +667,14 @@ public class MainActivity extends Activity {
             return;
         }
         if (web != null) { web.onPause(); web.pauseTimers(); }
+    }
+
+    /** Opened again while already running: the other half of the pair may name a page (PartnerBridge). */
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        String w = partner == null ? "" : PartnerBridge.word(i);
+        if (!w.isEmpty() && web != null) web.evaluateJavascript("window.MBPartnerOpen&&MBPartnerOpen('" + w + "')", null);
     }
 
     @Override
