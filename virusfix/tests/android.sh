@@ -95,7 +95,7 @@ for t in 1 2 3 4 5; do
   want "First scan to do|No threat found|to look at" "a stuck page is opened again ($t)"; shot 14-repaired; adb shell kill -CONT $R 2>/dev/null || true
 done
 adb logcat -d | grep "VirusFix *:" | tail -20
-adb logcat -d | grep -E "FATAL EXCEPTION" -A12 && { echo "::error::a crash was logged"; fail=1; } || true
+adb logcat -d | grep -E "FATAL EXCEPTION" -A12 | grep -A10 "Process: com.martinb" && { echo "::error::a crash was logged"; fail=1; } || true
 # The Update button: the new version is named, one tap hands it to Android (which asks a question or not), and the app is the new one.
 python3 -m http.server 8000 --directory feed >/dev/null 2>&1 & SRV=$!
 adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb shell am force-stop $P; adb shell am start -W -n $P/com.martinb.shell.MainActivity --es mbUpdateUrl http://10.0.2.2:8000/update.json >/dev/null

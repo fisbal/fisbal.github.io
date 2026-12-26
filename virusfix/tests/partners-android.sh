@@ -18,6 +18,7 @@ want "Open TechFix" "VirusFix shows TechFix" 3-team; tap "Open TechFix"; sleep 4
 adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q $T && echo "ok   TechFix is in front" || { echo "::error::TechFix not in front"; fail=1; }
 adb uninstall $V; adb install other.apk; adb shell am force-stop $T; adb shell am start -W -n $T/$A --es mbOpen security; sleep 6
 want "not the real one" "TechFix warns about a VirusFix signed by somebody else" 4-fake
-adb logcat -d | grep -A12 "FATAL EXCEPTION" && { echo "::error::a crash was logged"; fail=1; }
+# Only our two apps count: the emulator's launcher sometimes crashes by itself.
+adb logcat -d | grep -A12 "FATAL EXCEPTION" | grep -A10 "Process: com.martinb" && { echo "::error::a crash was logged"; fail=1; }
 adb logcat -d | grep -E "ANR in com.martinb" && { echo "::error::one of the two apps froze"; fail=1; }
 exit $fail
