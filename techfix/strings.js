@@ -1756,7 +1756,13 @@ window.TF_STRINGS.fr = {
 "The battery is too cold to charge — let the phone warm up to room temperature.": "La batterie est trop froide pour charger — laissez le téléphone revenir à la température de la pièce.",
 "Watch the charge on its own and warn me if it doesn't go up (even when TechFix is closed)": "Surveiller la charge tout seul et m'avertir si elle ne monte pas (même quand TechFix est fermé)",
 "TechFix will warn you if the phone stops charging.": "TechFix vous avertira si le téléphone arrête de charger.",
-"Charge watch turned off.": "Surveillance de la charge désactivée."
+"Charge watch turned off.": "Surveillance de la charge désactivée.",
+"Charge cycles": "Cycles de charge",
+"counted by TechFix since {date}": "comptés par TechFix depuis le {date}",
+"Battery health": "Santé de la batterie",
+"{a} of {b} mAh": "{a} sur {b} mAh",
+"The battery now holds only about {pct} % of its original capacity: it's worn out and drains fast. Replacing the battery gives the phone its full autonomy back.": "La batterie ne garde plus qu'environ {pct} % de sa capacité d'origine : elle est usée et se vide vite. La remplacer redonne au téléphone toute son autonomie.",
+"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} cycles de charge : la batterie a bien servi — attendez-vous à moins d'autonomie qu'à neuf."
 };
 window.TF_STRINGS.es = {
 "Chromebook detected": "Chromebook detectado",
@@ -3517,7 +3523,13 @@ window.TF_STRINGS.es = {
 "The battery is too cold to charge — let the phone warm up to room temperature.": "La batería está demasiado fría para cargar — deja que el teléfono llegue a temperatura ambiente.",
 "Watch the charge on its own and warn me if it doesn't go up (even when TechFix is closed)": "Vigilar la carga solo y avisarme si no sube (aunque TechFix esté cerrado)",
 "TechFix will warn you if the phone stops charging.": "TechFix te avisará si el teléfono deja de cargar.",
-"Charge watch turned off.": "Vigilancia de la carga desactivada."
+"Charge watch turned off.": "Vigilancia de la carga desactivada.",
+"Charge cycles": "Ciclos de carga",
+"counted by TechFix since {date}": "contados por TechFix desde el {date}",
+"Battery health": "Salud de la batería",
+"{a} of {b} mAh": "{a} de {b} mAh",
+"The battery now holds only about {pct} % of its original capacity: it's worn out and drains fast. Replacing the battery gives the phone its full autonomy back.": "La batería ya solo guarda alrededor del {pct} % de su capacidad original: está gastada y se agota rápido. Cambiarla devuelve al teléfono toda su autonomía.",
+"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} ciclos de carga: la batería está muy usada — espera menos autonomía que cuando era nueva."
 };
 window.TF_STRINGS.pt = {
 "Chromebook detected": "Chromebook detectado",
@@ -5275,7 +5287,13 @@ window.TF_STRINGS.pt = {
 "The battery is too cold to charge — let the phone warm up to room temperature.": "A bateria está fria demais para carregar — deixe o celular chegar à temperatura ambiente.",
 "Watch the charge on its own and warn me if it doesn't go up (even when TechFix is closed)": "Vigiar a carga sozinho e me avisar se ela não subir (mesmo com o TechFix fechado)",
 "TechFix will warn you if the phone stops charging.": "O TechFix vai avisar se o celular parar de carregar.",
-"Charge watch turned off.": "Vigilância da carga desligada."
+"Charge watch turned off.": "Vigilância da carga desligada.",
+"Charge cycles": "Ciclos de carga",
+"counted by TechFix since {date}": "contados pelo TechFix desde {date}",
+"Battery health": "Saúde da bateria",
+"{a} of {b} mAh": "{a} de {b} mAh",
+"The battery now holds only about {pct} % of its original capacity: it's worn out and drains fast. Replacing the battery gives the phone its full autonomy back.": "A bateria agora guarda só cerca de {pct} % da capacidade original: está gasta e descarrega rápido. Trocar a bateria devolve toda a autonomia ao celular.",
+"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} ciclos de carga: a bateria já foi bem usada — espere menos autonomia do que quando nova."
 };
 window.TF_STRINGS.de = {
 "Chromebook detected": "Chromebook erkannt",
@@ -7030,5 +7048,11 @@ window.TF_STRINGS.de = {
 "The battery is too cold to charge — let the phone warm up to room temperature.": "Der Akku ist zu kalt zum Laden — das Handy auf Raumtemperatur kommen lassen.",
 "Watch the charge on its own and warn me if it doesn't go up (even when TechFix is closed)": "Das Laden selbst überwachen und mich warnen, wenn es nicht steigt (auch wenn TechFix geschlossen ist)",
 "TechFix will warn you if the phone stops charging.": "TechFix warnt Sie, wenn das Handy nicht mehr lädt.",
-"Charge watch turned off.": "Ladeüberwachung ausgeschaltet."
+"Charge watch turned off.": "Ladeüberwachung ausgeschaltet.",
+"Charge cycles": "Ladezyklen",
+"counted by TechFix since {date}": "von TechFix gezählt seit {date}",
+"Battery health": "Akkuzustand",
+"{a} of {b} mAh": "{a} von {b} mAh",
+"The battery now holds only about {pct} % of its original capacity: it's worn out and drains fast. Replacing the battery gives the phone its full autonomy back.": "Der Akku speichert nur noch etwa {pct} % seiner ursprünglichen Kapazität: er ist verschlissen und schnell leer. Ein neuer Akku gibt dem Handy die volle Laufzeit zurück.",
+"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} Ladezyklen: der Akku ist stark genutzt — rechnen Sie mit weniger Laufzeit als im Neuzustand."
 };

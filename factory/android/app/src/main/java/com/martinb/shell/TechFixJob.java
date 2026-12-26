@@ -59,6 +59,7 @@ public class TechFixJob extends JobService {
         double temp = b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0;
         SharedPreferences sp = c.getSharedPreferences(PREFS, MODE_PRIVATE);
         long now = System.currentTimeMillis();
+        track(c, pct, plugged);
         if (!plugged) { sp.edit().putLong("plugAt", 0).putBoolean("told", false).putBoolean("toldHot", false).apply(); return; }
         long at = sp.getLong("plugAt", 0);
         // A plug-in we didn't see begin (or one older than 12 h): start counting from now.
@@ -75,6 +76,19 @@ public class TechFixJob extends JobService {
             notify(c, 7403, lang, "hot", (int) Math.round(temp), 0, 0);
             sp.edit().putBoolean("toldHot", true).putString("pendingOpen", "charge").apply();
         }
+    }
+
+    /** Charge cycles counted by TechFix: every percent gained adds up; 100 % = 1 cycle.
+     *  Phones that report their own count (Android 14+) don't need it; the others get this real tally. */
+    static synchronized void track(Context c, double pct, boolean plugged) {
+        SharedPreferences sp = c.getSharedPreferences(PREFS, MODE_PRIVATE);
+        SharedPreferences.Editor e = sp.edit();
+        if (sp.getLong("cycleSince", 0) == 0) e.putLong("cycleSince", System.currentTimeMillis());
+        float last = sp.getFloat("cycleLast", -1f);
+        // The battery level only ever goes up by being charged, so any rise counts — even one that happened
+        // between two checks (the phone charged while TechFix wasn't looking).
+        if (last >= 0 && pct > last) e.putFloat("cycleSum", sp.getFloat("cycleSum", 0f) + (float) (pct - last));
+        e.putFloat("cycleLast", (float) pct).apply();
     }
 
     private static String text(String lang, String what, int a, int b, long mins) {

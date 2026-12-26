@@ -22,6 +22,24 @@ function tfcRead(){
   d.pluggedIn = (d.plugged || 0) > 0;
   const capA = (d.maxCurrentUa || 0) / 1e6, capV = (d.maxVoltageUv || 0) / 1e6;
   d.capWatts = capA && capV ? capA * capV : null;
+  // Battery health: the charge it holds now (charge counter at this level, scaled to 100 %) against the
+  // battery's original capacity. Shown only when the numbers are plausible.
+  if(d.chargeCounterUah && d.level >= 15){
+    d.fullMah = d.chargeCounterUah / 1000 / (d.level / 100);
+    if(d.designMah){ const h = d.fullMah / d.designMah * 100; if(h >= 45 && h <= 115) d.healthPct = Math.min(100, h); }
+  }
+  // Charge cycles: the phone's own count (Android 14+), else TechFix's own tally (100 % charged = 1 cycle)
+  d.cycleCount = d.cycles > 0 ? d.cycles : null;
+  d.cycleTf = !d.cycleCount && d.tfCyclePct > 0 ? d.tfCyclePct / 100 : null;
+  // Time to full: Android's estimate, unless it's impossible (more than 2.5 % a minute) — then our own,
+  // from the real current and the charge still missing (the last 20 % is slower).
+  if(d.pluggedIn && d.amps > 0.05 && d.fullMah && d.level < 100){
+    const ma = d.amps * 1000, fastPct = Math.max(0, 80 - d.level), slowPct = 100 - Math.max(d.level, 80);
+    const mins = (d.fullMah * fastPct / 100) / ma * 60 + (d.fullMah * slowPct / 100) / (ma * 0.5) * 60;
+    const androidOk = d.fullInMs && (100 - d.level) / (d.fullInMs / 60000) <= 2.5;
+    if(!androidOk && mins > 1 && mins < 48 * 60) d.fullInMs = mins * 60000;
+    else if(!androidOk) d.fullInMs = null;
+  } else if(d.fullInMs && d.level < 100 && (100 - d.level) / (d.fullInMs / 60000) > 2.5) d.fullInMs = null;
   return d;
 }
 function tfcSessionLoad(){ try{ return JSON.parse(localStorage.getItem("tf-charge-session") || "null"); }catch(_){ return null; } }
@@ -73,12 +91,15 @@ function tfcCauses(d, wSmooth){
   if(st) add("bad", T("Plugged in for {dur} and the battery went from {a} % to {b} %: the phone is NOT charging properly. This isn't a setting — a part is at fault (port, cable or charger). Run the test below to find which one.", { dur: tfcDur(st.mins * 60000), a: tfcNum(st.from, 0), b: tfcNum(d.level, 0) }), "test", T("Find the faulty part"));
   const HEALTH = { 3: "The battery reports overheating.", 4: "The battery reports it is dead (worn out): it must be replaced.", 5: "The battery reports an over-voltage: unplug the charger — it may be faulty.", 6: "The battery reports a failure: have it checked by a repair shop.", 7: "The battery is too cold to charge — let the phone warm up to room temperature." };
   if(HEALTH[d.health]) add("bad", T(HEALTH[d.health]));
+  if(d.healthPct != null && d.healthPct < 80) add("bad", T("The battery now holds only about {pct} % of its original capacity: it's worn out and drains fast. Replacing the battery gives the phone its full autonomy back.", { pct: tfcNum(d.healthPct, 0) }));
+  else if((d.cycleCount || 0) >= 800) add("mid", T("{n} charge cycles: the battery is well used — expect less autonomy than when new.", { n: tfcNum(d.cycleCount, 0) }));
   if(d.plugged === 2) add("bad", T("It's plugged into a computer: computer USB ports give only 2.5 to 7.5 W. Use a wall charger."));
   if(d.plugged === 4) add("mid", T("Wireless charging is slower and heats the phone. For speed, use a cable."));
   if(d.capWatts && d.plugged === 1 && d.capWatts <= 10.5) add("bad", T("This charger or cable can give only about {w} W. For fast charging: a USB-C “PD” charger of 20 W or more (25 W for Samsung “Super fast”) and a good USB-C cable — old cubes and thin cables are the #1 cause.", { w: tfcNum(d.capWatts, 0) }));
   else if(d.watts != null && d.watts < 4.5 && d.plugged === 1 && (d.level || 0) < 80 && !st) add("bad", T("Only {w} W ({ma} mA) are reaching the battery — a normal charger gives 1,500 mA or more. Usual causes, most common first: lint packed in the phone's charging port, a worn cable, a weak or broken charger. The test below finds which one.", { w: tfcNum(d.watts), ma: tfcNum((d.amps || 0) * 1000, 0) }), "test", T("Find the faulty part"));
   if((d.tempC || 0) >= 40 || (d.thermal || 0) >= 2) add("bad", T("The phone is hot ({t} °C), so it cuts the charging speed to protect itself. Take it out of its case, off the bed or sofa, out of the sun, and stop games and videos.", { t: tfcNum(d.tempC || 0, 0) }));
-  if(set.adaptive_fast_charging === "0" || set.super_fast_charging === "0") add("bad", T("Fast charging is turned off in the phone's settings."), "fast-charging", T("Turn on fast charging"));
+  // Some phones keep the old switch at 0 while a newer one charges fast: trust the measurement first.
+  if((set.adaptive_fast_charging === "0" || set.super_fast_charging === "0") && !(d.watts != null && d.watts >= 15)) add("bad", T("Fast charging is turned off in the phone's settings."), "fast-charging", T("Turn on fast charging"));
   if(set.protect_battery === "1" || (set.battery_protection_mode && set.battery_protection_mode !== "0") || set.adaptive_charging_enabled === "1" || (set.charge_optimization_mode && set.charge_optimization_mode !== "0"))
     add("mid", T("Battery protection is on: the phone stops at 80–85 % or charges slowly overnight on purpose. Turn it off only when you need a full charge quickly."), "battery-protection", T("Open battery protection"));
   if((d.level || 0) >= 80) add("info", T("Above 80 % every phone slows charging on purpose to protect the battery — that's normal. 0 to 80 % is the fast part."));
@@ -108,13 +129,16 @@ function tfcHtml(){
     if(d && d.voltageMv) stats.push([T("Voltage"), tfcNum(d.voltageMv / 1000, 2) + " V"]);
     if(d && typeof d.tempC === "number") stats.push([T("Temperature"), tfcNum(d.tempC, 0) + " °C"]);
     if(d && d.capWatts && d.pluggedIn) stats.push([T("Charger gives up to"), tfcNum(d.capWatts, 0) + " W"]);
+    if(d && d.cycleCount) stats.push([T("Charge cycles"), tfcNum(d.cycleCount, 0)]);
+    else if(d && d.cycleTf != null) stats.push([T("Charge cycles"), "≈ " + tfcNum(d.cycleTf, d.cycleTf < 10 ? 1 : 0), T("counted by TechFix since {date}", { date: new Date(d.tfCycleSince).toLocaleDateString(typeof tfLocale === "function" ? tfLocale() : undefined, { day: "numeric", month: "short" }) })]);
+    if(d && d.healthPct != null) stats.push([T("Battery health"), tfcNum(d.healthPct, 0) + " %", T("{a} of {b} mAh", { a: tfcNum(d.fullMah, 0), b: tfcNum(d.designMah, 0) })]);
     if(d && d.fullInMs && d.pluggedIn) stats.push([T("Full in about"), tfcDur(d.fullInMs)]);
     const causes = d ? tfcCauses(d, d.pluggedIn ? w : null) : [];
     body = `<div class="tfc-meter ${sp.cls}">
         <div class="tfc-w">${d && d.pluggedIn && w != null ? tfcNum(w) : "—"}<span>W</span></div>
         <div class="tfc-l"><b>${tfEsc(sp.label)}</b><span>${tfEsc(src)}</span></div>
       </div>
-      <div class="tfc-stats">${stats.map(([k, v]) => `<div><span>${tfEsc(k)}</span><b>${tfEsc(v)}</b></div>`).join("")}</div>
+      <div class="tfc-stats">${stats.map(([k, v, n]) => `<div><span>${tfEsc(k)}</span><b>${tfEsc(v)}</b>${n ? `<small>${tfEsc(n)}</small>` : ""}</div>`).join("")}</div>
       ${causes.length ? `<div class="desc-h">${tfEsc(T("What slows it down"))}</div>${causes.map(c => `<div class="desc-check ${c.cls === "ok" ? "ok" : c.cls === "info" ? "info" : "bad"}">
         <span class="desc-ic">${c.cls === "info" ? "i" : "!"}</span><div class="desc-ct">${tfEsc(c.text)}</div>
         ${c.key ? `<div class="desc-cb"><button class="btn sm primary" data-tfc-open="${tfEsc(c.key)}">${tfEsc(c.label)}</button></div>` : ""}</div>`).join("")}`

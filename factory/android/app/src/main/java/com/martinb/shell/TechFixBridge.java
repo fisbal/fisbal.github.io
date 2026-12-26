@@ -114,6 +114,15 @@ final class TechFixBridge {
                 r.put("memory", mem);
             }
 
+            // The battery's original capacity (mAh), from the phone's own power profile
+            try {
+                Class<?> pp = Class.forName("com.android.internal.os.PowerProfile");
+                Object prof = pp.getConstructor(Context.class).newInstance(ctx);
+                double design = (Double) pp.getMethod("getBatteryCapacity").invoke(prof);
+                if (design > 500 && design < 30000) r.put("designMah", design);
+            } catch (Throwable ignored) { }
+            android.content.SharedPreferences tw = ctx.getSharedPreferences(TechFixJob.PREFS, Context.MODE_PRIVATE);
+            r.put("tfCyclePct", tw.getFloat("cycleSum", 0f)).put("tfCycleSince", tw.getLong("cycleSince", 0));
             PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
                 r.put("powerSave", pm.isPowerSaveMode());
@@ -281,6 +290,9 @@ final class TechFixBridge {
                 if (mv > 0) r.put("maxVoltageUv", mv);
                 // Samsung: "charge_type" / "online" type hints
                 int ct = b.getIntExtra("charge_type", -1); if (ct >= 0) r.put("chargeType", ct);
+                int cyc = b.getIntExtra("android.os.extra.CYCLE_COUNT", -1);
+                if (cyc > 0) r.put("cycles", cyc);
+                if (level >= 0 && scale > 0) TechFixJob.track(ctx, level * 100.0 / scale, b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) > 0);
                 if (b.hasExtra("android.os.extra.CHARGING_STATUS")) r.put("chargingStatus", b.getIntExtra("android.os.extra.CHARGING_STATUS", -1));
             }
             BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
