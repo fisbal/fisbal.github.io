@@ -226,6 +226,10 @@ def cmd_source(app_id, out):
     # Where the installed app looks for its own new versions (written by the release job of factory.yml).
     cfg["id"] = app_id
     cfg["update"] = f"https://github.com/fisbal/fisbal.github.io/releases/download/{app_id}-latest/update.json"
+    # An app with its own private key installs only updates signed with it (factory/sign_update.py).
+    if app.get("signSecret"):
+        with open(os.path.join(ROOT, src["local"], "update-key.pem"), encoding="utf-8") as f:
+            cfg["updateKey"] = f.read()
     with open(os.path.join(out, "mb-config.json"), "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=1)
     with open(os.path.join(out, "meta.json"), "w", encoding="utf-8") as f:

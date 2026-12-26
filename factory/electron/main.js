@@ -259,7 +259,8 @@ app.whenReady().then(() => {
   if (auto) auto.init({ diagnostics, repair: require("./repair"), getWin: () => win, showWin,
     send: (ch, d) => { try { if (view && !view.webContents.isDestroyed()) view.webContents.send(ch, d); } catch (_) {} } });
   if (native) native.init({ getWin: () => win, showWin, visible: () => !!(win && win.isVisible() && win.isFocused()), send: sendToView,
-    fromView: (e) => !!view && e.sender === view.webContents, repair: () => require("./repair") });
+    fromView: (e) => !!view && e.sender === view.webContents, repair: () => require("./repair"),
+    update: { state: () => updater.state(), check: () => updater.check(true), install: () => { if (!updater.apply(true)) return false; app.isQuitting = true; app.quit(); return true; }, onChange: (f) => { updater.onChange = f; } } });
   // Always-on shield (downloads, clipboard, USB keys, start-up programs) while TechFix is installed.
   if (shield) shield.init({ getWin: () => win, showWin, background: (on) => auto && auto.setShieldBackground(on),
     send: (ch, d) => { try { if (view && !view.webContents.isDestroyed()) view.webContents.send(ch, d); } catch (_) {} } });

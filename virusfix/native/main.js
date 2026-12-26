@@ -226,7 +226,7 @@ function publicState() {
   return {
     platform: U.WIN ? "windows" : U.MAC ? "mac" : "other", on: S.on, running: shield.running(), lang: S.lang, layers: S.layers, available: shield.layers, schedule: S.schedule,
     trapDirs: S.decoys.map((d) => d.dir), keepDays: KEEP_DAYS, stats: Object.assign({ vaccines: S.antibodies.filter((a) => !a.shared && a.kind !== "code").length }, S.stats), events: S.events.slice(0, 60), feed: shield.feed(), signatures: sigs.state(), defender: !!U.defenderExe(),
-    quarantine: S.quarantine.map(({ key, iv, ...q }) => q).slice(0, 2000), lastScan: S.lastScan, scan: scanner.state(), undo: undoState()
+    quarantine: S.quarantine.map(({ key, iv, ...q }) => q).slice(0, 2000), lastScan: S.lastScan, scan: scanner.state(), undo: undoState(), app: D.update.state()
   };
 }
 const OPS = {
@@ -264,6 +264,9 @@ const OPS = {
   "delete-many": (p) => { const ids = new Set(Array.isArray(p.ids) ? p.ids.map(String) : []); let n = 0; for (const id of ids) if (Q.remove(id).ok) n++; push(); return { ok: n > 0, n, failed: ids.size - n }; },
   delete: (p) => { const r = Q.remove(String(p.id)); push(); return r; },
   limits, selfcheck,
+  // VirusFix's own new version (factory/electron/updater.js): only one signed with VirusFix's private key is accepted.
+  async "app-check"() { await D.update.check(); return publicState(); },
+  "app-install": () => ({ ok: D.update.install() }),
   "check-url": async (p) => { const v = await shield.checkUrl(String(p.url || "").slice(0, 2000)); save(); return v; },
   "check-text": (p) => R.checkText(String(p.text || "").slice(0, 200000)),
   async "check-path"(p) {
@@ -299,6 +302,7 @@ function init(deps) {
     dir: path.join(dir(), "vpn"), hostListed: shield.hostListed, notify: (h) => notify(tx(h.connected && h.app ? "vpnCall" : "vpnSeen", { n: h.app }), h.name, "v:" + h.name),
     encrypt: (s) => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(s).toString("base64") : null), decrypt: (s) => safeStorage.decryptString(Buffer.from(s, "base64"))
   });
+  D.update.onChange(push);
   background(); shield.start(); trap(); recheck().catch(() => {}).then(destroyOld); setInterval(destroyOld, 6 * 3600000);
   if (S.on && !S.announced && (U.WIN || U.MAC)) { S.announced = true; save(); setTimeout(() => notify(tx("onTitle"), tx("onBody")), 8000); }
   const refresh = async () => { if (await sigs.update()) push(); };
@@ -306,6 +310,6 @@ function init(deps) {
   setTimeout(scheduled, 10 * 60000); setInterval(scheduled, 30 * 60000);
   app.on("before-quit", () => { shield.stop(); decoys.stop(); vpn.stop(); saveNow(); });
   // Only in the test builds of virusfix-test.yml: the released app does not contain that file.
-  if (process.env.VF_SELFTEST && fs.existsSync(path.join(__dirname, "selftest.js"))) require("./selftest.js").run({ OPS, shield, scanner, S, Q, sigs, ctx, isolate, app, selfcheck, limits, recheck, setProof: (f) => { prove = f; provedAt = 0; } });
+  if (process.env.VF_SELFTEST && fs.existsSync(path.join(__dirname, "selftest.js"))) require("./selftest.js").run({ OPS, shield, scanner, S, Q, sigs, ctx, isolate, app, D, selfcheck, limits, recheck, setProof: (f) => { prove = f; provedAt = 0; } });
 }
 const api = module.exports = { init, keepInTray, startedHidden: () => hiddenStart, markHiddenRestart: () => { try { fs.writeFileSync(flag(), String(Date.now())); } catch (_) {} }, quitting: false };

@@ -8,6 +8,7 @@ const { app, net } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
+const crypto = require("crypto");
 const { spawn } = require("child_process");
 
 const SIX_HOURS = 60 * 60 * 1000; // every hour (name kept)
@@ -23,6 +24,26 @@ class Updater {
     this.ready = null;             // { file, build, version }
     this.busy = false;
     this.applying = false;
+    this.phase = "idle";           // for the app's own screen: idle, checking, current, downloading, ready, installing, failed, readonly
+    this.info = {};                // { next, pct, at, why }
+    this.onChange = null;          // () => void
+  }
+
+  set(phase, more) {
+    this.phase = phase; Object.assign(this.info, more);
+    if (this.onChange) try { this.onChange(); } catch (e) { }
+  }
+
+  state() { return Object.assign({ phase: this.phase, version: app.getVersion() }, this.info); }
+
+  // An app that carries a public key (cfg.updateKey) accepts only an update.json signed with its private key
+  // (factory/sign_update.py). The signature covers the version and the fingerprint of every file.
+  signed(info) {
+    if (!this.cfg.updateKey) return true;
+    try {
+      const text = ["martinb-update-1", info.id, String(info.build), info.version, info.apkSha256, info.exeSha256, info.dmgSha256].join("\n");
+      return info.id === this.cfg.id && crypto.verify("sha256", Buffer.from(text), this.cfg.updateKey, Buffer.from(String(info.sig || ""), "base64"));
+    } catch (e) { return false; }
   }
 
   log(msg) {
@@ -69,30 +90,40 @@ class Updater {
     this.check();
   }
 
-  async check() {
-    if (this.busy || this.ready || this.applying) return;
+  // asked: the person pressed the button. Then a newer version also replaces one already waiting.
+  async check(asked) {
+    if (this.busy || (this.ready && !asked) || this.applying || !this.feed) return;
     this.lastCheck = Date.now();
-    if (!this.canInstall()) { this.log("cannot update here (read-only location): " + this.bundlePath()); return; }
+    if (!this.canInstall()) { this.log("cannot update here (read-only location): " + this.bundlePath()); this.set("readonly"); return; }
     this.busy = true;
+    const had = this.ready;
+    let why = "offline";
     try {
+      if (!had) this.set("checking", { why: "" });
       const res = await net.fetch(this.feed + (this.feed.includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store" });
       if (!res.ok) throw new Error("feed " + res.status);
       const info = await res.json();
       const mine = this.build();
-      if (!(info.build > mine)) { this.log(`up to date (build ${mine}, latest ${info.build})`); return; }
+      if (!(info.build > mine)) { this.log(`up to date (build ${mine}, latest ${info.build})`); this.set("current", { at: Date.now(), next: "" }); return; }
+      if (had && !(info.build > had.build)) { this.set("ready", { at: Date.now() }); return; }
+      if (!this.signed(info)) { why = "unverified"; throw new Error("update.json is not signed with this app's key"); }
       const url = process.platform === "darwin" ? info.dmg : info.exe;
       if (!url) throw new Error("no file for " + process.platform);
       this.log(`new build ${info.build} found, downloading ${url}`);
+      this.ready = null;
+      this.set("downloading", { next: info.version || "1.0." + info.build, pct: 0, at: Date.now() });
       fs.mkdirSync(this.dir, { recursive: true });
       const file = path.join(this.dir, `${info.build}-` + path.basename(new URL(url).pathname));
-      const dl = await net.fetch(url, { cache: "no-store" });
-      if (!dl.ok) throw new Error("download " + dl.status);
-      const data = Buffer.from(await dl.arrayBuffer());
+      const data = await this.download(url, process.platform === "darwin" ? info.dmgSize : info.exeSize);
       if (info.size && data.length !== info.size) throw new Error(`size ${data.length} != ${info.size}`);
       if (data.length < 1024 * 1024) throw new Error("file too small");
+      const sha = crypto.createHash("sha256").update(data).digest("hex");
+      if (this.cfg.updateKey && sha !== (process.platform === "darwin" ? info.dmgSha256 : info.exeSha256)) { why = "unverified"; throw new Error("the downloaded file is not the signed one"); }
+      why = "disk";
       fs.writeFileSync(file, data);
-      this.ready = { file, build: info.build, version: info.version || "1.0." + info.build };
+      this.ready = { file, sha, build: info.build, version: info.version || "1.0." + info.build };
       this.log(`downloaded build ${info.build} (${data.length} bytes)`);
+      this.set("ready", { next: this.ready.version, pct: 100 });
       this.onState({ status: "ready", version: this.ready.version });
       if (this.auto) {
         // Test mode applies once; the reopened app must not loop on the test feed.
@@ -101,9 +132,28 @@ class Updater {
       }
     } catch (e) {
       this.log("check failed: " + e.message);
+      if (had && fs.existsSync(had.file)) { this.ready = had; this.set("ready", { next: had.version }); } else this.set("failed", { why, at: Date.now() });
     } finally {
       this.busy = false;
     }
+  }
+
+  // In pieces, to show how far it is; given up after a minute without a single byte.
+  async download(url, size) {
+    const stop = new AbortController(); let timer = null;
+    const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 60000); };
+    alive();
+    try {
+      const dl = await net.fetch(url, { cache: "no-store", signal: stop.signal });
+      if (!dl.ok) throw new Error("download " + dl.status);
+      const total = Number(size) || Number(dl.headers.get("content-length")) || 0, parts = []; let got = 0, shown = 0;
+      for (const r = dl.body.getReader(); ;) {
+        const { done, value } = await r.read(); if (done) break;
+        alive(); parts.push(Buffer.from(value)); got += value.length;
+        const pct = total ? Math.min(99, Math.floor(got / total * 100)) : 0; if (pct >= shown + 5) { shown = pct; this.set("downloading", { pct }); }
+      }
+      return Buffer.concat(parts);
+    } finally { clearTimeout(timer); }
   }
 
   // Installs the downloaded update. relaunch: reopen the app afterwards. Returns true if the app should now quit.
@@ -113,6 +163,9 @@ class Updater {
     const { file, build } = this.ready;
     this.log(`applying build ${build} (relaunch=${relaunch})`);
     try {
+      // It may have waited for days on the disk: it must still be the file that was checked.
+      if (crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") !== this.ready.sha) { this.ready = null; throw new Error("the waiting file was changed"); }
+      this.set("installing");
       if (process.platform === "win32") {
         const args = ["/S"];
         if (relaunch) args.push("--force-run");
@@ -153,6 +206,8 @@ class Updater {
     } catch (e) {
       this.log("apply failed: " + e.message);
       this.applying = false;
+      this.set("failed", { why: "install", at: Date.now() });
+      if (!this.ready) this.onState({ status: "none" });
       return false;
     }
   }

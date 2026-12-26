@@ -55,6 +55,10 @@ jobs:
           "$PY" factory/build.py source virusfix src
           "$PY" factory/build.py electron virusfix src build-app
           cp virusfix/tests/selftest.js build-app/www/native/
+          # updates in this test are signed with a throwaway key, whose public half replaces the real one
+          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -keyout t.pem -out t.crt -days 2 -subj /CN=test
+          openssl pkcs12 -export -inkey t.pem -in t.crt -out t.p12 -passout pass:throwaway; openssl pkey -in t.pem -pubout -out t.pub
+          "$PY" -c "import json;p='build-app/mb-config.json';c=json.load(open(p,encoding='utf-8'));assert c['updateKey'];c['updateKey']=open('t.pub').read();json.dump(c,open(p,'w',encoding='utf-8'))"
           cd build-app && npm install --no-audit --no-fund
       - name: Build it as people receive it
         working-directory: build-app
@@ -85,6 +89,38 @@ jobs:
             const r = JSON.parse(require("fs").readFileSync(process.env.VF_SELFTEST, "utf8")); let bad = 0;
             for (const x of r) { const i = typeof x.info === "string" ? x.info : JSON.stringify(x.info); console.log((x.ok ? "ok    " : "FAIL  ") + x.name + (i ? " | " + i : "") + " | " + x.ms + " ms"); if (!x.ok) { bad++; console.log("::error title=" + x.name.replace(/[:,]/g, " ") + "::" + i.replace(/\n/g, " ")); } }
             process.exit(bad || !require("fs").existsSync(process.env.VF_SELFTEST + ".done") ? 1 : 0);'
+      - name: A real update, through the button
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          PY=$(command -v python3 || command -v python); export MSYS_NO_PATHCONV=1
+          cp -r build-app/package.json package.keep; (cd build-app && node -e 'const f=require("fs"),p=JSON.parse(f.readFileSync("package.json"));p.version="1.0.9999";p.build.directories.output="dist2";f.writeFileSync("package.json",JSON.stringify(p))')
+          mkdir -p feed; echo "not this one" > feed/other.apk
+          if [ "$RUNNER_OS" = Windows ]; then
+            (cd build-app && npx electron-builder --win nsis --x64 --publish never); cp build-app/dist2/*-Setup.exe feed/new.exe; cp feed/new.exe feed/new.dmg; LOG="$APPDATA/virusfix/update.log"
+          else
+            (cd build-app && npx electron-builder --mac dir --publish never && codesign --force --deep --sign - dist2/mac*/*.app); mkdir stage && cp -R build-app/dist2/mac*/*.app stage/
+            for i in 1 2 3; do hdiutil create -volname VirusFix -srcfolder stage -fs HFS+ -format UDZO -ov feed/new.dmg && break; sleep 5; done; cp feed/new.dmg feed/new.exe; LOG="$HOME/Library/Application Support/virusfix/update.log"; fi
+          mv package.keep build-app/package.json
+          "$PY" - <<'PY'
+          import base64, json, os, sys
+          sys.path.insert(0, "factory")
+          from sign_update import sign
+          b = "http://127.0.0.1:8000/"
+          info = {"id": "virusfix", "name": "VirusFix OS", "build": 9999, "version": "1.0.9999", "apk": b + "other.apk", "exe": b + "new.exe", "dmg": b + "new.dmg", "exeSize": os.path.getsize("feed/new.exe"), "dmgSize": os.path.getsize("feed/new.dmg")}
+          sign(info, {"apk": "feed/other.apk", "exe": "feed/new.exe", "dmg": "feed/new.dmg"}, "throwaway:" + base64.b64encode(open("t.p12", "rb").read()).decode(), "t.pub")
+          w = lambda n, d: json.dump(d, open("feed/" + n, "w"))
+          w("good.json", info); w("update.json", dict(info, build=10000)) # a changed version number: the signature no longer fits
+          with open("feed/swap.bin", "wb") as f: f.write(os.urandom(2000000))
+          w("swapped.json", dict(info, exe=b + "swap.bin", dmg=b + "swap.bin", exeSize=2000000, dmgSize=2000000))
+          PY
+          "$PY" -m http.server 8000 --bind 127.0.0.1 --directory feed > /dev/null 2>&1 & SRV=$!
+          export VF_SELFTEST="$RUNNER_TEMP/update.txt" VF_UPDATE_FEED="$PWD/feed" MB_UPDATE_URL=http://127.0.0.1:8000/update.json
+          if [ "$RUNNER_OS" = Windows ]; then VF_SELFTEST=$(cygpath -w "$VF_SELFTEST"); VF_UPDATE_FEED=$(cygpath -w "$VF_UPDATE_FEED"); else VF_APP=$(ls -d build-app/dist/mac*/*.app/Contents/MacOS/* | head -1); fi
+          "$VF_APP" > "$RUNNER_TEMP/update-app.log" 2>&1 &
+          for i in $(seq 1 200); do grep -q "started version 1.0.9999" "$LOG" 2>/dev/null && break; [ "$(cat "$RUNNER_TEMP/update.txt.done" 2>/dev/null)" = bad ] && break; sleep 2; done
+          kill $SRV || true; cat "$RUNNER_TEMP/update.txt"; tail -25 "$LOG"; mkdir -p shots; cp "$RUNNER_TEMP"/update.txt* shots/ || true
+          grep -q "started version 1.0.9999" "$LOG" && ! grep -q "^FAIL" "$RUNNER_TEMP/update.txt" && echo "ok    the button installed the new version and opened it again" || { echo "::error::the update did not finish"; tail -20 "$RUNNER_TEMP/update-app.log"; exit 1; }
       - name: Keep the Windows version in a draft release (visible to the owner only)
         if: runner.os == 'Windows' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
         env:
@@ -124,6 +160,9 @@ jobs:
           key a.p12; key b.p12
           export VIRUSFIX_KEY="throwaway:$(base64 -w0 a.p12)"; python3 factory/build.py android virusfix src build-a
           (cd build-a && gradle assembleRelease --no-daemon -q) && cp build-a/app/build/outputs/apk/release/app-release.apk main.apk
+          GITHUB_RUN_NUMBER=9999 python3 factory/build.py android virusfix src build-new # a newer version by the same author
+          (cd build-new && gradle assembleRelease --no-daemon -q) && mkdir -p feed && cp build-new/app/build/outputs/apk/release/app-release.apk feed/new.apk
+          echo "{\"build\":9999,\"version\":\"1.0.9999\",\"apk\":\"http://10.0.2.2:8000/new.apk\",\"apkSize\":$(stat -c %s feed/new.apk)}" > feed/update.json
           export VIRUSFIX_KEY="throwaway:$(base64 -w0 b.p12)"; python3 factory/build.py android virusfix src build-b
           (cd build-b && gradle assembleRelease --no-daemon -q -PmbAppId=com.example.copycat) && cp build-b/app/build/outputs/apk/release/app-release.apk fake.apk
       - uses: actions/upload-artifact@v4

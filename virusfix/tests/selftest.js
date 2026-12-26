@@ -10,10 +10,11 @@ const { clipboard } = require("electron");
 const E = require("../engine/engine.js");
 const WIN = process.platform === "win32";
 
-exports.run = async function ({ OPS, shield, scanner, S, Q, sigs, app, selfcheck, limits, recheck, setProof }) {
+exports.run = async function ({ OPS, shield, scanner, S, Q, sigs, app, D, selfcheck, limits, recheck, setProof }) {
   const out = [], wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = f(); if (v) return v; await wait(200); } return null; };
   const test = async (name, f) => { const t0 = Date.now(); let ok = false, info = ""; try { info = await f(); ok = true; } catch (e) { info = String((e && e.message) || e); } out.push({ name, ok, info: info == null ? "" : info, ms: Date.now() - t0 }); fs.writeFileSync(process.env.VF_SELFTEST, JSON.stringify(out, null, 1)); };
+  if (process.env.VF_UPDATE_FEED) return updateByButton({ OPS, app, D, wait, until });
   const must = (c, m) => { if (!c) throw new Error(m); };
   const dl = path.join(os.homedir(), "Downloads"), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vf-")); fs.mkdirSync(dl, { recursive: true });
   // A pretend virus: a harmless program whose own fingerprint is added to the "already caught" memory.
@@ -140,3 +141,23 @@ L 'vf budget.xlsx.lnk' ${q(path.join(docs, names[0]))} ''; L 'vf facture.pdf.lnk
   });
   fs.writeFileSync(process.env.VF_SELFTEST + ".done", "1"); app.isQuitting = true; app.quit();
 };
+
+// A real update, through the button: an unsigned one is refused, one changed on the disk is refused, the signed one
+// is installed over the running app. VF_UPDATE_FEED is the folder served as the test feed (signed with a throwaway key).
+async function updateByButton({ OPS, app, D, wait, until }) {
+  const out = (ok, x) => { fs.appendFileSync(process.env.VF_SELFTEST, (ok ? "ok    " : "FAIL  ") + x + "\n"); return ok; };
+  if (app.getVersion() === "1.0.9999") return; // the new version: the workflow sees it in update.log
+  const dir = process.env.VF_UPDATE_FEED, wc = await until(() => require("electron").webContents.getAllWebContents().find((x) => x.getURL().startsWith("app://")), 30000), st = () => D.update.state();
+  const card = () => wc.executeJavaScript(`(() => { const e = document.querySelector(".update"); return e ? e.innerText.replace(/\\s+/g, " ") : ""; })()`), press = (k) => wc.executeJavaScript(`(() => { const e = document.querySelector('[data-do="${k}"]'); if (!e) return false; e.click(); return true; })()`);
+  const use = (f) => fs.copyFileSync(path.join(dir, f), path.join(dir, "update.json"));
+  await wait(3000); await wc.executeJavaScript(`go("settings")`);
+  // The feed starts with a wrong signature; the app looks by itself a few seconds after its start.
+  await until(() => st().phase === "failed", 60000); await wait(500); let ok = out(st().why === "unverified" && /1\.0\.\d+/.test(await card()), "an update with a wrong signature is refused | " + JSON.stringify(st()) + " | " + await card());
+  use("swapped.json"); ok = out(await press("appcheck"), "the button is there") && ok; await wait(500); await until(() => !["checking", "downloading"].includes(st().phase), 120000); ok = out(st().phase === "failed" && st().why === "unverified", "a signed list with another file behind it is refused | " + JSON.stringify(st())) && ok;
+  use("good.json"); await wait(500); await press("appcheck"); await until(() => st().phase === "ready", 120000); await wait(500); ok = out(st().phase === "ready" && (await card()).includes("1.0.9999"), "the new version is shown before anything is installed | " + await card()) && ok;
+  const up = path.join(app.getPath("userData"), "updates"), f = path.join(up, fs.readdirSync(up).find((x) => /^9999-/.test(x))); fs.appendFileSync(f, "x");
+  await press("appinstall"); await wait(1500); ok = out(st().phase === "failed" && app.getVersion() !== "1.0.9999", "a file changed while it waited is refused | " + JSON.stringify(st())) && ok;
+  await press("appcheck"); await until(() => st().phase === "ready", 120000); await wait(500);
+  try { fs.writeFileSync(process.env.VF_SELFTEST + ".png", (await wc.capturePage()).toPNG()); } catch (_) {}
+  ok = out(st().phase === "ready" && await card(), "downloaded again, intact") && ok; fs.writeFileSync(process.env.VF_SELFTEST + ".done", ok ? "ok" : "bad"); if (ok) await press("appinstall"); else app.exit(1);
+}

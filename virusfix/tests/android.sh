@@ -91,4 +91,11 @@ for t in 1 2 3 4 5; do
 done
 adb logcat -d | grep "VirusFix *:" | tail -20
 adb logcat -d | grep -E "FATAL EXCEPTION" -A12 && { echo "::error::a crash was logged"; fail=1; } || true
+# The Update button: the new version is named, one tap hands it to Android, Android asks once, and the app is the new one.
+python3 -m http.server 8000 --directory feed >/dev/null 2>&1 & SRV=$!
+adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb shell am force-stop $P; adb shell am start -W -n $P/com.martinb.shell.MainActivity --es mbUpdateUrl http://10.0.2.2:8000/update.json >/dev/null
+sleep 3; tap "Settings"; want "Version 1.0.9999 is ready" "the new version is named before anything is installed"; shot 15-update
+tap "Update to 1.0.9999"; tap 'text="Update"'; for i in $(seq 1 45); do adb shell dumpsys package $P | grep -q "versionCode=10999" && break; sleep 2; done
+adb shell dumpsys package $P | grep -q "versionCode=10999" && echo "ok   the Update button installs the new version" || { echo "::error::not updated"; adb logcat -d -s MBUpdate:* | tail -20; ui | grep -oE ' text="[^"]+"' | head -30; fail=1; }
+adb shell am start -W -n $P/com.martinb.shell.MainActivity >/dev/null; want "First scan to do|No threat found|to look at" "the updated app opens"; shot 16-updated; kill $SRV || true
 exit $fail

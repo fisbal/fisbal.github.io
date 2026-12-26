@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraPhoto;
     private Updater updater;
+    private VirusFixBridge virusFix;
     private LinearLayout updateStrip;
     private TextView updateText, updateGo;
     private boolean updateShown = false;
@@ -150,6 +151,7 @@ public class MainActivity extends Activity {
                 try { startActivity(screen); } catch (Exception e) { updater.stopped(Updater.NO_ANSWER); }
             }
             @Override public void onStopped(int why) { showUpdateStopped(why); }
+            @Override public void onPhase() { if (virusFix != null) virusFix.updateChanged(updater); }
         });
         updater.testAsk = testFeed != null && getIntent().getBooleanExtra("mbUpdateAsk", false);
         UpdateReceiver.updater = updater;
@@ -187,6 +189,10 @@ public class MainActivity extends Activity {
         updateGo = go;
         return updateStrip;
     }
+
+    /** The app's own "Update" button: the same as the one in the bar. */
+    Updater updater() { return updater; }
+    void installUpdate() { if (updater != null && updater.hasUpdate()) updateGo.performClick(); }
 
     private void showUpdateReady(String version, boolean silent) {
         updateSilent = silent;
@@ -332,7 +338,8 @@ public class MainActivity extends Activity {
         // VirusFix OS only (mb-config.json antivirus:true): the TechFix phone checks above, plus its own malware scan.
         if (local && antivirus) {
             web.addJavascriptInterface(new TechFixBridge(this), "TechFixAndroid");
-            web.addJavascriptInterface(new VirusFixBridge(this, web), "VirusFixAndroid");
+            virusFix = new VirusFixBridge(this, web);
+            web.addJavascriptInterface(virusFix, "VirusFixAndroid");
             PageWatch.start(this, web);
         }
         // Office In 1 only (mb-config.json mail:true): In 1 Mail reads and sends real mail by IMAP/SMTP (app password).
