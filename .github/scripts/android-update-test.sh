@@ -36,6 +36,8 @@ PY
 adb install -r app.apk || exit 1
 adb shell appops set "$PKG" REQUEST_INSTALL_PACKAGES allow
 echo "installed: $(updated) $(installer)" | tee android-result.txt
+# Just after the start the emulator has no network for a few seconds, and the app asks for updates only once when it opens.
+for i in $(seq 30); do adb shell 'printf "GET /update.json HTTP/1.0\r\n\r\n" | nc -w 3 10.0.2.2 8000' 2>/dev/null | grep -q '"build"' && { echo "network ready ($i)"; break; }; sleep 2; done
 
 has_text() {
   for i in $(seq "$2"); do
