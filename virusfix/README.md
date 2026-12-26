@@ -12,9 +12,15 @@ Antivirus for Windows, Mac and Android, with a web page for every other device. 
 | `account.js`, `server/` | The account and the email warnings: optional, everything else works without it. See `server/README.md` |
 | `tools/`, `sig/` | The list of known malware and how it is built (refreshed twice a day by `virusfix-signatures.yml`) |
 | `vpn-ui.js`, `vpn.css`, `native/vpn.js`, `android/` | The VPN: the Guard blocks dangerous sites on the device, the private tunnel runs the person's own WireGuard file. `vpn/` holds the profile for iPhone and Mac |
+| `team.js`, `native/antivirus.js` | An eye on Microsoft Defender and the other antivirus of the PC: on, up to date, what Defender caught. Read only |
 | `tests/` | Run on real Windows and Mac machines and an Android emulator by `virusfix-test.yml` |
 
 The Android side is in `factory/android/app/src/main/java/com/martinb/shell/VirusFix*.java`.
+
+## With TechFix and the other antivirus
+
+- **TechFix** repairs, VirusFix handles threats, and each opens the other (`factory/electron/partner.js`, `PartnerBridge.java`). While VirusFix watches, TechFix rests the same parts of its shield and takes them back when VirusFix stops. On a phone, TechFix recognises VirusFix by its certificate, never by its name.
+- **Microsoft Defender or another main antivirus** stays on. VirusFix never switches it off, adds an exclusion or registers in its place: Windows only lets members of the [Microsoft Virus Initiative](https://learn.microsoft.com/en-us/defender-xdr/virus-initiative-criteria) do that, after a yearly test by an independent laboratory.
 
 ## What it cannot do
 

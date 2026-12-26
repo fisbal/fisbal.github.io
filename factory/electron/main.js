@@ -28,6 +28,8 @@ const WWW = app.isPackaged ? path.join(process.resourcesPath, "www") : path.join
 // main.js and preload.js, e.g. VirusFix OS). It lives with the app, so changing it rebuilds that app only.
 const nativeDir = cfg.native && !cfg.url && /^[a-z0-9_-]+$/i.test(cfg.native) ? path.join(WWW, cfg.native) : null;
 const native = nativeDir ? require(path.join(nativeDir, "main.js")) : null;
+// TechFix and VirusFix OS open each other and agree on who keeps watch (partner.js).
+const partner = LOCAL && ["techfix", "virusfix"].includes(cfg.id) && (diagnostics || native) ? require("./partner") : null;
 const resident = auto || native; // whichever keeps the app running next to the clock
 const START_HIDDEN = !!(resident && resident.startedHidden());
 const HOME = LOCAL ? "app://local/" + (cfg.entry || "index.html") : cfg.url;
@@ -259,10 +261,11 @@ app.whenReady().then(() => {
   if (auto) auto.init({ diagnostics, repair: require("./repair"), getWin: () => win, showWin,
     send: (ch, d) => { try { if (view && !view.webContents.isDestroyed()) view.webContents.send(ch, d); } catch (_) {} } });
   if (native) native.init({ getWin: () => win, showWin, visible: () => !!(win && win.isVisible() && win.isFocused()), send: sendToView,
-    fromView: (e) => !!view && e.sender === view.webContents, repair: () => require("./repair"),
+    fromView: (e) => !!view && e.sender === view.webContents, repair: () => require("./repair"), partner,
     update: { state: () => updater.state(), check: () => updater.check(true), install: () => { if (!updater.apply(true)) return false; app.isQuitting = true; app.quit(); return true; }, onChange: (f) => { updater.onChange = f; } } });
+  if (partner) partner.init({ id: cfg.id, ipcMain, showWin, send: sendToView, fromView: (e) => !!view && e.sender === view.webContents, watching: native && native.watching });
   // Always-on shield (downloads, clipboard, USB keys, start-up programs) while TechFix is installed.
-  if (shield) shield.init({ getWin: () => win, showWin, background: (on) => auto && auto.setShieldBackground(on),
+  if (shield) shield.init({ getWin: () => win, showWin, background: (on) => auto && auto.setShieldBackground(on), partner,
     send: (ch, d) => { try { if (view && !view.webContents.isDestroyed()) view.webContents.send(ch, d); } catch (_) {} } });
 });
 

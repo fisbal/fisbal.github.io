@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Runs inside the emulator step of .github/workflows/partners-test.yml.
+set -u
+T=com.martinb.techfix; V=com.martinb.virusfix; A=com.martinb.shell.MainActivity; fail=0; mkdir -p shots
+ui() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb exec-out cat /sdcard/u.xml 2>/dev/null; }
+want() { for i in $(seq 1 20); do ui | grep -qE "$1" && { echo "ok   $2"; adb exec-out screencap -p > "shots/$3.png"; return 0; }; sleep 2; done; echo "::error::$2: not seen"; adb exec-out screencap -p > "shots/$3.png"; ui | grep -oE 'text="[^"]+"' | head -40; fail=1; }
+tap() { for i in 1 2 3 4 5 6; do b=$(ui | tr '>' '\n' | grep -F "$1" | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | tail -1 | grep -oE '[0-9]+' | tr '\n' ' '); if [ -n "$b" ]; then set -- "$1" $b; adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); return 0; fi; sleep 2; done; echo "::error::no button $1"; fail=1; }
+# The emulator's own launcher sometimes "isn't responding" just after the start, and that question covers every app. A crash or freeze of ours is looked for in the log at the end.
+adb shell settings put global hide_error_dialogs 1; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1; adb logcat -c
+adb install -r techfix.apk; adb install -r real.apk; adb shell pm grant $V android.permission.POST_NOTIFICATIONS
+adb shell am start -W -n $T/$A --es mbOpen security; sleep 6
+want "looks for viruses in the apps" "TechFix recognises the real VirusFix" 1-techfix
+tap "Scan with VirusFix"; want "No threat found|to look at|apps checked" "VirusFix opens and scans" 2-scan
+adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q $V && echo "ok   VirusFix is in front" || { echo "::error::VirusFix not in front"; fail=1; }
+ui | grep -q "$T" && ui | grep -q "Uninstall" && { echo "::error::VirusFix reports TechFix"; fail=1; } || echo "ok   VirusFix does not report TechFix"
+tap 'text="Home"'; sleep 2; for i in 1 2 3; do adb shell input swipe 500 1700 500 500 300; sleep 1; done
+want "Open TechFix" "VirusFix shows TechFix" 3-team; tap "Open TechFix"; sleep 4
+adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q $T && echo "ok   TechFix is in front" || { echo "::error::TechFix not in front"; fail=1; }
+adb uninstall $V; adb install other.apk; adb shell am force-stop $T; adb shell am start -W -n $T/$A --es mbOpen security; sleep 6
+want "not the real one" "TechFix warns about a VirusFix signed by somebody else" 4-fake
+adb logcat -d | grep -A12 "FATAL EXCEPTION" && { echo "::error::a crash was logged"; fail=1; }
+adb logcat -d | grep -E "ANR in com.martinb" && { echo "::error::one of the two apps froze"; fail=1; }
+exit $fail

@@ -21,7 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node virusfix/tests/engine.test.js
+      - run: node virusfix/tests/engine.test.js && node virusfix/tests/team.test.js
+      - run: node virusfix/tests/simulations.test.js
       - name: The account server (its real function and SQL, on a small Postgres)
         run: |
           npm i --no-save --no-package-lock --no-audit --no-fund @electric-sql/pglite@0.6.4
@@ -54,7 +55,7 @@ jobs:
           PY=$(command -v python3 || command -v python)
           "$PY" factory/build.py source virusfix src
           "$PY" factory/build.py electron virusfix src build-app
-          cp virusfix/tests/selftest.js build-app/www/native/
+          cp virusfix/tests/selftest.js virusfix/tests/simulations.js build-app/www/native/
           # updates in this test are signed with a throwaway key, whose public half replaces the real one
           MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -keyout t.pem -out t.crt -days 2 -subj /CN=test
           openssl pkcs12 -export -inkey t.pem -in t.crt -out t.p12 -passout pass:throwaway; openssl pkey -in t.pem -pubout -out t.pub
@@ -126,7 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rm build-app/www/native/selftest.js # the version people install has no test driver
+          rm build-app/www/native/selftest.js build-app/www/native/simulations.js # the version people install has no test driver
           (cd build-app && env -u GH_TOKEN CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --win nsis --x64 --publish never)
           B="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"; D="virusfix-windows-draft-${B##*/}" # one per branch: two runs at once must not delete each other's
           gh release delete "$D" --yes 2>/dev/null || true

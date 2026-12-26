@@ -279,7 +279,7 @@ function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&l
 let toastTimer = null;
 function showToast(msg){
   const t = el("#toast");
-  t.querySelector("span").textContent = msg;
+  t.querySelector("span:not(.ico)").textContent = msg;
   t.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(()=> t.classList.remove("show"), 2200);
@@ -314,6 +314,7 @@ function setView(view){
   els(".view").forEach(v => v.classList.toggle("active", v.id === "view-"+view));
   window.scrollTo({top:0, behavior:"instant" in window ? "instant":"auto"});
   if(view === "security"){
+    if(window.tfPartner) window.tfPartner.load();
     renderSecurityView();
     if(!state.securityResult && !state.securityBusy && (window.techfixNative || window.TechFixAndroid)) runSecurityScan(false);
   }
@@ -1538,6 +1539,7 @@ function rerenderAll(){
   if(typeof thLocalInit === "function") thLocalInit();
   if(typeof tfrRender === "function") tfrRender();
   if(typeof shRerender === "function") shRerender();
+  if(window.tfPartner) window.tfPartner.render();
   if(typeof dRenderAll === "function") dRenderAll();
 }
 
