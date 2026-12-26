@@ -50,7 +50,8 @@ window.VFTeam = (() => {
   /** Opened by TechFix: "scan" starts the quick scan (the phone's app scan on Android), anything else shows Home. */
   function opened(w) {
     if (w !== "scan") { if (w) go("home"); return; }
-    if (PC) { call("scan", { kind: "quick" }).then((s) => { if (ST) { ST.scan = s; render(); } }); go("scan"); } // the scan first: it never waits for the screen else if (AND) { go("scan"); aStart(); }
+    // On a computer the scan is asked first: it never waits for the screen.
+    if (PC) { call("scan", { kind: "quick" }).then((s) => { if (ST) { ST.scan = s; render(); } }); go("scan"); } else if (AND) { go("scan"); aStart(); }
   }
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest("[data-team]"); if (!b) return;
