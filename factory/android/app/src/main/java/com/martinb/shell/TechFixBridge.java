@@ -114,6 +114,15 @@ final class TechFixBridge {
                 r.put("memory", mem);
             }
 
+            // The battery's original capacity (mAh), from the phone's own power profile
+            try {
+                Class<?> pp = Class.forName("com.android.internal.os.PowerProfile");
+                Object prof = pp.getConstructor(Context.class).newInstance(ctx);
+                double design = (Double) pp.getMethod("getBatteryCapacity").invoke(prof);
+                if (design > 500 && design < 30000) r.put("designMah", design);
+            } catch (Throwable ignored) { }
+            android.content.SharedPreferences tw = ctx.getSharedPreferences(TechFixJob.PREFS, Context.MODE_PRIVATE);
+            r.put("tfCyclePct", tw.getFloat("cycleSum", 0f)).put("tfCycleSince", tw.getLong("cycleSince", 0));
             PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
                 r.put("powerSave", pm.isPowerSaveMode());
@@ -229,6 +238,106 @@ final class TechFixBridge {
 
     private static String nz(String s) { return s == null ? "" : s; }
 
+    // TechFix watching on its own: the charge is checked every ~15 min in the background (TechFixJob) and a
+    // notification comes if it doesn't go up. Asks Android's notification permission once (Android 13+).
+    @JavascriptInterface
+    public String chargeWatch(boolean on, String lang) {
+        JSONObject r = new JSONObject();
+        try {
+            Context ctx = activity.getApplicationContext();
+            ctx.getSharedPreferences(TechFixJob.PREFS, Context.MODE_PRIVATE).edit().putString("lang", lang == null ? "en" : lang).putBoolean("on", on).apply();
+            TechFixJob.schedule(ctx, on);
+            if (on) TechFixJob.check(ctx);
+            android.app.NotificationManager nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            boolean allowed = nm != null && nm.areNotificationsEnabled();
+            if (on && !allowed && Build.VERSION.SDK_INT >= 33)
+                activity.runOnUiThread(() -> activity.requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 74));
+            r.put("on", TechFixJob.scheduled(ctx)).put("notifications", allowed);
+        } catch (Exception e) { try { r.put("error", String.valueOf(e.getMessage())); } catch (Exception ignored) { } }
+        return r.toString();
+    }
+
+    // What a TechFix notification asked to open when tapped ("charge-test", "charge"), read once.
+    @JavascriptInterface
+    public String pendingOpen() {
+        android.content.SharedPreferences sp = activity.getSharedPreferences(TechFixJob.PREFS, Context.MODE_PRIVATE);
+        String v = sp.getString("pendingOpen", "");
+        if (!v.isEmpty()) sp.edit().remove("pendingOpen").apply();
+        return v;
+    }
+
+    // Live charging reading for "Charge faster": real current/voltage at the battery, what the charger
+    // says it can deliver, heat, and the settings that slow charging on purpose. Read-only.
+    @JavascriptInterface
+    public String charging() {
+        JSONObject r = new JSONObject();
+        try {
+            Context ctx = activity.getApplicationContext();
+            Intent b = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (b != null) {
+                int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+                if (level >= 0 && scale > 0) r.put("level", level * 100.0 / scale);
+                r.put("status", b.getIntExtra(BatteryManager.EXTRA_STATUS, -1));
+                r.put("plugged", b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0));
+                r.put("health", b.getIntExtra(BatteryManager.EXTRA_HEALTH, -1));
+                int t = b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+                if (t != Integer.MIN_VALUE) r.put("tempC", t / 10.0);
+                int v = b.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
+                if (v > 0) r.put("voltageMv", v);
+                // What the charger/cable negotiated (not on every phone): µA and µV
+                int mc = b.getIntExtra("max_charging_current", -1), mv = b.getIntExtra("max_charging_voltage", -1);
+                if (mc > 0) r.put("maxCurrentUa", mc);
+                if (mv > 0) r.put("maxVoltageUv", mv);
+                // Samsung: "charge_type" / "online" type hints
+                int ct = b.getIntExtra("charge_type", -1); if (ct >= 0) r.put("chargeType", ct);
+                int cyc = b.getIntExtra("android.os.extra.CYCLE_COUNT", -1);
+                if (cyc > 0) r.put("cycles", cyc);
+                if (level >= 0 && scale > 0) TechFixJob.track(ctx, level * 100.0 / scale, b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) > 0);
+                if (b.hasExtra("android.os.extra.CHARGING_STATUS")) r.put("chargingStatus", b.getIntExtra("android.os.extra.CHARGING_STATUS", -1));
+            }
+            BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
+            if (bm != null) {
+                int now = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+                if (now != Integer.MIN_VALUE && now != 0) r.put("currentNow", now);
+                int avg = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE);
+                if (avg != Integer.MIN_VALUE && avg != 0) r.put("currentAvg", avg);
+                int cc = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
+                if (cc > 0) r.put("chargeCounterUah", cc);
+                if (Build.VERSION.SDK_INT >= 28) { long ms = bm.computeChargeTimeRemaining(); if (ms > 0) r.put("fullInMs", ms); }
+                if (Build.VERSION.SDK_INT >= 23) r.put("isCharging", bm.isCharging());
+            }
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                r.put("powerSave", pm.isPowerSaveMode());
+                r.put("screenOn", pm.isInteractive());
+                if (Build.VERSION.SDK_INT >= 29) r.put("thermal", pm.getCurrentThermalStatus());
+            }
+            ContentResolver cr = ctx.getContentResolver();
+            try { r.put("brightness", Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS)); } catch (Exception ignored) { }
+            try { r.put("brightnessAuto", Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE) == 1); } catch (Exception ignored) { }
+            try { r.put("airplane", Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON) == 1); } catch (Exception ignored) { }
+            // Charging settings some brands expose (read when the phone allows it; absent = unknown)
+            JSONObject set = new JSONObject();
+            String[][] keys = {
+                { "system", "adaptive_fast_charging" }, { "system", "super_fast_charging" }, { "system", "wireless_fast_charging" },
+                { "global", "protect_battery" }, { "global", "battery_protection_mode" }, { "secure", "adaptive_charging_enabled" },
+                { "global", "charge_optimization_mode" }, { "system", "smart_charge" } };
+            for (String[] k : keys) {
+                try {
+                    String val = k[0].equals("system") ? Settings.System.getString(cr, k[1]) : k[0].equals("global") ? Settings.Global.getString(cr, k[1]) : Settings.Secure.getString(cr, k[1]);
+                    if (val != null) set.put(k[1], val);
+                } catch (Exception ignored) { }
+            }
+            r.put("settings", set);
+            r.put("manufacturer", Build.MANUFACTURER);
+            r.put("model", Build.MODEL);
+            r.put("t", System.currentTimeMillis());
+        } catch (Exception e) {
+            try { r.put("error", String.valueOf(e.getMessage())); } catch (Exception ignored) { }
+        }
+        return r.toString();
+    }
+
     @JavascriptInterface
     public boolean openSettings(String key) {
         final String[] actions = actionsFor(key == null ? "" : key);
@@ -275,6 +384,9 @@ final class TechFixBridge {
             case "vpn": return new String[] { "android.settings.VPN_SETTINGS", Settings.ACTION_WIRELESS_SETTINGS };
             case "battery": return new String[] { Intent.ACTION_POWER_USAGE_SUMMARY, Settings.ACTION_BATTERY_SAVER_SETTINGS };
             case "battery-saver": return new String[] { Settings.ACTION_BATTERY_SAVER_SETTINGS };
+            // Fast charging / battery protection: the brand's own screen first, then the battery screens
+            case "fast-charging": return new String[] { "component:com.samsung.android.lool/com.samsung.android.sm.battery.ui.BatteryAdvancedMenuActivity", "component:com.samsung.android.lool/com.samsung.android.sm.battery.ui.setting.BatteryAdvancedSettingsActivity", "android.settings.ADAPTIVE_CHARGING_SETTINGS", Intent.ACTION_POWER_USAGE_SUMMARY, Settings.ACTION_BATTERY_SAVER_SETTINGS };
+            case "battery-protection": return new String[] { "component:com.samsung.android.lool/com.samsung.android.sm.battery.ui.BatteryProtectionActivity", "android.settings.ADAPTIVE_CHARGING_SETTINGS", "component:com.samsung.android.lool/com.samsung.android.sm.battery.ui.BatteryAdvancedMenuActivity", Intent.ACTION_POWER_USAGE_SUMMARY };
             case "battery-optimization": return new String[] { Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS };
             case "storage": return new String[] { Settings.ACTION_INTERNAL_STORAGE_SETTINGS, "android.os.storage.action.MANAGE_STORAGE" };
             case "apps": return new String[] { Settings.ACTION_APPLICATION_SETTINGS };

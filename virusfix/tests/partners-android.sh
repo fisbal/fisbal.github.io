@@ -16,6 +16,13 @@ ui | grep -q "$T" && ui | grep -q "Uninstall" && { echo "::error::VirusFix repor
 tap 'text="Home"'; sleep 2; for i in 1 2 3; do adb shell input swipe 500 1700 500 500 300; sleep 1; done
 want "Open TechFix" "VirusFix shows TechFix" 3-team; tap "Open TechFix"; sleep 4
 adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q $T && echo "ok   TechFix is in front" || { echo "::error::TechFix not in front"; fail=1; }
+# The system makes the window again while VirusFix starts (a new text size does that): the word must not get lost.
+for d in 0.3 1 2; do
+  adb shell am force-stop $V; adb shell pm clear $V; adb shell pm grant $V android.permission.POST_NOTIFICATIONS
+  adb shell am start -n $V/$A --es mbOpen scan; sleep $d; adb shell settings put system font_scale 1.15
+  want "No threat found|to look at|apps checked" "VirusFix scans when its window is made again after $d s" 5-again-$d; adb shell settings put system font_scale 1.0; sleep 2
+done
+adb logcat -d | grep "MBShell" | tail -5
 adb uninstall $V; adb install other.apk; adb shell am force-stop $T; adb shell am start -W -n $T/$A --es mbOpen security; sleep 6
 want "not the real one" "TechFix warns about a VirusFix signed by somebody else" 4-fake
 # Only our two apps count: the emulator's launcher sometimes crashes by itself.

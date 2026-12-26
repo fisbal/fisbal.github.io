@@ -67,6 +67,12 @@
             android:enabled="${mbAvEnabled}"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- TechFix only: checks every ~15 minutes that the charge goes up while plugged in, and warns if not. -->
+        <service
+            android:name=".TechFixJob"
+            android:enabled="${mbTfJob}"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
             android:name=".KeepAliveService"
             android:enabled="${mbFgEnabled}"

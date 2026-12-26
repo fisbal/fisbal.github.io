@@ -48,6 +48,7 @@ const DC = {
   start: ["start*", "boot*", "demarr*", "allum*", "turn on", "arranca*", "encender", "ligar", "iniciar", "hochfahr*", "einschalt*"],
   screen: ["screen", "display", "monitor", "ecran*", "pantalla*", "tela", "bildschirm*", "flicker*", "clignot*", "scintill*", "parpade*", "pisca*", "flacker*", "flimmer*"],
   usb: ["usb", "cle usb", "clef usb", "pendrive", "pen drive", "flash drive", "memoria usb", "usb stick", "stick"],
+  chargeslow: ["charge lentement", "charge lent", "charge pas vite", "charge plus vite", "charger plus vite", "charge rapide", "recharge lent", "charge slow", "charges slow", "charging slow", "slow charging", "charge faster", "charge my phone faster", "charge it faster", "charge pu", "charge plus", "charge pas", "fast charge", "fast charging", "charge quickly", "takes forever to charge", "carga lento", "carga lenta", "carga despacio", "cargar mas rapido", "carga rapida", "carrega devagar", "carregando devagar", "carregamento lento", "carregar mais rapido", "carga muito lenta", "ladt langsam", "laedt langsam", "langsam laden", "schneller laden", "schnellladen"],
   grow: ["de plus en plus", "plus en plus", "more and more", "slower and slower", "getting slower", "gets slower", "keeps getting", "over time", "avec le temps", "au fil du temps", "devient", "deviennent", "becoming", "cada vez", "immer langsamer", "immer mehr", "mit der zeit", "depuis quelques", "depuis des mois", "depuis des semaines", "for months", "for weeks", "desde hace", "ha meses", "seit monaten", "seit wochen", "worse", "pire", "empire*", "peor", "pior", "schlimmer", "slower", "plus lent", "plus lente", "mas lento", "mas lenta", "mais lento", "mais lenta", "langsamer"],
   phone: ["phone", "cell", "cellphone", "mobile", "smartphone", "telephone", "cellulaire", "celular", "telefono", "telemovel", "handy", "samsung", "iphone", "galaxy", "pixel"]
 };
@@ -76,6 +77,7 @@ const D_INTENTS = [
   { id: "storage",   need: [["storage"]], weight: 5, title: "Storage is full" },
   { id: "memory",    need: [["memory"]], weight: 4, title: "Memory (RAM) runs out" },
   { id: "heat",      need: [["heat"]], weight: 5, title: "It gets hot or the fan is loud" },
+  { id: "charge",    need: [["chargeslow"]], weight: 7, title: "The phone charges slowly" },
   { id: "battery",   need: [["battery"]], weight: 5, title: "The battery drains fast or won't charge" },
   { id: "popups",    need: [["popup"]], weight: 6, title: "Pop-ups and ads appear everywhere" },
   { id: "virus",     need: [["virus"]], weight: 5, title: "Virus, hacking or strange behaviour" },
@@ -280,7 +282,7 @@ function dWinChecks(id, ctx){
 }
 // Android (the TechFix app on the phone): readings + unwanted apps.
 const D_AND_KEYS = { typing: ["apps", "storage"], mouse: ["display"], internet: ["wifi", "mobile-network", "airplane"], sound: ["sound"], mic: ["privacy", "apps"], camera: ["privacy", "apps"],
-  bluetooth: ["bluetooth"], printer: ["apps"], storage: ["storage"], memory: ["apps"], heat: ["battery", "apps"], battery: ["battery", "battery-saver"], popups: ["apps", "play-protect"],
+  bluetooth: ["bluetooth"], printer: ["apps"], storage: ["storage"], memory: ["apps"], heat: ["battery", "apps"], battery: ["battery", "battery-saver"], charge: ["fast-charging", "battery-protection"], popups: ["apps", "play-protect"],
   virus: ["play-protect", "device-admin", "accessibility"], update: ["system-update", "storage"], crash: ["apps", "system-update", "storage"], bootslow: ["apps", "storage"], screen: ["display"], usb: ["apps"], slow: ["storage", "apps"] };
 function dAndroidChecks(id, ctx){
   const d = ctx.phone || {}, out = [];
@@ -300,6 +302,12 @@ function dAndroidChecks(id, ctx){
     else out.push({ state: "ok", text: T("Temperature is normal ({t} °C)", { t: b.tempC }) });
   }
   if(id === "battery" && typeof b.level === "number") out.push({ state: b.level < 15 ? "bad" : "ok", text: T("Battery: {pct}%", { pct: b.level }), keys: b.level < 15 ? ["battery-saver"] : [] });
+  // Charging: a live reading of the real power going in, and each cause with its fix
+  if((id === "charge" || id === "battery") && typeof tfcRead === "function" && typeof tfcHas === "function" && tfcHas()){
+    const c = tfcRead();
+    if(c.pluggedIn && c.watts != null) out.push({ state: c.watts < 4.5 && (c.level || 0) < 80 ? "bad" : "ok", text: T("Charging right now at {w} W ({speed})", { w: tfcNum(c.watts), speed: tfcSpeed(c.watts).label }), charge: true });
+    for(const k of tfcCauses(c)) out.push({ state: k.cls === "info" ? "info" : "bad", text: k.text, keys: k.key ? [k.key] : [], charge: !c.pluggedIn });
+  }
   const th = ctx.threats;
   if(th && ["popups", "virus", "slow", "battery", "heat", "memory", "typing"].includes(id)){
     const n = th.flagged.filter(a => a.level === "danger").length;
@@ -321,6 +329,7 @@ const D_STEPS = {
   storage: ["Delete big videos and files you no longer need, or move them to a USB key or the cloud.", "Uninstall apps and games you don't use.", "Empty the Recycle Bin / trash."],
   memory: ["Close programs and browser tabs you don't use.", "Restart the device.", "Uninstall programs that start with it and you don't need."],
   heat: ["Put the laptop on a hard, flat surface (not a bed or sofa).", "Close heavy programs and games.", "Clean the air vents (dust)."],
+  charge: ["Use the phone's own fast charger (or a USB-C PD charger 20 W+) and a good USB-C cable.", "Lock the screen and don't use the phone while it charges — it can charge up to twice as fast.", "Keep it cool: no case, no pillow, no sun, no car dashboard.", "In a hurry: airplane mode, and stop at 80 % — the last 20 % is the slow part."],
   battery: ["Lower the screen brightness.", "Turn on battery saver.", "Uninstall apps you don't use — some run all the time."],
   popups: ["Don't click the ads, and never call a number shown in a pop-up.", "Uninstall apps or programs you don't remember installing.", "Reset the web browser's settings."],
   virus: ["Don't enter passwords or bank details until it's checked.", "Run a full antivirus scan.", "Change your important passwords from another device."],
@@ -332,7 +341,7 @@ const D_STEPS = {
   slow: ["Use “Restart”, not “Shut down”, at least once a week — only Restart really clears Windows.", "Turn off programs that open by themselves (TechFix shows them above).", "Close browser tabs you don't use and uninstall programs you no longer need.", "Keep at least 15 % of the drive free.", "Still slow on an old PC? An SSD drive (and 8 GB of memory) is the upgrade that really makes it fast again."]
 };
 const D_KB_TAGS = { typing: ["keyboard", "input", "lag"], mouse: ["mouse", "touchpad"], internet: ["wifi", "network", "internet", "dns"], sound: ["audio", "sound"], mic: ["microphone", "audio"], camera: ["camera", "webcam"],
-  bluetooth: ["bluetooth"], printer: ["printer", "print"], storage: ["storage", "disk", "space"], memory: ["memory", "ram"], heat: ["overheating", "thermal", "fan"], battery: ["battery"], popups: ["adware", "popups"],
+  bluetooth: ["bluetooth"], printer: ["printer", "print"], storage: ["storage", "disk", "space"], memory: ["memory", "ram"], heat: ["overheating", "thermal", "fan"], battery: ["battery"], charge: ["battery", "charging", "charger"], popups: ["adware", "popups"],
   virus: ["malware", "security", "virus"], update: ["update", "windows-update"], crash: ["bsod", "crash"], bootslow: ["boot", "startup"], screen: ["display", "gpu", "screen"], usb: ["usb"], slow: ["performance", "slow"] };
 function dKbFor(id, text){
   if(typeof KB === "undefined") return [];
@@ -400,6 +409,7 @@ function dHtml(compact){
         ${c.procs && typeof tfProcBtn === "function" ? tfProcBtn("") : ""}
         ${(c.keys || []).length ? `<button class="btn sm primary" data-desc-keys="${i}">${tfEsc(T("Show me where"))}</button>` : ""}
         ${c.threats ? `<button class="btn sm primary" data-desc-threats>${tfEsc(T("See the apps"))}</button>` : ""}
+        ${c.charge ? `<button class="btn sm primary" data-desc-charge>${tfEsc(T("Live charging meter"))}</button>` : ""}
         ${c.startup && (r.startup || []).length ? `<button class="btn sm primary" data-desc-stjump>${tfEsc(T("Choose which ones"))}</button>` : ""}</div></div>`).join("");
     if(allFix.length > 1) body += `<button class="btn primary" data-desc-fixall>${TF_ICON_WRENCH}<span>${tfEsc(T("Fix everything found"))}</span></button>`;
     body += info.map(c => `<div class="desc-check info"><span class="desc-ic">i</span><div class="desc-ct">${tfEsc(c.text)}</div></div>`).join("");
@@ -443,6 +453,7 @@ function dWire(box){
   box.querySelectorAll("[data-desc-try]").forEach(b => b.addEventListener("click", async () => { await runFixPlan([b.dataset.descTry], b.textContent.trim()); after(); }));
   box.querySelectorAll("[data-desc-keys]").forEach(b => b.addEventListener("click", () => { const c = bad[Number(b.dataset.descKeys)]; if(window.TechFixAndroid && c.keys[0]) window.TechFixAndroid.openSettings(c.keys[0]); }));
   box.querySelectorAll("[data-desc-threats]").forEach(b => b.addEventListener("click", () => { const t = el("#android-threats"); if(t){ setView("scan"); setTimeout(() => t.scrollIntoView({ behavior: "smooth" }), 200); } }));
+  box.querySelectorAll("[data-desc-charge]").forEach(b => b.addEventListener("click", () => { if(typeof tfcOpen === "function") tfcOpen(); }));
   box.querySelectorAll("[data-desc-st]").forEach(b => b.addEventListener("click", () => { b.disabled = true; dStartupSet([b.dataset.descSt], b.dataset.on === "1"); }));
   box.querySelectorAll("[data-desc-stall]").forEach(b => b.addEventListener("click", () => { b.disabled = true; dStartupSet((DS.result.startup || []).filter(x => x.on && !dStKeep(x)).map(x => x.id), false); }));
   box.querySelectorAll("[data-desc-stjump]").forEach(b => b.addEventListener("click", () => { const t = box.querySelector("#desc-startup"); if(t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }));

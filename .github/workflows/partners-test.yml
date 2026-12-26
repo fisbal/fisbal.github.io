@@ -36,6 +36,7 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
+          export GITHUB_RUN_NUMBER=9000 # newer than any published version: else the test copies download the published apps and replace themselves
           PY=$(command -v python3 || command -v python); pids=
           for a in techfix virusfix; do
             ( "$PY" factory/build.py source $a src-$a && "$PY" factory/build.py electron $a src-$a app-$a && cd app-$a && npm install --no-audit --no-fund &&

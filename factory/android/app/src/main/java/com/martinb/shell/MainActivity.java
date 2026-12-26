@@ -117,9 +117,9 @@ public class MainActivity extends Activity {
         immersive = cfg.optBoolean("immersive", false);
         diagnostics = cfg.optBoolean("diagnostics", false);
         antivirus = cfg.optBoolean("antivirus", false);
-        // TechFix and VirusFix OS: each can open the other. A restored window is not opened anew, so its old word is spent.
+        // TechFix and VirusFix OS: each can open the other. A restored window keeps only a word its page had not taken yet.
         if (local && (diagnostics || antivirus) && !cfg.optString("partner", "").isEmpty())
-            partner = new PartnerBridge(this, cfg.optString("partner"), cfg.optString("partnerCert", ""), state == null ? getIntent() : null);
+            partner = new PartnerBridge(this, cfg.optString("partner"), cfg.optString("partnerCert", ""), state == null ? PartnerBridge.word(getIntent()) : state.getString(PartnerBridge.EXTRA, ""));
         mail = cfg.optBoolean("mail", false);
         voice = cfg.optBoolean("voice", false);
         watch = cfg.optBoolean("watch", false);
@@ -716,7 +716,9 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         String w = partner == null ? "" : PartnerBridge.word(i);
-        if (!w.isEmpty() && web != null) web.evaluateJavascript("window.MBPartnerOpen&&MBPartnerOpen('" + w + "')", null);
+        if (w.isEmpty()) return;
+        partner.put(w); // it waits here: a page still loading takes it when it is ready
+        if (web != null) web.evaluateJavascript("window.MBPartnerTake&&MBPartnerTake()", null);
     }
 
     @Override
@@ -755,6 +757,7 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         if (web != null) web.saveState(out);
+        if (partner != null) out.putString(PartnerBridge.EXTRA, partner.waiting());
     }
 
     @Override

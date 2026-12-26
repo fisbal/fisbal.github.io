@@ -1126,6 +1126,7 @@ function wireKbCard(card, list){
 function renderKbResults(){
   const list = currentKbMatches();
   if(typeof dRenderAll === "function") dRenderAll();
+  if(typeof tfcRender === "function") tfcRender();
   el("#kb-result-count").textContent = `${list.length} issue${list.length===1?'':'s'} in the knowledge base`;
   renderKbList(list, el("#kb-list"));
 }

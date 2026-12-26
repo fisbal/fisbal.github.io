@@ -95,7 +95,7 @@ const unrun = r => { const u = unflat(r).split('\n'); return u.length > 1 ? u.fl
 const split = r => { const o = []; let l = ''; for (const w of r.split(/\s+/)) { l += (l ? ' ' : '') + w; if (l.length > 44 || l.length > 18 && /[,;:.!?]$/.test(w)) { o.push(l); l = ''; } } if (l) o.length && l.length < 12 ? o[o.length - 1] += ' ' + l : o.push(l); return o; };
 const barsFor = (type, text) => { const n = text.split('\n').filter(Boolean).length; return !n || /intro|outro/.test(type) ? 4 : [4, 8, 12, 16].find(b => b >= n * 2) || 16; };
 const setSections = list => { S.sections = list.map(x => ({ id: uid('s'), type: TYPES[x.type] ? x.type : 'verse', text: String(x.text || '').trim(), bars: barsFor(x.type, String(x.text || '')), ...(HOWS[x.how] && x.how ? { how: x.how } : {}) })); S.taps = null; };
-function songLen() { const n = lyricCount(), beat = 60 / S.bpm; const auto = n * 8 * beat + S.sections.length * 2 * beat + 18; return Math.round(clamp(S.make.len === 'short' ? Math.min(auto, 75) : auto, 30, 330)); }
+function songLen() { const n = lyricCount(), beat = 60 / S.bpm; const auto = n * 8 * beat + S.sections.length * 2 * beat + Math.min(18, 6 + n); return Math.round(clamp(S.make.len === 'short' ? Math.min(auto, 75) : auto, 30, 330)); }
 const lyricCount = () => S.sections.reduce((a, s) => a + textLines(s).length, 0);
 async function makeSong(again, only) {
   if (G.phase) return; const text = again ? '' : (S.make.words || S.make.text).trim(), old = again && lyricCount(); if (!text && !old) { toast('Paste your text first.'); return $('#mk-text')?.focus(); }
@@ -121,9 +121,11 @@ async function singTwo(en, q) {
   try { all = await en.sing({ ...q, caption: `${q.caption}, ${SECOND[Math.floor(Math.random() * SECOND.length)]}` }); if (G.off) throw new Error('Stopped.'); await got(all[0], !S.sung); toast('Two songs are ready. Listen to both and keep the one you like best.'); }
   catch (e) { if (G.off) throw e; throw new Error('Your first song is ready. The second one did not work: ' + e.message); }
 }
+// The singer sometimes ends early and leaves long silence: the song then ends a moment after its last sound.
+function endAt(L, R, sr, top) { const w = Math.round(sr / 4), low = top * .006; let i = L.length; for (; i > 0; i -= w) { let m = 0; for (let j = Math.max(0, i - w); j < i; j += 2) m = Math.max(m, Math.abs(L[j]), Math.abs(R[j])); if (m > low) break; } const end = i + Math.round(sr * 1.2); if (L.length - end < sr * 2.5) return L.length; for (let j = 0, f = Math.round(sr * .5); j < f; j++) { const g = j / f; L[end - 1 - j] *= g; R[end - 1 - j] *= g; } return end; }
 async function addVersion(blob, by, lossy = false, use = true) {
   const b = await ac().decodeAudioData(await blob.arrayBuffer()), L = b.getChannelData(0).slice(), R = b.numberOfChannels > 1 ? b.getChannelData(1).slice() : L.slice(), id = uid('rec-'); let top = 0; for (let i = 0; i < L.length; i += 3) top = Math.max(top, Math.abs(L[i])); if (top < .01) throw new Error('The engine returned silence. Try again.');
-  setBuf(id, toBuffer(L, R)); put(id, { L, R }); S.versions = [{ id: uid('ver'), buf: id, by, lossy, at: Date.now(), len: b.duration }, ...(S.versions || [])].slice(0, 8); if (use) useVersion(S.versions[0]);
+  const cut = by === 'Imported' ? L.length : endAt(L, R, b.sampleRate, top), l = L.slice(0, cut), r = R.slice(0, cut); setBuf(id, toBuffer(l, r)); put(id, { L: l, R: r }); S.versions = [{ id: uid('ver'), buf: id, by, lossy, at: Date.now(), len: cut / b.sampleRate }, ...(S.versions || [])].slice(0, 8); if (use) useVersion(S.versions[0]);
 }
 function useVersion(v) { // a finished song sits alone on its track; your own recorded voice stays
   let t = S.tracks.find(t => t.clips.some(c => c.buf === S.sung)); S.tracks = S.tracks.filter(x => !x.part); if (!t || !S.tracks.includes(t)) { t = { id: uid('t'), name: 'Song', color: '#f0bb4b', vol: .85, pan: 0, space: 0, mute: false, solo: false, clips: [] }; S.tracks.unshift(t); }
