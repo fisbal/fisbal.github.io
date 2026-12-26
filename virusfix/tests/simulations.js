@@ -14,7 +14,7 @@ const ps1 = (...l) => Buffer.from(["exit", ...l].join("\r\n")), bat = (...l) => 
 
 /** A Windows shortcut with a target and arguments (MS-SHLLINK header and strings, no target list: it opens nothing). */
 function lnk(target, args) {
-  const h = Buffer.alloc(76); h.writeUInt32LE(0x4c, 0); Buffer.from("0114020000000000c000000000000046", "hex").copy(h, 4); h.writeUInt32LE(0x08 | 0x20 | 0x80, 20); h.writeUInt32LE(7, 60);
+  const h = Buffer.alloc(76); h.writeUInt32LE(0x4c, 0); Buffer.from("0114020000000000c000000000000046", "hex").copy(h, 4); h.writeUInt32LE(0x08 | (args ? 0x20 : 0) | 0x80, 20); h.writeUInt32LE(7, 60);
   const s = (t) => { const b = Buffer.alloc(2 + t.length * 2); b.writeUInt16LE(t.length, 0); b.write(t, 2, "utf16le"); return b; };
   return Buffer.concat([h, s(target), ...(args ? [s(args)] : []), Buffer.alloc(4)]);
 }

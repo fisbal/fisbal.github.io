@@ -45,6 +45,10 @@ class Quarantine {
     this._drop(id);
     return { ok: true, path: to, hash: q.hash };
   }
+  /** The content of a small isolated file, in memory only (to judge it again), or null. */
+  peek(id, max) {
+    try { const q = this.store.get().find((x) => x.id === id); if (!q || q.size > max) return null; const c = crypto.createDecipheriv("aes-256-ctr", Buffer.from(q.key, "hex"), Buffer.from(q.iv, "hex")), b = Buffer.concat([c.update(fs.readFileSync(this.file(id))), c.final()]); return crypto.createHash("sha256").update(b).digest("hex") === q.hash ? b : null; } catch (_) { return null; }
+  }
   remove(id) { if (!this.store.get().some((x) => x.id === id)) return { ok: false }; this._drop(id); return { ok: true }; }
   _drop(id) { try { fs.unlinkSync(this.file(id)); } catch (_) {} this.store.set(this.store.get().filter((x) => x.id !== id)); }
 }

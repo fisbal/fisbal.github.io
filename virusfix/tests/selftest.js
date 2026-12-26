@@ -10,13 +10,14 @@ const { clipboard } = require("electron");
 const E = require("../engine/engine.js");
 const WIN = process.platform === "win32";
 
-exports.run = async function ({ OPS, shield, scanner, S, sigs, app, selfcheck, limits, setProof }) {
+exports.run = async function ({ OPS, shield, scanner, S, Q, sigs, app, selfcheck, limits, recheck, setProof }) {
   const out = [], wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = f(); if (v) return v; await wait(200); } return null; };
   const test = async (name, f) => { const t0 = Date.now(); let ok = false, info = ""; try { info = await f(); ok = true; } catch (e) { info = String((e && e.message) || e); } out.push({ name, ok, info: info == null ? "" : info, ms: Date.now() - t0 }); fs.writeFileSync(process.env.VF_SELFTEST, JSON.stringify(out, null, 1)); };
   const must = (c, m) => { if (!c) throw new Error(m); };
   const dl = path.join(os.homedir(), "Downloads"), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vf-")); fs.mkdirSync(dl, { recursive: true });
   // A pretend virus: a harmless program whose own fingerprint is added to the "already caught" memory.
+  const docsOf = () => app.getPath("documents");
   const learn = (p) => shield.addAntibody("file", crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex"), "test");
   await wait(4000);
   await test("protection is on and the list is loaded", () => { const s = OPS.get(); must(s.running && s.signatures.count > 50000, JSON.stringify(s.signatures)); return s.available.join(","); });
@@ -69,6 +70,36 @@ exports.run = async function ({ OPS, shield, scanner, S, sigs, app, selfcheck, l
     const w = SIM.TRICKS.find((x) => x.name === "startup-copy.ps1"), q = path.join(d, "b.ps1"); fs.writeFileSync(q, w.data); await scanner.start("folder", { folder: d, defender: false }); must((await OPS.isolate({ path: q })).ok, "not isolated");
     const c = path.join(dl, "vfsim-changed.ps1"); fs.writeFileSync(c, SIM.changed(w.data)); const g = await until(() => S.events.find((x) => x.name === "vfsim-changed.ps1"), 60000); must(g && g.action === "quarantined" && g.findings.some((f) => f.code === "variant") && !fs.existsSync(c), JSON.stringify(g));
     return `locked away again in ${e.ms} ms, a changed copy in ${g.ms} ms`;
+  });
+  if (WIN) await test("shortcuts Windows itself makes for documents are never reported; disguised ones are", async () => {
+    const { ps } = require("./util.js"), docs = path.join(tmp, "docs"), box = path.join(tmp, "links"), recent = path.join(process.env.APPDATA, "Microsoft", "Windows", "Recent"); fs.mkdirSync(docs); fs.mkdirSync(box);
+    const names = ["vf annexe 2023.xlsx", "vf Avis de cotisation2022.pdf", "vf-repo.zip", "vf Autobiographie été.docx"]; for (const n of names) fs.writeFileSync(path.join(docs, n), "x");
+    const q = (s) => "'" + s.replace(/'/g, "''") + "'";
+    // The real thing: Windows is told these documents were opened, and writes its own shortcuts in "Recent".
+    const r = await ps(`Add-Type -Name R -Namespace VF -MemberDefinition '[DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern void SHAddToRecentDocs(uint f, string p);'; ${names.map((n) => `[VF.R]::SHAddToRecentDocs(3, ${q(path.join(docs, n))})`).join("; ")}; Start-Sleep 4
+$w = New-Object -ComObject WScript.Shell; function L($n, $t, $a) { $s = $w.CreateShortcut((Join-Path ${q(box)} $n)); $s.TargetPath = $t; $s.Arguments = $a; $s.IconLocation = 'imageres.dll,1'; $s.Save() }
+L 'vf budget.xlsx.lnk' ${q(path.join(docs, names[0]))} ''; L 'vf facture.pdf.lnk' "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" '-NoProfile -Command Get-Date'; L 'vf photo.jpg.lnk' "$env:SystemRoot\\System32\\cmd.exe" '/c echo hi'; 'done'`, 60000); must(/done/.test(r.out), r.out + r.err);
+    const mine = names.map((n) => path.join(recent, n + ".lnk")), have = mine.filter((p) => fs.existsSync(p)); for (const p of have) fs.copyFileSync(p, path.join(box, "recent " + path.basename(p)));
+    await scanner.start("folder", { folder: box, defender: false }); const s = scanner.state(), bad = s.threats.map((x) => x.name + ":" + x.findings.map((f) => f.code + " " + f.detail)).sort();
+    for (const p of have) fs.unlinkSync(p);
+    must(have.length >= 1, "Windows wrote no Recent shortcut: " + fs.readdirSync(recent).slice(0, 20)); must(s.files === have.length + 3, "files " + s.files); must(bad.length === 2 && /^vf facture\.pdf\.lnk:fakeShortcut powershell\.exe/i.test(bad[0]) && /^vf photo\.jpg\.lnk:fakeShortcut cmd\.exe/i.test(bad[1]), JSON.stringify(bad));
+    return `${have.length} shortcuts written by Windows left alone`;
+  });
+  await test("80 results are isolated in one go, and one undo brings every file back intact", async () => {
+    const d = path.join(tmp, "many"); fs.mkdirSync(d); const want = new Map(); for (let i = 0; i < 80; i++) { const p = path.join(d, `facture ${i}.pdf.exe`), b = Buffer.concat([Buffer.from("MZ"), crypto.randomBytes(900)]); fs.writeFileSync(p, b); want.set(p, b); }
+    await scanner.start("folder", { folder: d, defender: false }); let s = OPS.get().scan; must(s.threats.length === 80 && s.threats.every((x) => !x.certain), "found " + s.threats.length);
+    const paths = s.threats.map((x) => x.path), q0 = S.quarantine.length, a0 = S.antibodies.length, t0 = Date.now(), r = await OPS.bulk({ op: "isolate", paths: [...paths, path.join(docsOf(), "never-reported.txt")] }), ms = Date.now() - t0;
+    must(r.n === 80 && !r.failed && !fs.readdirSync(d).length && S.quarantine.length === q0 + 80, JSON.stringify(r)); must(S.quarantine.slice(0, 80).every((x) => !x.certain), "a suspicion would be destroyed after 30 days"); must(OPS.get().undo.n === 80, "no undo offered");
+    const u = await OPS.undo(); must(u.n === 80 && !u.failed && S.quarantine.length === q0 && S.antibodies.length === a0, JSON.stringify(u) + S.antibodies.length); for (const [p, b] of want) must(fs.readFileSync(p).equals(b), "changed " + p); must(!OPS.get().undo, "undo offered twice");
+    const k = await OPS.bulk({ op: "ignore", paths: paths.slice(0, 50) }); must(k.n === 50 && OPS.get().scan.threats.length === 30, JSON.stringify(k)); const v = await OPS.undo(); must(v.n === 50 && OPS.get().scan.threats.length === 80 && !S.allow.some((h) => s.threats.some((x) => x.hash === h)), JSON.stringify(v));
+    // Several back from quarantine: one question to the owner for all, and nothing without that answer.
+    await OPS.bulk({ op: "isolate", paths: paths.slice(0, 5) }); const ids = S.quarantine.slice(0, 5).map((x) => x.id); setProof(async () => false); must((await OPS["restore-many"]({ ids })).denied, "restored without the owner"); let asked = 0; setProof(async () => { asked++; return true; }); const m = await OPS["restore-many"]({ ids }); must(m.n === 5 && asked === 1, JSON.stringify(m) + asked);
+    return `80 isolated in ${ms} ms`;
+  });
+  await test("a document shortcut isolated by an earlier version is found harmless and goes back; a disguised one stays", async () => {
+    const mk = (name, target) => { const h = Buffer.alloc(76), t = Buffer.from(target, "utf16le"), n = Buffer.alloc(2); h.writeUInt32LE(76, 0); Buffer.from("0114020000000000c000000000000046", "hex").copy(h, 4); h.writeUInt32LE(136, 20); n.writeUInt16LE(target.length); const p = path.join(tmp, name); fs.writeFileSync(p, Buffer.concat([h, n, t, Buffer.alloc(4)])); return p; };
+    const good = mk("alpha-omega-repo.zip.lnk", "..\\alpha-omega-repo.zip"), evil = mk("vf-evil.zip.lnk", "..\\cmd.exe"), g = Q.put(good, { codes: ["doubleExt", "shortcut"], where: "scan" }), e = Q.put(evil, { codes: ["doubleExt", "shortcut"], where: "scan" }); g.certain = e.certain = true;
+    await recheck(); must(g.harmless && !g.certain, "not recognised"); must(!e.harmless && e.certain, "a disguised one was cleared"); setProof(async () => false); const r = await OPS["restore-many"]({ harmless: true }); setProof(async () => true); must(r.n === 1 && fs.existsSync(good) && !fs.existsSync(evil), JSON.stringify(r)); Q.remove(e.id);
   });
   await test("the built-in test catches its own harmless file", async () => { const r = await selfcheck(); must(r.ok, JSON.stringify(r)); must(!S.quarantine.some((q) => /^VirusFix-test/.test(q.name)), "not cleaned up"); return `${r.ms} ms`; });
   if (WIN) {

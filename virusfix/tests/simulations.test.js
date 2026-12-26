@@ -23,7 +23,7 @@ const why = (v) => v.findings.filter((f) => f.level !== "info").map((f) => f.cod
     for (const o of CLEAN) if (why(await judge(put(o.name, o.data), c, "scan")).includes("variant")) fail(`${o.name} mistaken for ${t.name}`);
   }
   for (const t of TRICKS) if ((await judge(put(t.name, t.data), ctx, "new")).level === "info") fail("not flagged on arrival: " + t.name);
-  for (const t of CLEAN) if (t.name !== "document.pdf.lnk" && (await judge(put(t.name, t.data), ctx, "scan")).level !== "ok") fail("false alarm: " + t.name);
+  for (const t of CLEAN) if ((await judge(put(t.name, t.data), ctx, "scan")).level !== "ok") fail("false alarm: " + t.name);
   const r = Q.restore(e.id); if (!r.ok || !fs.readFileSync(r.path).equals(t.data)) fail("restore");
   fs.rmSync(dir, { recursive: true }); console.log(bad ? bad + " failed" : "quarantine, vaccine and restore work"); process.exit(bad ? 1 : 0);
 })();
