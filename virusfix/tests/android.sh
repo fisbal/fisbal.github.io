@@ -64,8 +64,11 @@ on() { adb shell cmd jobscheduler get-job-state $P 7301 | grep -qiE "waiting|rea
 adb shell locksettings set-pin 1234; tap "Settings"; adb shell input swipe 500 700 500 1700 200; sleep 1; tap "android.widget.CheckBox"; sleep 3; shot 12-owner
 for i in 1 2 3; do ui | grep -q "android.widget.CheckBox" && break; adb shell input keyevent BACK; sleep 2; done
 on && echo "ok   the watch stays on without the owner" || { echo "::error::switched off without proof"; fail=1; }
-tap "android.widget.CheckBox"; sleep 3; adb shell input text 1234; adb shell input keyevent ENTER; sleep 4; shot 13-off
-on && { echo "::error::the owner cannot switch it off"; fail=1; } || echo "ok   the owner can switch it off"
+# The PIN is typed once Android's own question is really in front (a busy test phone can need more than a few seconds).
+front() { adb shell dumpsys window | grep -m1 mCurrentFocus || true; }
+tap "android.widget.CheckBox"; t0=$SECONDS; for i in $(seq 1 30); do front | grep -qE "null|$P" || break; sleep 1; done; echo "PIN question after $((SECONDS-t0)) s: $(front)"; sleep 2; shot 13-pin
+adb shell input text 1234; adb shell input keyevent ENTER; t0=$SECONDS; for i in $(seq 1 20); do on || break; sleep 1; done; shot 13-off
+if on; then echo "::error::the owner cannot switch it off"; fail=1; front; ui | grep -oE ' text="[^"]+"' | head -40 || true; else echo "ok   the owner can switch it off ($((SECONDS-t0)) s after the PIN)"; fi
 adb shell locksettings clear --old 1234
 # Ten cold starts: the page must appear every time.
 # (The first dumps of a WebView can be empty: Android only builds the readable tree once it was asked for.)
