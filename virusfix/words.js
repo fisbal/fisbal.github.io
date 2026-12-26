@@ -13,6 +13,7 @@ const VF_WORDS = {
   vaccine: ["Already caught on this computer", "Déjà attrapé sur cet ordinateur"],
   defender: ["Recognised as malware by Microsoft Defender", "Reconnu comme virus par Microsoft Defender"],
   traits: ["Built the way malware often is, with no known publisher", "Construit comme le sont souvent les virus, sans éditeur connu"],
+  built: ["Built like the viruses VirusFix learned from, with no known publisher", "Construit comme les virus que VirusFix a étudiés, sans éditeur connu"],
   packed: ["Its code is compressed or hidden ({d})", "Son code est compressé ou caché ({d})"], selfModify: ["Can rewrite its own code", "Peut réécrire son propre code"], hiddenImports: ["Hides what it uses from Windows", "Cache ce qu'il utilise de Windows"],
   injection: ["Can put its code into other programs", "Peut mettre son code dans d'autres programmes"], keylogger: ["Can read the keys you press", "Peut lire les touches que tu tapes"], dropper: ["Can download and start other programs", "Peut télécharger et lancer d'autres programmes"],
   ransom: ["Deletes backups, as ransomware does", "Supprime les sauvegardes, comme un rançongiciel"], peBroken: ["Unusual program file", "Fichier programme inhabituel"],

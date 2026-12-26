@@ -1,0 +1,33 @@
+name: VirusFix clean programs
+
+# How many honest Windows programs would VirusFix wrongly suspect? Measured on GitHub's own Windows machine:
+# Windows itself and the thousands of programs installed there. Nothing is published, no program is copied or run.
+
+on:
+  pull_request:
+    paths: [virusfix/engine/model*, virusfix/tests/clean-windows.js, .github/workflows/virusfix-clean.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: virusfix-clean-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: node virusfix/tests/clean-windows.js "$env:RUNNER_TEMP/clean" 20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clean-${{ matrix.os }} # measurements, names and hashes only
+          path: ${{ runner.temp }}/clean
+          retention-days: 7

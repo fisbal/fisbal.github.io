@@ -6,15 +6,18 @@ const path = require("path");
 const crypto = require("crypto");
 const E = require("../engine/engine.js");
 const R = require("../engine/rules.js");
+const { Model } = require("../engine/model.js");
 const U = require("./util.js");
 
 const MB = 1048576;
+// The trees that know how viruses are built (engine/model.js). Without the file, everything else still works.
+let model = null; try { model = new Model(fs.readFileSync(path.join(__dirname, "..", "engine", "model.bin"))); } catch (_) {}
 const DEEP = new Set(["exe", "scr", "com", "pif", "cpl", "dll", "ps1", "psm1", "bat", "cmd", "vbs", "vbe", "js", "jse", "wsf", "hta", "lnk", "docm", "dotm", "xlsm", "xltm", "xlsb", "pptm", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "rtf", "pdf", "zip", "apk", "jar", "msi", "iso", "img"]);
 const DOCS = new Set(["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "rtf", "txt", "jpg", "jpeg", "png", "gif", "mp3", "mp4", "csv", "zip"]);
 const SCRIPTS = new Set(["ps1", "psm1", "bat", "cmd", "vbs", "js", "wsf", "hta"]);
 // A download deserves suspicion that a file already living on the disk does not: a shortcut, a script or a
 // macro is normal there. A scan reports only what is known malware or strongly looks like it.
-const KEEP = new Set(["eicar", "signature", "vaccine", "variant", "insideZip", "doubleExt", "fakeShortcut", "rtlo", "remote", "dde", "pdfLaunch", "rtfObject", "traits", "ransom", "sMalicious", "aBanker", "aControl", "aSpy"]);
+const KEEP = new Set(["eicar", "signature", "vaccine", "variant", "insideZip", "doubleExt", "fakeShortcut", "rtlo", "remote", "dde", "pdfLaunch", "rtfObject", "traits", "built", "ransom", "sMalicious", "aBanker", "aControl", "aSpy"]);
 function forScan(v, ext) {
   if (v.certain) return v;
   const f = v.findings.filter((x) => KEEP.has(x.code) || (x.code === "disguised" && DOCS.has(ext)) || (x.code === "sRisky" && ext !== "js"));
@@ -35,7 +38,7 @@ async function judge(p, ctx, mode, st) {
     v = { level: hit ? "danger" : "ok", certain: hit, findings: hit ? [{ level: "danger", code: "signature" }] : [], kind: "large", hash, program: R.PROGRAM_EXT.includes(ext), signedPE: true };
   } else {
     const buf = await fs.promises.readFile(p);
-    v = await E.inspect(name, buf, { sha256: async (b) => crypto.createHash("sha256").update(b).digest("hex"), sig: ctx.sig });
+    v = await E.inspect(name, buf, { sha256: async (b) => crypto.createHash("sha256").update(b).digest("hex"), sig: ctx.sig, model });
     const code = v.program ? E.codeOf(buf) : null; if (code) v.code = crypto.createHash("sha256").update(code).digest("hex");
     else if (SCRIPTS.has(ext)) v.code = E.scriptPrint(buf) || undefined;
   }
@@ -45,12 +48,13 @@ async function judge(p, ctx, mode, st) {
   else if (v.code && !v.certain && ctx.family && (like = ctx.family(v.code))) { const l = like !== true && v.code.startsWith("s:") && like >= 0.8 ? "danger" : "warn"; v.findings.unshift({ level: l, code: "variant" }); if (v.level !== "danger") v.level = l; }
   if (mode === "scan") v = forScan(v, ext);
   v.signer = "";
+  // Windows' own programs are signed in a catalog, not in the file, so a program suspected for its build is always asked about.
   // A valid publisher signature settles a suspicion about how a program is built, and stops a mistake in the list.
-  if (v.program && v.kind !== "apk" && (v.level === "danger" || v.level === "warn") && (v.certain || v.signedPE || U.MAC)) {
+  if (v.program && v.kind !== "apk" && (v.level === "danger" || v.level === "warn") && (v.certain || v.signedPE || U.MAC || v.findings.some((x) => x.code === "built"))) {
     const s = await U.signer(p); v.signer = s.who;
     if (s.valid) {
       if (v.certain && TRUSTED.test(s.who)) { v.certain = false; v.level = "warn"; v.findings = [{ level: "warn", code: "listedButSigned", detail: s.who }]; }
-      else if (!v.certain) { v.findings = v.findings.filter((x) => !["variant", "traits", "packed", "selfModify", "hiddenImports", "injection", "keylogger", "dropper"].includes(x.code)); v.level = R.worst(v.findings); }
+      else if (!v.certain) { v.findings = v.findings.filter((x) => !["variant", "traits", "built", "packed", "selfModify", "hiddenImports", "injection", "keylogger", "dropper"].includes(x.code)); v.level = R.worst(v.findings); }
     }
   }
   return v;
@@ -160,4 +164,4 @@ class Scanner {
     return this.state();
   }
 }
-module.exports = { Scanner, judge, forScan, commandPath, walk };
+module.exports = { Scanner, judge, forScan, commandPath, walk, hasModel: () => !!model };

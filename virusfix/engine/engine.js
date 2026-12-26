@@ -237,7 +237,7 @@ function permissionRisk(perms) {
 
 /* ------------------------------ the whole verdict ------------------------------ */
 const MB = 1048576;
-/** name, bytes, { sha256: async (bytes) => hex, sig: SigDB|null } -> { level, certain, findings, kind, hash, program } */
+/** name, bytes, { sha256: async (bytes) => hex, sig: SigDB|null, model: VFModel.Model|null } -> { level, certain, findings, kind, hash, program } */
 async function inspect(name, bytes, o, depth) {
   o = o || {}; depth = depth || 0;
   const b = R.wrap(bytes), e = R.ext(name), hash = o.hash || (o.sha256 ? await o.sha256(b) : null);
@@ -245,7 +245,12 @@ async function inspect(name, bytes, o, depth) {
   let certain = false, signedPE = false;
   if (isEicar(b)) { certain = true; f.unshift({ level: "danger", code: "eicar" }); }
   if (hash && o.sig && o.sig.has(hash)) { certain = true; f.unshift({ level: "danger", code: "signature" }); }
-  if (base.kind === "exe") { const p = scanPE(b, f); signedPE = !!(p && p.signed); }
+  if (base.kind === "exe") {
+    const p = scanPE(b, f); signedPE = !!(p && p.signed);
+    // model.js: how the program is built, compared with a great many viruses and clean programs. A suspicion, never a certainty.
+    let m = null; if (o.model && !certain && b.length <= 40 * MB) try { m = o.model.judge(b); } catch (_) {}
+    if (m && m.level !== "ok") f.unshift({ level: m.level, code: "built" });
+  }
   else if (["ps1", "bat", "cmd", "vbs", "vbe", "js", "jse", "wsf", "hta", "lnk", "psm1"].includes(e) || base.kind === "script") scanScript(b, f, e);
   let isApk = false;
   if (base.kind === "zip") {
@@ -262,7 +267,7 @@ async function inspect(name, bytes, o, depth) {
         if (!x.usize || x.usize > 32 * MB || x.name.endsWith("/")) continue;
         const inner = R.zipBytes(b, x, Math.min(budget, 32 * MB)); if (!inner) continue;
         budget -= inner.length;
-        const r = await inspect(x.name.split(/[\\/]/).pop(), inner, { sha256: o.sha256, sig: o.sig }, depth + 1);
+        const r = await inspect(x.name.split(/[\\/]/).pop(), inner, { sha256: o.sha256, sig: o.sig, model: o.model }, depth + 1);
         if (r.certain) { certain = true; f.unshift({ level: "danger", code: "insideZip", detail: x.name.slice(-100) }); break; }
         if (r.level === "danger") f.push({ level: "warn", code: "insideRisk", detail: x.name.slice(-100) });
       }
