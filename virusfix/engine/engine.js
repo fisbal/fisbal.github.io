@@ -197,10 +197,13 @@ function scriptPrint(b) {
   if (set.size < 8) return null; // too short to tell two scripts apart
   return "s:" + [...set].sort((x, y) => x - y).slice(0, 64).map((x) => x.toString(16).padStart(8, "0")).join("");
 }
-/** How alike two code prints are, 0 to 1. A program's print must be the same; a script's may differ a little. */
+/** How much of a caught code print (a) is found in another (b), 0 to 1. A program's print must be the same; a script's
+ *  may differ a little. Short scripts are compared whole: what counts is that the caught one is still in there. */
 function sameCode(a, b) {
   if (a === b) return 1; if (!a || !b || a.slice(0, 2) !== "s:" || b.slice(0, 2) !== "s:") return 0;
-  const cut = (x) => x.slice(2).match(/.{8}/g) || [], A = new Set(cut(a)), B = new Set(cut(b)), all = [...new Set([...A, ...B])].sort().slice(0, Math.max(A.size, B.size));
+  const cut = (x) => x.slice(2).match(/.{8}/g) || [], A = new Set(cut(a)), B = new Set(cut(b));
+  if (A.size < 64 && B.size < 64) return [...A].filter((x) => B.has(x)).length / A.size;
+  const all = [...new Set([...A, ...B])].sort().slice(0, Math.max(A.size, B.size));
   return all.filter((x) => A.has(x) && B.has(x)).length / all.length;
 }
 
