@@ -32,6 +32,8 @@ The Android side is in `factory/android/app/src/main/java/com/martinb/shell/Viru
 
 ## The Android signing key
 
+On Windows and Mac, VirusFix installs only an `update.json` signed with that same key (`factory/sign_update.py`), checked with `update-key.pem`. The release stops if the two do not match.
+
 The public certificate of an app is visible by design. The private key is what prevents copies, so it is never in this repository. The build reads it from the repository secret `VIRUSFIX_KEY`, in the form `password:base64 of the PKCS12 file` (alias `virusfix`), and stops if it is missing. Losing it means no more updates for installed copies.
 
 ## Sources of the malware list

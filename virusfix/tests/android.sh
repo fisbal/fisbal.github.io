@@ -29,7 +29,7 @@ adb logcat -d | grep -E "VirusFix *:|chromium|Render|cr_" | grep -iE "not ready|
 [ $fail = 0 ] || { adb logcat -d | tail -150; stuck; exit 1; }
 tap "Scan my apps"; want "No threat found|app\(s\) to look at" "scan of a clean phone finishes"; shot 2-clean
 ui | grep -q "No threat found" && echo "ok   nothing reported on a clean phone" || { echo "::error::false alarm on a clean phone"; fail=1; }
-tap "Settings"; tap "See what works here"; want "Checks new apps" "limits screen"; adb shell input swipe 500 1700 500 500 300; sleep 1; tap "Test now"; want "checked in" "own test"; shot 3-limits
+tap "Settings"; sleep 1; adb shell input swipe 500 1500 500 900 300; sleep 1; tap "See what works here"; want "Checks new apps" "limits screen"; adb shell input swipe 500 1700 500 500 300; sleep 1; tap "Test now"; want "checked in" "own test"; shot 3-limits
 adb shell dumpsys notification --noredact | grep -q "VirusFix can warn you" && echo "ok   test alert shown" || { echo "::error::no test alert"; fail=1; }
 adb shell cmd jobscheduler run -f $P 7301; sleep 8
 adb install -r fake.apk
@@ -91,4 +91,11 @@ for t in 1 2 3 4 5; do
 done
 adb logcat -d | grep "VirusFix *:" | tail -20
 adb logcat -d | grep -E "FATAL EXCEPTION" -A12 && { echo "::error::a crash was logged"; fail=1; } || true
+# The Update button: the new version is named, one tap hands it to Android (which asks a question or not), and the app is the new one.
+python3 -m http.server 8000 --directory feed >/dev/null 2>&1 & SRV=$!
+adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb shell am force-stop $P; adb shell am start -W -n $P/com.martinb.shell.MainActivity --es mbUpdateUrl http://10.0.2.2:8000/update.json >/dev/null
+sleep 3; tap "Settings"; want "Version 1.0.9999 is ready" "the new version is named before anything is installed"; shot 15-update
+tap "Update to 1.0.9999"; for i in $(seq 1 45); do adb shell dumpsys package $P | grep -q "versionCode=10999" && break; if ui | grep -q 'text="Update"'; then echo "note: Android asks"; tap 'text="Update"'; fi; sleep 2; done
+adb shell dumpsys package $P | grep -q "versionCode=10999" && echo "ok   the Update button installs the new version" || { echo "::error::not updated"; adb logcat -d -s MBUpdate:* | tail -20; ui | grep -oE ' text="[^"]+"' | head -30; fail=1; }
+adb shell am start -W -n $P/com.martinb.shell.MainActivity >/dev/null; want "First scan to do|No threat found|to look at" "the updated app opens"; shot 16-updated; kill $SRV || true
 exit $fail

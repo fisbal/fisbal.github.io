@@ -38,6 +38,8 @@ final class Updater {
         void onConfirm(Intent screen);
         /** The install stopped without finishing; `why` is a PackageInstaller status, or NO_ANSWER. The button must work again. */
         void onStopped(int why);
+        /** state() changed. */
+        void onPhase();
     }
 
     /** Android never answered: its screen was closed or never opened. */
@@ -60,6 +62,10 @@ final class Updater {
     private volatile boolean asking; // Android's own question is on the screen
     private volatile int session = -1;
     boolean testAsk; // emulator test only: Android must ask, as it does on phones that do not install quietly
+    /** For the app's own screen: idle, checking, current, downloading, ready, installing, failed. */
+    private volatile String phase = "idle", next = "", why = "";
+    private volatile int pct;
+    private volatile long at;
     private final Runnable giveUp = () -> stopped(NO_ANSWER);
 
     Updater(Context ctx, String feed, boolean auto, Listener listener) {
@@ -70,6 +76,20 @@ final class Updater {
     }
 
     boolean hasUpdate() { return ready != null; }
+
+    private void set(String p, String because) {
+        phase = p; why = because; at = System.currentTimeMillis();
+        main.post(() -> { if (listener != null) listener.onPhase(); });
+    }
+
+    JSONObject state() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("phase", phase).put("next", next).put("pct", pct).put("why", why).put("at", at).put("silent", canInstallSilently())
+                .put("version", "1.0." + currentBuild(ctx));
+        } catch (Exception ignored) { }
+        return o;
+    }
 
     static int currentBuild(Context c) {
         try {
@@ -99,6 +119,7 @@ final class Updater {
         if (!force && System.currentTimeMillis() - last < SIX_HOURS) return;
         prefs.edit().putLong("last_check", System.currentTimeMillis()).apply();
         busy = true;
+        set("checking", "");
         new Thread(this::check, "mb-update").start();
     }
 
@@ -111,17 +132,21 @@ final class Updater {
             if (latest <= mine) {
                 Log.i(TAG, "up to date (build " + mine + ", latest " + latest + ")");
                 deleteDir(dir);
+                set("current", "");
                 return;
             }
             String url = info.optString("apk", "");
-            if (url.isEmpty()) return;
+            if (url.isEmpty()) throw new IllegalStateException("no apk in the feed");
+            next = info.optString("version", "1." + latest);
+            pct = 0;
+            set("downloading", "");
             Log.i(TAG, "new build " + latest + " found, downloading " + url);
             if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("no cache dir");
             File apk = new File(dir, latest + ".apk");
             if (!apk.exists() || (info.optLong("apkSize", 0) > 0 && apk.length() != info.optLong("apkSize", 0))) {
                 File part = new File(dir, latest + ".part");
-                download(url, part);
                 long want = info.optLong("apkSize", 0);
+                download(url, part, want);
                 if (want > 0 && part.length() != want) throw new IllegalStateException("size " + part.length() + " != " + want);
                 if (!part.renameTo(apk)) throw new IllegalStateException("rename failed");
             }
@@ -130,6 +155,7 @@ final class Updater {
             if (pi == null || !ctx.getPackageName().equals(pi.packageName)) { apk.delete(); throw new IllegalStateException("not this app"); }
             ready = apk;
             readyVersion = info.optString("version", "1." + latest);
+            set("ready", "");
             Log.i(TAG, "downloaded build " + latest + " (" + apk.length() + " bytes)");
             final boolean silent = canInstallSilently();
             main.post(() -> {
@@ -138,6 +164,7 @@ final class Updater {
             });
         } catch (Exception e) {
             Log.w(TAG, "check failed: " + e);
+            set("failed", "offline");
         } finally {
             busy = false;
         }
@@ -148,6 +175,7 @@ final class Updater {
         final File apk = ready;
         if (apk == null || installing) return;
         installing = true;
+        set("installing", "");
         asking = false;
         session = -1;
         main.removeCallbacks(giveUp);
@@ -211,6 +239,7 @@ final class Updater {
         if (!installing) return;
         installing = false;
         asking = false;
+        set("ready", why == PackageInstaller.STATUS_FAILURE_BLOCKED ? "blocked" : why == PackageInstaller.STATUS_FAILURE_STORAGE ? "space" : why == PackageInstaller.STATUS_FAILURE_ABORTED || why == NO_ANSWER ? "unanswered" : "refused");
         Log.w(TAG, "install did not complete (" + why + "); ready to try again");
         if (listener != null) listener.onStopped(why);
     }
@@ -230,12 +259,18 @@ final class Updater {
         }
     }
 
-    private static void download(String url, File to) throws Exception {
+    private void download(String url, File to, long size) throws Exception {
         HttpURLConnection c = open(url);
         try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(to)) {
             byte[] b = new byte[65536];
             int n;
-            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            long got = 0;
+            while ((n = in.read(b)) > 0) {
+                out.write(b, 0, n);
+                got += n;
+                int p = size > 0 ? (int) Math.min(99, got * 100 / size) : 0;
+                if (p >= pct + 5) { pct = p; set("downloading", ""); }
+            }
         } finally {
             c.disconnect();
         }
