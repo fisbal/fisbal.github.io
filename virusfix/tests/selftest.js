@@ -52,6 +52,25 @@ exports.run = async function ({ OPS, shield, scanner, S, Q, sigs, app, selfcheck
     await scanner.start("folder", { folder: path.join(tmp, "scan"), defender: false }); const s = scanner.state();
     must(s.threats.length === 1 && s.threats[0].name === path.basename(p), JSON.stringify(s.threats)); must(s.files >= 301, "files " + s.files); return `${s.files} files in ${s.ended - s.started} ms`;
   });
+  // The harmless stand-ins of simulations.js: written, never opened. The information line says what happened to each.
+  const SIM = require("./simulations.js");
+  await test("harmless malware tricks arriving in Downloads", async () => {
+    const n0 = S.stats.files, seen = {}; for (const t of SIM.TRICKS) fs.writeFileSync(path.join(dl, "vfsim-" + t.name), t.data);
+    await until(() => S.stats.files >= n0 + SIM.TRICKS.length, 150000); await wait(3000);
+    for (const t of SIM.TRICKS) { const nm = "vfsim-" + t.name, e = S.events.find((x) => x.name === nm), k = !fs.existsSync(path.join(dl, nm)) ? (e && e.action === "quarantined" ? "locked away" : "removed by Defender") : e ? "warned" : "missed"; (seen[k] = seen[k] || []).push(t.name); try { fs.unlinkSync(path.join(dl, nm)); } catch (_) {} }
+    must(!seen.missed && !(seen.warned || []).some((n) => /^facture/.test(n)), JSON.stringify(seen)); return seen;
+  });
+  await test("the antibiotic: a trick the owner isolates is recognised when it comes back under another name", async () => {
+    const d = path.join(tmp, "sim"), t = SIM.TRICKS.find((x) => x.name === "download-and-run.ps1"), fresh = SIM.changed(t.data), p = path.join(d, "a.ps1"); fs.mkdirSync(d); fs.writeFileSync(p, fresh);
+    await scanner.start("folder", { folder: d, defender: false }); must(scanner.state().threats.length === 1, JSON.stringify(scanner.state().threats));
+    const r = await OPS.isolate({ path: p }); must(r.ok && !fs.existsSync(p), JSON.stringify(r));
+    const back = path.join(dl, "vfsim-back.ps1"); fs.writeFileSync(back, fresh); const e = await until(() => S.events.find((x) => x.name === "vfsim-back.ps1"), 60000);
+    must(e && e.action === "quarantined" && e.findings.some((f) => f.code === "vaccine"), JSON.stringify(e)); must(!fs.existsSync(back), "still there"); 
+    // The same, for a copy with a line changed: the fingerprint is new, what the script says is not.
+    const w = SIM.TRICKS.find((x) => x.name === "startup-copy.ps1"), q = path.join(d, "b.ps1"); fs.writeFileSync(q, w.data); await scanner.start("folder", { folder: d, defender: false }); must((await OPS.isolate({ path: q })).ok, "not isolated");
+    const c = path.join(dl, "vfsim-changed.ps1"); fs.writeFileSync(c, SIM.changed(w.data)); const g = await until(() => S.events.find((x) => x.name === "vfsim-changed.ps1"), 60000); must(g && g.action === "quarantined" && g.findings.some((f) => f.code === "variant") && !fs.existsSync(c), JSON.stringify(g));
+    return `locked away again in ${e.ms} ms, a changed copy in ${g.ms} ms`;
+  });
   if (WIN) await test("shortcuts Windows itself makes for documents are never reported; disguised ones are", async () => {
     const { ps } = require("./util.js"), docs = path.join(tmp, "docs"), box = path.join(tmp, "links"), recent = path.join(process.env.APPDATA, "Microsoft", "Windows", "Recent"); fs.mkdirSync(docs); fs.mkdirSync(box);
     const names = ["vf annexe 2023.xlsx", "vf Avis de cotisation2022.pdf", "vf-repo.zip", "vf Autobiographie été.docx"]; for (const n of names) fs.writeFileSync(path.join(docs, n), "x");

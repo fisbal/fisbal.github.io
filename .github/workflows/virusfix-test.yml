@@ -22,6 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node virusfix/tests/engine.test.js && node virusfix/tests/team.test.js
+      - run: node virusfix/tests/simulations.test.js
       - name: The account server (its real function and SQL, on a small Postgres)
         run: |
           npm i --no-save --no-package-lock --no-audit --no-fund @electric-sql/pglite@0.6.4
@@ -54,7 +55,7 @@ jobs:
           PY=$(command -v python3 || command -v python)
           "$PY" factory/build.py source virusfix src
           "$PY" factory/build.py electron virusfix src build-app
-          cp virusfix/tests/selftest.js build-app/www/native/
+          cp virusfix/tests/selftest.js virusfix/tests/simulations.js build-app/www/native/
           cd build-app && npm install --no-audit --no-fund
       - name: Build it as people receive it
         working-directory: build-app
@@ -90,7 +91,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rm build-app/www/native/selftest.js # the version people install has no test driver
+          rm build-app/www/native/selftest.js build-app/www/native/simulations.js # the version people install has no test driver
           (cd build-app && env -u GH_TOKEN CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --win nsis --x64 --publish never)
           B="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"; D="virusfix-windows-draft-${B##*/}" # one per branch: two runs at once must not delete each other's
           gh release delete "$D" --yes 2>/dev/null || true

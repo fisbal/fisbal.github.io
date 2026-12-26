@@ -68,8 +68,9 @@ function event(level, kind, data) {
   if (level === "danger") S.stats.blocked++;
   save(); push();
 }
+const { sameCode } = require("../engine/engine.js");
 let putBack = []; // files an undo has just put back: live protection must not grab them again at once
-const ctx = () => ({ sig: sigs.db, ours: (h) => sigs.ours.has(h), allow: new Set([...S.allow, ...putBack.filter((x) => Date.now() - x.at < 60000).map((x) => x.hash)]), vaccine: (h) => S.antibodies.some((a) => a.kind === "file" && a.key === h), family: (c) => S.antibodies.some((a) => a.kind === "code" && a.key === c) });
+const ctx = () => ({ sig: sigs.db, ours: (h) => sigs.ours.has(h), allow: new Set([...S.allow, ...putBack.filter((x) => Date.now() - x.at < 60000).map((x) => x.hash)]), vaccine: (h) => S.antibodies.some((a) => a.kind === "file" && a.key === h), family: (c) => { let m = 0; for (const a of S.antibodies) if (a.kind === "code") m = Math.max(m, sameCode(a.key, c)); return m >= 0.6 ? m : 0; } });
 
 // Places VirusFix never changes by itself: Windows, Defender, and VirusFix's own files.
 function untouchable(p) {
@@ -87,6 +88,7 @@ async function isolate(p, v, where) {
     q = Q.put(p, info);
   } else if (q && v.program && U.WIN && where === "program") await U.ps(`Get-Process | Where-Object { $_.Path -eq ${U.psq(p)} } | Stop-Process -Force`, 20000);
   // The vaccine: its fingerprint, and that of its code, so a renamed or padded copy is recognised too.
+  if (q && !v.certain && !v.learn && v.code && v.findings.some((f) => f.code === "sMalicious" || f.code === "variant")) { q.code = v.code; shield.addAntibody("code", v.code, q.name); } // a script locked away for what it does: its changed copies too
   if (q && (v.certain || v.learn)) { shield.addAntibody("file", q.hash, q.name); if (v.code) { q.code = v.code; shield.addAntibody("code", v.code, q.name); } q.certain = !!v.certain; save(); } // only a certain virus is destroyed after 30 days, never a suspicion
   push();
   return q ? "quarantined" : fs.existsSync(p) ? "locked" : "gone";

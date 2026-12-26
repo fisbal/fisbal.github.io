@@ -14,7 +14,7 @@ tap() { # taps the first element whose text contains $1
   for i in 1 2 3 4 5 6 7 8; do
     b=$(ui | tr '>' '\n' | grep -F "$1" | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
     if [ -n "$b" ]; then set -- "$1" $b; adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); return 0; fi; sleep 2
-  done; echo "::error::no button \"$1\""; fail=1; }
+  done; echo "::error::no button \"$1\""; echo "on the screen: $(ui | grep -oE ' text="[^"]+"' | head -30 | tr '\n' ' ')"; fail=1; }
 want() { for i in $(seq 1 20); do if ui | grep -qE "$1"; then echo "ok   $2"; return 0; fi; sleep 2; done; echo "::error::$2: not seen"; fail=1; }
 stuck() { # why the page is not there: the screen, small and as text, what the page says, and how busy the phone is
   ui | head -c 6000; echo; adb exec-out screencap -p > shots/stuck.png
