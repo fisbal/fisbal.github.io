@@ -20,6 +20,7 @@ let { prove } = require("./owner.js");
 const vpn = require("./vpn.js");
 const antivirus = require("./antivirus.js");
 const R = require("../engine/rules.js");
+const E = require("../engine/engine.js");
 
 const ICON = path.join(__dirname, "..", "icon-192.png"), HIDDEN = "--vf-background";
 const DEFAULTS = {
@@ -67,7 +68,8 @@ function event(level, kind, data) {
   if (level === "danger") S.stats.blocked++;
   save(); push();
 }
-const ctx = () => ({ sig: sigs.db, ours: (h) => sigs.ours.has(h), allow: new Set(S.allow), vaccine: (h) => S.antibodies.some((a) => a.kind === "file" && a.key === h), family: (c) => S.antibodies.some((a) => a.kind === "code" && a.key === c) });
+let putBack = []; // files an undo has just put back: live protection must not grab them again at once
+const ctx = () => ({ sig: sigs.db, ours: (h) => sigs.ours.has(h), allow: new Set([...S.allow, ...putBack.filter((x) => Date.now() - x.at < 60000).map((x) => x.hash)]), vaccine: (h) => S.antibodies.some((a) => a.kind === "file" && a.key === h), family: (c) => S.antibodies.some((a) => a.kind === "code" && a.key === c) });
 
 // Places VirusFix never changes by itself: Windows, Defender, and VirusFix's own files.
 function untouchable(p) {
@@ -85,7 +87,7 @@ async function isolate(p, v, where) {
     q = Q.put(p, info);
   } else if (q && v.program && U.WIN && where === "program") await U.ps(`Get-Process | Where-Object { $_.Path -eq ${U.psq(p)} } | Stop-Process -Force`, 20000);
   // The vaccine: its fingerprint, and that of its code, so a renamed or padded copy is recognised too.
-  if (q && (v.certain || v.learn)) { shield.addAntibody("file", q.hash, q.name); if (v.code) { q.code = v.code; shield.addAntibody("code", v.code, q.name); } S.quarantine[0].certain = true; }
+  if (q && (v.certain || v.learn)) { shield.addAntibody("file", q.hash, q.name); if (v.code) { q.code = v.code; shield.addAntibody("code", v.code, q.name); } q.certain = !!v.certain; save(); } // only a certain virus is destroyed after 30 days, never a suspicion
   push();
   return q ? "quarantined" : fs.existsSync(p) ? "locked" : "gone";
 }
@@ -146,6 +148,58 @@ function trap() {
 const KEEP_DAYS = 30; // time to notice a mistake; then the locked file and its key are erased, and only the vaccine stays
 function destroyOld() { for (const q of S.quarantine.filter((x) => x.certain && Date.now() - x.at > KEEP_DAYS * 86400000)) Q.remove(q.id); push(); }
 
+/* ------------------------------ many results at once ------------------------------ */
+const OPEN = (t) => !["quarantined", "gone", "system"].includes(t.action), UNDO_MS = 10 * 60000;
+let last = null, working = false; // the last group action, kept ten minutes for "Undo"
+const undoState = () => (last && Date.now() - last.at < UNDO_MS ? { kind: last.kind, n: last.items.length } : null);
+/** Isolates or keeps several results of the last scan (only paths that scan reported). A certain virus is never kept this way. */
+async function bulk(p) {
+  const want = new Set(Array.isArray(p.paths) ? p.paths.slice(0, 5000).map(String) : []), list = working || scanner.busy || !scanner.s ? [] : scanner.s.threats.filter((t) => want.has(t.path) && OPEN(t));
+  if (!list.length) return { ok: false, n: 0, failed: 0 };
+  working = true; const items = []; let failed = 0;
+  try {
+    if (p.op === "isolate") for (const t of list) {
+      const had = new Set(S.antibodies.map((a) => a.kind + a.key)), before = new Set(S.quarantine.map((q) => q.id));
+      t.action = await isolate(t.path, Object.assign({ program: true, learn: true }, t), "scan");
+      const q = t.action === "quarantined" && S.quarantine.find((x) => x.orig === t.path && !before.has(x.id));
+      if (q) items.push({ t, id: q.id, hash: q.hash, learned: [["file", q.hash], ["code", q.code]].filter(([k, x]) => x && !had.has(k + x)) }); else if (t.action !== "gone") failed++;
+    } else if (p.op === "ignore") {
+      const allow = new Set(S.allow);
+      for (const t of list) { if (t.certain || !t.hash) { failed++; continue; } items.push({ t, hash: t.hash, fresh: !allow.has(t.hash) }); allow.add(t.hash); }
+      S.allow = [...allow]; const gone = new Set(items.map((x) => x.t)); scanner.s.threats = scanner.s.threats.filter((t) => !gone.has(t));
+    }
+  } finally { working = false; }
+  if (items.length) last = { kind: p.op, at: Date.now(), items };
+  save(); push(); return { ok: items.length > 0, n: items.length, failed };
+}
+/** Takes back the last group action, exactly: files return, and what was learned from them is forgotten. */
+async function undo() {
+  const u = undoState() && !working ? last : null; if (!u) return { ok: false, n: 0, failed: 0 };
+  if (u.kind === "isolate" && u.items.some((x) => x.t.certain) && !(await owner("ownBack"))) return { ok: false, denied: true };
+  last = null; let n = 0, failed = 0;
+  if (u.kind === "ignore") {
+    const drop = new Set(u.items.filter((x) => x.fresh).map((x) => x.hash)); S.allow = S.allow.filter((h) => !drop.has(h)); n = u.items.length;
+    if (scanner.s && !scanner.busy) { const have = new Set(scanner.s.threats.map((t) => t.path)); scanner.s.threats.push(...u.items.map((x) => x.t).filter((t) => !have.has(t.path))); }
+  } else for (const x of u.items) {
+    putBack = [...putBack.filter((y) => Date.now() - y.at < 60000), { hash: x.hash, at: Date.now() }];
+    const r = Q.restore(x.id); if (!r.ok) { failed++; continue; }
+    n++; x.t.path = r.path; x.t.name = path.basename(r.path); x.t.action = "review";
+    S.antibodies = S.antibodies.filter((a) => !x.learned.some(([k, h]) => a.kind === k && a.key === h));
+  }
+  saveNow(); push(); return { ok: n > 0, n, failed };
+}
+/** Puts one isolated file back and remembers it is trusted. */
+function release(id) { const e = S.quarantine.find((x) => x.id === id), r = Q.restore(id); if (r.ok) { S.allow = [...new Set([...S.allow, r.hash])]; S.antibodies = S.antibodies.filter((a) => a.key !== r.hash && a.key !== (e && e.code)); } return r; }
+// Versions up to 1.0.433 judged document shortcuts by their name alone. Those already isolated are read again with
+// today's rules; the harmless ones are never destroyed, and can go back without a question about each.
+async function recheck() {
+  for (const q of S.quarantine.filter((x) => /\.lnk$/i.test(x.name) && !x.harmless && (x.codes || []).includes("doubleExt") && x.codes.every((c) => /^(doubleExt|shortcut|s[A-Z]\w+)$/.test(c)))) {
+    const b = Q.peek(q.id, 1048576); if (!b) continue;
+    const v = await E.inspect(q.name, b, { hash: q.hash, sig: sigs.db }); if (!v.certain && (v.level === "ok" || v.level === "info")) { q.harmless = true; q.certain = false; }
+  }
+  save(); push();
+}
+
 /* ------------------------------ what works on this computer ------------------------------ */
 // "ok" works, "off" can be switched on, "wait" starting, "no" this system does not allow it.
 function limits() {
@@ -173,7 +227,7 @@ function publicState() {
   return {
     platform: U.WIN ? "windows" : U.MAC ? "mac" : "other", on: S.on, running: shield.running(), lang: S.lang, layers: S.layers, available: shield.layers, schedule: S.schedule,
     trapDirs: S.decoys.map((d) => d.dir), keepDays: KEEP_DAYS, stats: Object.assign({ vaccines: S.antibodies.filter((a) => !a.shared && a.kind !== "code").length }, S.stats), events: S.events.slice(0, 60), feed: shield.feed(), signatures: sigs.state(), defender: !!U.defenderExe(),
-    quarantine: S.quarantine.map(({ key, iv, ...q }) => q).slice(0, 200), lastScan: S.lastScan, scan: scanner.state()
+    quarantine: S.quarantine.map(({ key, iv, ...q }) => q).slice(0, 2000), lastScan: S.lastScan, scan: scanner.state(), undo: undoState()
   };
 }
 const OPS = {
@@ -199,7 +253,16 @@ const OPS = {
   // One result of the last scan (never a path chosen by the page).
   async isolate(p) { const t = scanner.s && scanner.s.threats.find((x) => x.path === p.path && x.action !== "quarantined"); if (!t) return { ok: false }; t.action = await isolate(t.path, Object.assign({ program: true, learn: true }, t), "scan"); push(); return { ok: t.action === "quarantined", action: t.action }; },
   async ignore(p) { const t = scanner.s && scanner.s.threats.find((x) => x.path === p.path); if (!t || !t.hash) return { ok: false }; if (t.certain && !(await owner("ownBack"))) return { ok: false, denied: true }; S.allow = [...new Set([...S.allow, t.hash])]; scanner.s.threats = scanner.s.threats.filter((x) => x !== t); save(); push(); return { ok: true }; },
-  async restore(p) { const e = S.quarantine.find((x) => x.id === p.id); if (e && !(await owner("ownBack"))) return { ok: false, denied: true }; const r = Q.restore(String(p.id)); if (r.ok) { S.allow = [...new Set([...S.allow, r.hash])]; S.antibodies = S.antibodies.filter((a) => a.key !== r.hash && a.key !== (e && e.code)); saveNow(); push(); } return r; },
+  async restore(p) { const e = S.quarantine.find((x) => x.id === p.id); if (e && !(await owner("ownBack"))) return { ok: false, denied: true }; const r = release(String(p.id)); if (r.ok) { saveNow(); push(); } return r; },
+  bulk, undo,
+  // Several isolated files at once: one owner's proof for all. Files found harmless since then need none.
+  async "restore-many"(p) {
+    const ids = new Set(Array.isArray(p.ids) ? p.ids.map(String) : []), list = S.quarantine.filter((x) => (p.harmless ? x.harmless : ids.has(x.id))); if (!list.length) return { ok: false, n: 0, failed: 0 };
+    if (list.some((x) => !x.harmless) && !(await owner("ownBack"))) return { ok: false, denied: true };
+    let n = 0; for (const x of list) if (release(x.id).ok) n++;
+    saveNow(); push(); return { ok: n > 0, n, failed: list.length - n };
+  },
+  "delete-many": (p) => { const ids = new Set(Array.isArray(p.ids) ? p.ids.map(String) : []); let n = 0; for (const id of ids) if (Q.remove(id).ok) n++; push(); return { ok: n > 0, n, failed: ids.size - n }; },
   delete: (p) => { const r = Q.remove(String(p.id)); push(); return r; },
   limits, selfcheck,
   "check-url": async (p) => { const v = await shield.checkUrl(String(p.url || "").slice(0, 2000)); save(); return v; },
@@ -233,7 +296,7 @@ function init(deps) {
   const store = { get: () => S.quarantine, set: (v) => { S.quarantine = v; saveNow(); } }; // the key of an isolated file is saved at once
   Q = new Quarantine(path.join(dir(), "quarantine"), store);
   sigs = new Signatures(dir(), (u, o) => net.fetch(u, o)); sigs.load();
-  scanner = new Scanner({ ctx, skip: (p) => U.inside(p, dir()), isolate, cacheFile: path.join(dir(), "clean.json"), startup: async () => { if (U.WIN && !S.startupCommands.length) await shield.startupTick().catch(() => {}); return S.startupCommands; }, onProgress: (s) => send("scan", s), onDone: scanDone });
+  scanner = new Scanner({ ctx, skip: (p) => U.inside(p, dir()), isolate, cacheFile: path.join(dir(), "clean.json"), version: app.getVersion(), startup: async () => { if (U.WIN && !S.startupCommands.length) await shield.startupTick().catch(() => {}); return S.startupCommands; }, onProgress: (s) => send("scan", s), onDone: scanDone });
   shield.init(S, { dir: dir(), save, push, event, notify, tx, ctx, isolate });
   try { fs.mkdirSync(dir(), { recursive: true }); } catch (_) {}
   ipcMain.handle("vf:call", async (e, op, p) => { if (!D.fromView(e)) return { error: "unauthorized" }; if (/^vpn-/.test(op)) return vpnCall(op, p && typeof p === "object" ? p : {}); return Object.prototype.hasOwnProperty.call(OPS, op) ? OPS[op](p && typeof p === "object" ? p : {}) : { error: "unknown" }; });
@@ -241,14 +304,14 @@ function init(deps) {
     dir: path.join(dir(), "vpn"), hostListed: shield.hostListed, notify: (h) => notify(tx(h.connected && h.app ? "vpnCall" : "vpnSeen", { n: h.app }), h.name, "v:" + h.name),
     encrypt: (s) => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(s).toString("base64") : null), decrypt: (s) => safeStorage.decryptString(Buffer.from(s, "base64"))
   });
-  background(); shield.start(); trap(); destroyOld(); setInterval(destroyOld, 6 * 3600000);
+  background(); shield.start(); trap(); recheck().catch(() => {}).then(destroyOld); setInterval(destroyOld, 6 * 3600000);
   if (S.on && !S.announced && (U.WIN || U.MAC)) { S.announced = true; save(); setTimeout(() => notify(tx("onTitle"), tx("onBody")), 8000); }
   const refresh = async () => { if (await sigs.update()) push(); };
   setTimeout(refresh, 15000); setInterval(refresh, 4 * 3600000);
   setTimeout(scheduled, 10 * 60000); setInterval(scheduled, 30 * 60000);
   app.on("before-quit", () => { shield.stop(); antivirus.stop(); decoys.stop(); vpn.stop(); saveNow(); });
   // Only in the test builds of virusfix-test.yml: the released app does not contain that file.
-  if (process.env.VF_SELFTEST && fs.existsSync(path.join(__dirname, "selftest.js"))) require("./selftest.js").run({ OPS, shield, scanner, S, Q, sigs, ctx, isolate, app, selfcheck, limits, antivirus, partner: D.partner, watching, setProof: (f) => { prove = f; provedAt = 0; } });
+  if (process.env.VF_SELFTEST && fs.existsSync(path.join(__dirname, "selftest.js"))) require("./selftest.js").run({ OPS, shield, scanner, S, Q, sigs, ctx, isolate, app, selfcheck, limits, recheck, antivirus, partner: D.partner, watching, setProof: (f) => { prove = f; provedAt = 0; } });
 }
 /** What VirusFix watches right now: TechFix rests the same parts of its own shield (factory/electron/partner.js). */
 const watching = () => (S && shield.running() ? { layers: shield.layers.filter((k) => S.layers[k]), lastScan: S.lastScan && { at: S.lastScan.at, threats: S.lastScan.threats } } : null);

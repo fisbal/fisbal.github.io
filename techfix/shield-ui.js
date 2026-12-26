@@ -69,6 +69,7 @@ const SH_F = {
  "script": "A script that Windows runs with a double-click",
  "diskImage": "Disk image: often used to slip programs past protections",
  "shortcut": "Shortcut that can start a program",
+ "fakeShortcut": "A shortcut dressed up as a document. It really starts a program",
  "svgScript": "Image (SVG) with code inside",
  "autorun": "autorun.inf: tries to start something when plugged in",
  "shortcutVirus": "“Shortcut virus”: your folders are hidden and replaced by shortcuts",
