@@ -279,7 +279,7 @@ function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&l
 let toastTimer = null;
 function showToast(msg){
   const t = el("#toast");
-  t.querySelector("span").textContent = msg;
+  t.querySelector("span:not(.ico)").textContent = msg;
   t.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(()=> t.classList.remove("show"), 2200);
