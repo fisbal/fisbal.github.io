@@ -7,7 +7,7 @@ want() { for i in $(seq 1 20); do ui | grep -qE "$1" && { echo "ok   $2"; adb ex
 tap() { for i in 1 2 3 4 5 6; do b=$(ui | tr '>' '\n' | grep -F "$1" | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | tail -1 | grep -oE '[0-9]+' | tr '\n' ' '); if [ -n "$b" ]; then set -- "$1" $b; adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); return 0; fi; sleep 2; done; echo "::error::no button $1"; fail=1; }
 # The emulator's own launcher sometimes "isn't responding" just after the start, and that question covers every app. A crash or freeze of ours is looked for in the log at the end.
 adb shell settings put global hide_error_dialogs 1; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1; adb logcat -c
-adb install -r techfix.apk; adb install -r real.apk; adb shell pm grant $V android.permission.POST_NOTIFICATIONS
+adb install -r techfix.apk; adb install -r real.apk; for p in $T $V; do adb shell pm grant $p android.permission.POST_NOTIFICATIONS; done # both ask at the first start, and that question covers the screen
 adb shell am start -W -n $T/$A --es mbOpen security; sleep 6
 want "looks for viruses in the apps" "TechFix recognises the real VirusFix" 1-techfix
 tap "Scan with VirusFix"; want "No threat found|to look at|apps checked" "VirusFix opens and scans" 2-scan
