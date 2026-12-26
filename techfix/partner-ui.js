@@ -58,12 +58,12 @@
     asked = true; setView("security"); render();
     if (typeof runSecurityScan === "function") runSecurityScan(false); // does nothing when the tab already started one
   }
-  window.MBPartnerOpen = opened;
   window.tfPartner = { load, render, _set: (x) => { st = x; render(); } };
   /** Takes the word that waits in the app, if any. It is given once, so only a page that is ready may take it. */
   let ready = false;
   async function take() { try { const w = NAT ? await NAT.partner("pending") : AND ? AND.pending() : ""; if (typeof w === "string" && w) opened(w); } catch (_) {} }
-  if (NAT && NAT.onPartner) NAT.onPartner(() => { if (ready) take(); });
+  window.MBPartnerTake = () => { if (ready) take(); }; // called by the Android app
+  if (NAT && NAT.onPartner) NAT.onPartner(window.MBPartnerTake);
   document.addEventListener("DOMContentLoaded", () => setTimeout(async () => {
     load(); setInterval(() => { if (!document.hidden && state.view === "security") load(); }, 15000);
     ready = true; take();
