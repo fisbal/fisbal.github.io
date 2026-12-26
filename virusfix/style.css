@@ -1,9 +1,9 @@
 :root{--bg:#0b0a08;--card:#15130f;--card2:#1e1b15;--line:rgba(212,173,98,.2);--ink:#f3efe6;--mute:#aaa290;--gold:#d4ad62;--gold2:#f4d68f;--ok:#4fc48a;--warn:#e8b64a;--bad:#ee6a5b;color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
-body{min-height:100dvh;display:grid;grid-template:auto 1fr/228px minmax(0,1fr);grid-template-areas:"top main" "nav main"}
+body{min-height:100dvh;display:grid;grid-template:auto 1fr/248px minmax(0,1fr);grid-template-areas:"top main" "nav main"}
 #top{grid-area:top;display:flex;align-items:center;gap:10px;padding:20px 18px 14px;border-right:1px solid var(--line)}
-h1{font:600 21px/1 Georgia,"Times New Roman",serif;margin:0;letter-spacing:.01em}h1 b{color:var(--gold)}h1 i{font-style:normal;color:var(--gold);font-size:.72em;letter-spacing:.08em}
+h1{font-weight:600;font-size:19px;line-height:1;margin:0;letter-spacing:.01em;white-space:nowrap}h1 b{font-weight:600;color:var(--gold)} /* VirusFix in white, OS in gold, always on one line */
 #lang{margin-left:auto;padding:5px 9px;min-height:0;font-size:13px}
 #nav{grid-area:nav;display:flex;flex-direction:column;gap:3px;padding:6px 12px;border-right:1px solid var(--line)}
 #nav button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:9px;color:var(--mute);font-weight:500}
