@@ -2,7 +2,7 @@
 // node virusfix/tests/team.test.js : TechFix, VirusFix OS and the other antivirus together (the decisions, without Windows).
 const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path"), Module = require("module");
 const root = path.join(__dirname, "..", ".."), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "team-"));
-const load = Module._load; Module._load = function (r, ...a) { return r === "electron" ? { app: { getPath: () => tmp, on() {} } } : load.call(this, r, ...a); };
+const APP = {}, load = Module._load; Module._load = function (r, ...a) { return r === "electron" ? { app: { getPath: () => tmp, on(k, f) { APP[k] = f; } } } : load.call(this, r, ...a); };
 const P = require(path.join(root, "factory/electron/partner.js")), { read, compare, stateOf } = require(path.join(root, "virusfix/native/antivirus.js"))._test;
 let n = 0; const t = (name, f) => { f(); n++; console.log("ok  " + name); };
 const ON = 397568, OFF = 393472, ONOLD = 397584, EXPIRED = 0x63000; // real productState values: 0x61100, 0x60100, 0x61110
@@ -11,6 +11,13 @@ t("only words from the list open anything", () => {
   assert.equal(P.wordIn(["x.exe", "--mb-open=scan"], "virusfix"), "scan"); assert.equal(P.wordIn(["--mb-open=security"], "techfix"), "security");
   for (const bad of ["--mb-open=delete", "--mb-open=scan;calc", "--mb-open=../x", "--mb-open=", "scan"]) assert.equal(P.wordIn([bad], "virusfix"), "");
   assert.equal(P.wordIn(["--mb-open=scan"], "techfix"), "");
+});
+t("a word waits until the page takes it, and is given once", () => {
+  let h, told = 0; P.init({ id: "virusfix", ipcMain: { handle: (_c, f) => { h = f; } }, fromView: (e) => e === "page", showWin() {}, send: () => { told++; } });
+  APP["second-instance"]({}, ["app", "--mb-open=scan"]); assert.equal(told, 1); // nobody listened yet
+  assert.deepEqual(h("stranger", "pending"), { error: "unauthorized" });
+  assert.equal(h("page", "pending"), "scan"); assert.equal(h("page", "pending"), "");
+  APP["second-instance"]({}, ["app", "--mb-open=delete"]); assert.equal(told, 1); assert.equal(h("page", "pending"), "");
 });
 t("the watch note counts only while it is fresh and its program runs", () => {
   const T = P._test; T.clearWatch(); assert.equal(P.watch(), null);

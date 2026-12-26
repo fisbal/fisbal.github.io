@@ -26,12 +26,12 @@ final class PartnerBridge {
     private final String id, pkg, cert;
     private String pending;
 
-    PartnerBridge(Activity activity, String id, String cert, Intent first) {
+    PartnerBridge(Activity activity, String id, String cert, String first) {
         this.activity = activity;
         this.id = "virusfix".equals(id) ? "virusfix" : "techfix";
         this.pkg = "com.martinb." + this.id;
         this.cert = cert == null ? "" : cert;
-        this.pending = word(first);
+        this.pending = first == null ? "" : first;
     }
 
     static String word(Intent i) {
@@ -77,6 +77,10 @@ final class PartnerBridge {
         activity.runOnUiThread(() -> { try { activity.startActivity(i); } catch (RuntimeException ignored) { } });
         return true;
     }
+
+    synchronized void put(String word) { pending = word; }
+
+    synchronized String waiting() { return pending; }
 
     @JavascriptInterface
     public synchronized String pending() { String w = pending; pending = ""; return w; }
