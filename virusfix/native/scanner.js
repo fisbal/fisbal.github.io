@@ -128,7 +128,7 @@ class Scanner {
           const v = await judge(p, ctx, "scan", st);
           if (v.level === "danger" || v.level === "warn") {
             const action = v.certain ? await this.o.isolate(p, v) : "review";
-            s.threats.push({ path: p, name: path.basename(p), level: v.level, certain: v.certain, findings: v.findings, hash: v.hash, signer: v.signer, action }); this._tick(true); return;
+            s.threats.push({ path: p, name: path.basename(p), level: v.level, certain: v.certain, findings: v.findings, hash: v.hash, code: v.code, signer: v.signer, action }); this._tick(true); return;
           }
         }
         cache.m.set(k, id);
