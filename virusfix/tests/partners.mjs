@@ -5,7 +5,8 @@ const WIN = process.platform === "win32", wait = (ms) => new Promise((r) => setT
 const exe = (id, name) => (WIN ? path.join(process.env.LOCALAPPDATA, "Programs", id, name + ".exe") : `/Applications/${name}.app/Contents/MacOS/${name}`);
 const APP = { techfix: [exe("techfix", "TechFix"), 9331], virusfix: [exe("virusfix", "VirusFix OS"), 9332] };
 const kill = (name) => { try { WIN ? execFileSync("taskkill", ["/f", "/t", "/im", name + ".exe"]) : execFileSync("pkill", ["-f", `/Applications/${name}.app`]); } catch {} };
-const start = (id) => spawn(APP[id][0], ["--remote-debugging-port=" + APP[id][1]], { detached: true, stdio: WIN ? "ignore" : ["ignore", "inherit", "inherit"] }).unref();
+const start = (id) => { const p = spawn(APP[id][0], ["--remote-debugging-port=" + APP[id][1]], { detached: true, stdio: WIN ? "ignore" : ["ignore", "inherit", "inherit"] }), t0 = Date.now(); p.on("exit", (code, sig) => console.log(`${id} ${p.pid} ended after ${Date.now() - t0} ms, code ${code}, signal ${sig}`)); p.unref(); };
+const alive = (name) => { try { return execFileSync("pgrep", ["-f", `/Applications/${name}.app/Contents/MacOS`]).toString().trim(); } catch { return ""; } };
 async function ask(id, code) {
   const l = await (await fetch(`http://127.0.0.1:${APP[id][1]}/json`)).json(), p = l.find((x) => x.url.startsWith("app://local/")); if (!p) throw new Error("no page");
   const ws = new WebSocket(p.webSocketDebuggerUrl); await new Promise((r, j) => { ws.on("open", r); ws.on("error", j); });
@@ -38,7 +39,8 @@ if (!WIN) for (let i = 1; i <= 10; i++) { // a word got lost once on Mac: ten mo
 }
 if (!WIN) for (let i = 1; i <= 12; i++) { // the word can come at any moment of VirusFix's own start
   kill("VirusFix OS"); await until("stopped " + i, "techfix", "techfixNative.partner('state')", (v) => !v.watch, 30000);
-  while (await fetch(`http://127.0.0.1:${APP.virusfix[1]}/json`).then(() => true, () => false)) await wait(200); await wait(1000); // the old copy has let go of the debugging port
+  for (let n = 0; alive("VirusFix OS") && n < 100; n++) await wait(200); // a copy still closing holds the single-copy lock: a new one would leave at once
+  await wait(500);
   start("virusfix"); if (i % 3) await until("watching " + i, "techfix", "techfixNative.partner('state')", (v) => v.watch, 30000); else await wait(i * 300);
   await ask("techfix", "techfixNative.partner('open','scan')"); await until("scan asked at start " + i, "virusfix", "VFNative.call('get')", (v) => v.scan && v.scan.kind === "quick", 25000);
 }
