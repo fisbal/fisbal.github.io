@@ -156,8 +156,9 @@ async function updateByButton({ OPS, app, D, wait, until }) {
   use("swapped.json"); ok = out(await press("appcheck"), "the button is there") && ok; await wait(500); await until(() => !["checking", "downloading"].includes(st().phase), 120000); ok = out(st().phase === "failed" && st().why === "unverified", "a signed list with another file behind it is refused | " + JSON.stringify(st())) && ok;
   use("good.json"); await wait(500); await press("appcheck"); await until(() => st().phase === "ready", 120000); await wait(500); ok = out(st().phase === "ready" && (await card()).includes("1.0.9999"), "the new version is shown before anything is installed | " + await card()) && ok;
   const up = path.join(app.getPath("userData"), "updates"), f = path.join(up, fs.readdirSync(up).find((x) => /^9999-/.test(x))); fs.appendFileSync(f, "x");
-  await press("appinstall"); await wait(1500); ok = out(st().phase === "failed" && app.getVersion() !== "1.0.9999", "a file changed while it waited is refused | " + JSON.stringify(st())) && ok;
-  await press("appcheck"); await until(() => st().phase === "ready", 120000); await wait(500);
+  await press("appinstall"); await wait(1500); const log = fs.readFileSync(path.join(app.getPath("userData"), "update.log"), "utf8"); // the app may look again by itself right after, so the log is read, not the screen
+  ok = out(/apply failed: the waiting file was changed/.test(log), "a file changed while it waited is refused | " + JSON.stringify(st())) && ok;
+  await until(() => !["checking", "downloading"].includes(st().phase), 120000); if (st().phase !== "ready") await press("appcheck"); await until(() => st().phase === "ready", 120000); await wait(500);
   try { fs.writeFileSync(process.env.VF_SELFTEST + ".png", (await wc.capturePage()).toPNG()); } catch (_) {}
   ok = out(st().phase === "ready" && await card(), "downloaded again, intact") && ok; fs.writeFileSync(process.env.VF_SELFTEST + ".done", ok ? "ok" : "bad"); if (ok) await press("appinstall"); else app.exit(1);
 }
