@@ -13,7 +13,7 @@ const DEEP = new Set(["exe", "scr", "com", "pif", "cpl", "dll", "ps1", "psm1", "
 const DOCS = new Set(["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "rtf", "txt", "jpg", "jpeg", "png", "gif", "mp3", "mp4", "csv", "zip"]);
 // A download deserves suspicion that a file already living on the disk does not: a shortcut, a script or a
 // macro is normal there. A scan reports only what is known malware or strongly looks like it.
-const KEEP = new Set(["eicar", "signature", "vaccine", "variant", "insideZip", "doubleExt", "rtlo", "remote", "dde", "pdfLaunch", "rtfObject", "traits", "ransom", "sMalicious", "aBanker", "aControl", "aSpy"]);
+const KEEP = new Set(["eicar", "signature", "vaccine", "variant", "insideZip", "doubleExt", "fakeShortcut", "rtlo", "remote", "dde", "pdfLaunch", "rtfObject", "traits", "ransom", "sMalicious", "aBanker", "aControl", "aSpy"]);
 function forScan(v, ext) {
   if (v.certain) return v;
   const f = v.findings.filter((x) => KEEP.has(x.code) || (x.code === "disguised" && DOCS.has(ext)) || (x.code === "sRisky" && ext !== "js"));
@@ -96,12 +96,14 @@ class Scanner {
   /** o: { ctx(), skip(path), isolate(path, verdict), startup(), cacheFile, onProgress(state), onDone(state) } */
   constructor(o) { this.o = o; this.s = null; this.cancelled = false; this.paused = false; this.child = null; }
   get busy() { return !!(this.s && this.s.running); }
-  state() { return this.s ? Object.assign({}, this.s, { paused: this.paused, threats: this.s.threats.slice(0, 200) }) : null; }
+  state() { return this.s ? Object.assign({}, this.s, { paused: this.paused, total: this.s.threats.length, threats: this._shown() }) : null; }
+  // What still waits for an answer comes first, so a long list never hides it. During a scan the page gets less, more often.
+  _shown() { const a = this.s.threats, max = this.s.running ? 200 : 2000; if (a.length <= max) return a.slice(); const done = (x) => ["quarantined", "gone"].includes(x.action); return [...a.filter((x) => !done(x)), ...a.filter(done)].slice(0, max); }
   pause(on) { if (this.busy) { this.paused = !!on; this._tick(true); } }
   cancel() { this.cancelled = true; this.paused = false; if (this.child) { try { this.child.kill(); } catch (_) {} const x = U.defenderExe(); if (x) U.run(x, ["-Scan", "-Cancel"], 20000); } }
   _tick(now) { const t = Date.now(); if (now || t - (this.last || 0) > 300) { this.last = t; this.o.onProgress(this.state()); } }
   _cache(ctx) {
-    const key = ctx.sig ? ctx.sig.date + ":" + ctx.sig.count : "0";
+    const key = (ctx.sig ? ctx.sig.date + ":" + ctx.sig.count : "0") + ":" + (this.o.version || ""); // a new version may know more: files are read again
     try { const c = JSON.parse(fs.readFileSync(this.o.cacheFile, "utf8")); if (c.key === key) return { key, m: new Map(c.items) }; } catch (_) {}
     return { key, m: new Map() };
   }
