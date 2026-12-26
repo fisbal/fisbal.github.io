@@ -42,7 +42,7 @@ if (!WIN) for (let i = 1; i <= 12; i++) { // the word can come at any moment of 
   for (let n = 0; alive("VirusFix OS") && n < 100; n++) await wait(200); // a copy still closing holds the single-copy lock: a new one would leave at once
   await wait(500);
   start("virusfix"); if (i % 3) await until("watching " + i, "techfix", "techfixNative.partner('state')", (v) => v.watch, 30000); else await wait(i * 300);
-  await ask("techfix", "techfixNative.partner('open','scan')"); await until("scan asked at start " + i, "virusfix", "VFNative.call('get')", (v) => v.scan && v.scan.kind === "quick", 25000);
+  await ask("techfix", "techfixNative.partner('open','scan')"); await until("scan asked at start " + i, "virusfix", "VFNative.call('get')", (v) => v.scan && v.scan.kind === "quick", 25000).then(async (v) => { if (!v || !v.scan) console.log("still waiting in the app:", await ask("virusfix", "VFNative.partner('pending')").catch(String)); });
 }
 kill("VirusFix OS"); // a crash: nothing is tidied up
 await until("TechFix takes over when VirusFix stops", "techfix", WIN ? "techfixNative.shield('get')" : "techfixNative.partner('state')", (v) => (WIN ? v.resting.length === 0 && v.running : !v.watch), 60000);
