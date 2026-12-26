@@ -68,6 +68,15 @@ function tfcStuck(d){
   const mins = (Date.now() - start.t) / 60000, gain = d.level - start.l;
   return mins >= 30 && gain <= 2 && d.level < 95 ? { mins, gain, from: start.l } : null;
 }
+// Steady numbers: the phone's current really moves every second (above 80 % it lowers it on purpose, and
+// using the phone takes a share), so the display shows the middle value of the last 30 seconds.
+const tfcMed = (a) => { const v = a.filter(x => x != null && isFinite(x)).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
+const tfcBest = () => { try{ return Number(localStorage.getItem("tf-charge-best") || 0); }catch(_){ return 0; } };
+function tfcSmooth(){
+  const last = TFC.samples.slice(-15);
+  const ws = last.map(s => s.w).filter(x => x != null);
+  return { w: tfcMed(ws), a: tfcMed(last.map(s => s.a)), f: tfcMed(last.map(s => s.f)), lo: ws.length ? Math.min(...ws) : null, hi: ws.length ? Math.max(...ws) : null, n: ws.length };
+}
 function tfcSpeed(w){
   if(w == null) return { cls: "info", label: T("Measuring…") };
   if(w < 4.5) return { cls: "bad", label: T("Slow") };
@@ -99,7 +108,7 @@ function tfcCauses(d, wSmooth){
   else if(d.watts != null && d.watts < 4.5 && d.plugged === 1 && (d.level || 0) < 80 && !st) add("bad", T("Only {w} W ({ma} mA) are reaching the battery — a normal charger gives 1,500 mA or more. Usual causes, most common first: lint packed in the phone's charging port, a worn cable, a weak or broken charger. The test below finds which one.", { w: tfcNum(d.watts), ma: tfcNum((d.amps || 0) * 1000, 0) }), "test", T("Find the faulty part"));
   if((d.tempC || 0) >= 40 || (d.thermal || 0) >= 2) add("bad", T("The phone is hot ({t} °C), so it cuts the charging speed to protect itself. Take it out of its case, off the bed or sofa, out of the sun, and stop games and videos.", { t: tfcNum(d.tempC || 0, 0) }));
   // Some phones keep the old switch at 0 while a newer one charges fast: trust the measurement first.
-  if((set.adaptive_fast_charging === "0" || set.super_fast_charging === "0") && !(d.watts != null && d.watts >= 15)) add("bad", T("Fast charging is turned off in the phone's settings."), "fast-charging", T("Turn on fast charging"));
+  if((set.adaptive_fast_charging === "0" || set.super_fast_charging === "0") && !(d.watts != null && d.watts >= 15) && tfcBest() < 15 && (d.level || 0) < 80) add("bad", T("Fast charging is turned off in the phone's settings."), "fast-charging", T("Turn on fast charging"));
   if(set.protect_battery === "1" || (set.battery_protection_mode && set.battery_protection_mode !== "0") || set.adaptive_charging_enabled === "1" || (set.charge_optimization_mode && set.charge_optimization_mode !== "0"))
     add("mid", T("Battery protection is on: the phone stops at 80–85 % or charges slowly overnight on purpose. Turn it off only when you need a full charge quickly."), "battery-protection", T("Open battery protection"));
   if((d.level || 0) >= 80) add("info", T("Above 80 % every phone slows charging on purpose to protect the battery — that's normal. 0 to 80 % is the fast part."));
@@ -119,24 +128,27 @@ function tfcHtml(){
       <button class="btn primary" data-tfc-start>${tfEsc(T("Measure my charging"))}</button>`;
   } else {
     // smoothed power over the last readings
-    const ws = TFC.samples.filter(s => s.w != null).slice(-5).map(s => s.w);
-    const w = ws.length ? ws.reduce((a, b) => a + b, 0) / ws.length : (d && d.watts);
+    const sm = tfcSmooth();
+    const w = sm.w != null ? sm.w : (d && d.watts);
     const sp = tfcSpeed(d && d.pluggedIn ? w : null);
     const src = !d || !d.pluggedIn ? T("Not plugged in") : d.plugged === 2 ? T("Computer USB port") : d.plugged === 4 ? T("Wireless charger") : d.plugged === 8 ? T("Dock") : T("Wall charger");
     const stats = [];
     if(d && typeof d.level === "number") stats.push([T("Battery"), tfcNum(d.level, 0) + " %"]);
-    if(d && d.amps) stats.push([T("Current"), tfcNum(d.amps * 1000, 0) + " mA"]);
+    if(d && (sm.a || d.amps)) stats.push([T("Current"), tfcNum((sm.a || d.amps) * 1000, 0) + " mA"]);
     if(d && d.voltageMv) stats.push([T("Voltage"), tfcNum(d.voltageMv / 1000, 2) + " V"]);
     if(d && typeof d.tempC === "number") stats.push([T("Temperature"), tfcNum(d.tempC, 0) + " °C"]);
     if(d && d.capWatts && d.pluggedIn) stats.push([T("Charger gives up to"), tfcNum(d.capWatts, 0) + " W"]);
     if(d && d.cycleCount) stats.push([T("Charge cycles"), tfcNum(d.cycleCount, 0)]);
     else if(d && d.cycleTf != null) stats.push([T("Charge cycles"), "≈ " + tfcNum(d.cycleTf, d.cycleTf < 10 ? 1 : 0), T("counted by TechFix since {date}", { date: new Date(d.tfCycleSince).toLocaleDateString(typeof tfLocale === "function" ? tfLocale() : undefined, { day: "numeric", month: "short" }) })]);
     if(d && d.healthPct != null) stats.push([T("Battery health"), tfcNum(d.healthPct, 0) + " %", T("{a} of {b} mAh", { a: tfcNum(d.fullMah, 0), b: tfcNum(d.designMah, 0) })]);
-    if(d && d.fullInMs && d.pluggedIn) stats.push([T("Full in about"), tfcDur(d.fullInMs)]);
+    const fin = sm.f || (d && d.fullInMs);
+    // rounded to 5 minutes past 20 min: a steady estimate, not a ticking clock
+    if(d && fin && d.pluggedIn) stats.push([T("Full in about"), tfcDur(fin > 20 * 60000 ? Math.round(fin / 300000) * 300000 : fin)]);
     const causes = d ? tfcCauses(d, d.pluggedIn ? w : null) : [];
     body = `<div class="tfc-meter ${sp.cls}">
         <div class="tfc-w">${d && d.pluggedIn && w != null ? tfcNum(w) : "—"}<span>W</span></div>
-        <div class="tfc-l"><b>${tfEsc(sp.label)}</b><span>${tfEsc(src)}</span></div>
+        <div class="tfc-l"><b>${tfEsc(sp.label)}</b><span>${tfEsc(src)}</span>
+          ${d && d.pluggedIn && sm.n >= 4 && sm.hi - sm.lo >= 1 ? `<span>${tfEsc(T("Between {lo} and {hi} W over the last 30 seconds", { lo: tfcNum(sm.lo, 0), hi: tfcNum(sm.hi, 0) }))}</span>` : ""}</div>
       </div>
       <div class="tfc-stats">${stats.map(([k, v, n]) => `<div><span>${tfEsc(k)}</span><b>${tfEsc(v)}</b>${n ? `<small>${tfEsc(n)}</small>` : ""}</div>`).join("")}</div>
       ${causes.length ? `<div class="desc-h">${tfEsc(T("What slows it down"))}</div>${causes.map(c => `<div class="desc-check ${c.cls === "ok" ? "ok" : c.cls === "info" ? "info" : "bad"}">
@@ -226,7 +238,8 @@ function tfcTick(){
   if(!tfcHas()) return;
   const d = tfcRead();
   TFC.last = d;
-  TFC.samples.push({ t: Date.now(), w: d.watts, a: d.amps });
+  TFC.samples.push({ t: Date.now(), w: d.watts, a: d.amps, f: d.fullInMs || null });
+  if(d.pluggedIn && d.watts != null && d.watts > tfcBest()) try{ localStorage.setItem("tf-charge-best", String(Math.round(d.watts * 10) / 10)); }catch(_){}
   tfcHistPush(d);
   if(TFC.samples.length > 30) TFC.samples.shift();
   tfcRender();

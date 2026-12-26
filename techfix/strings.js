@@ -1762,7 +1762,8 @@ window.TF_STRINGS.fr = {
 "Battery health": "Santé de la batterie",
 "{a} of {b} mAh": "{a} sur {b} mAh",
 "The battery now holds only about {pct} % of its original capacity: it's worn out and drains fast. Replacing the battery gives the phone its full autonomy back.": "La batterie ne garde plus qu'environ {pct} % de sa capacité d'origine : elle est usée et se vide vite. La remplacer redonne au téléphone toute son autonomie.",
-"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} cycles de charge : la batterie a bien servi — attendez-vous à moins d'autonomie qu'à neuf."
+"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} cycles de charge : la batterie a bien servi — attendez-vous à moins d'autonomie qu'à neuf.",
+"Between {lo} and {hi} W over the last 30 seconds": "Entre {lo} et {hi} W sur les 30 dernières secondes"
 };
 window.TF_STRINGS.es = {
 "Chromebook detected": "Chromebook detectado",
@@ -3529,7 +3530,8 @@ window.TF_STRINGS.es = {
 "Battery health": "Salud de la batería",
 "{a} of {b} mAh": "{a} de {b} mAh",
 "The battery now holds only about {pct} % of its original capacity: it's worn out and drains fast. Replacing the battery gives the phone its full autonomy back.": "La batería ya solo guarda alrededor del {pct} % de su capacidad original: está gastada y se agota rápido. Cambiarla devuelve al teléfono toda su autonomía.",
-"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} ciclos de carga: la batería está muy usada — espera menos autonomía que cuando era nueva."
+"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} ciclos de carga: la batería está muy usada — espera menos autonomía que cuando era nueva.",
+"Between {lo} and {hi} W over the last 30 seconds": "Entre {lo} y {hi} W en los últimos 30 segundos"
 };
 window.TF_STRINGS.pt = {
 "Chromebook detected": "Chromebook detectado",
@@ -5293,7 +5295,8 @@ window.TF_STRINGS.pt = {
 "Battery health": "Saúde da bateria",
 "{a} of {b} mAh": "{a} de {b} mAh",
 "The battery now holds only about {pct} % of its original capacity: it's worn out and drains fast. Replacing the battery gives the phone its full autonomy back.": "A bateria agora guarda só cerca de {pct} % da capacidade original: está gasta e descarrega rápido. Trocar a bateria devolve toda a autonomia ao celular.",
-"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} ciclos de carga: a bateria já foi bem usada — espere menos autonomia do que quando nova."
+"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} ciclos de carga: a bateria já foi bem usada — espere menos autonomia do que quando nova.",
+"Between {lo} and {hi} W over the last 30 seconds": "Entre {lo} e {hi} W nos últimos 30 segundos"
 };
 window.TF_STRINGS.de = {
 "Chromebook detected": "Chromebook erkannt",
@@ -7054,5 +7057,6 @@ window.TF_STRINGS.de = {
 "Battery health": "Akkuzustand",
 "{a} of {b} mAh": "{a} von {b} mAh",
 "The battery now holds only about {pct} % of its original capacity: it's worn out and drains fast. Replacing the battery gives the phone its full autonomy back.": "Der Akku speichert nur noch etwa {pct} % seiner ursprünglichen Kapazität: er ist verschlissen und schnell leer. Ein neuer Akku gibt dem Handy die volle Laufzeit zurück.",
-"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} Ladezyklen: der Akku ist stark genutzt — rechnen Sie mit weniger Laufzeit als im Neuzustand."
+"{n} charge cycles: the battery is well used — expect less autonomy than when new.": "{n} Ladezyklen: der Akku ist stark genutzt — rechnen Sie mit weniger Laufzeit als im Neuzustand.",
+"Between {lo} and {hi} W over the last 30 seconds": "Zwischen {lo} und {hi} W in den letzten 30 Sekunden"
 };
