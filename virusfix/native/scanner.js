@@ -48,8 +48,9 @@ async function judge(p, ctx, mode, st) {
   else if (v.code && !v.certain && ctx.family && (like = ctx.family(v.code))) { const l = like !== true && v.code.startsWith("s:") && like >= 0.8 ? "danger" : "warn"; v.findings.unshift({ level: l, code: "variant" }); if (v.level !== "danger") v.level = l; }
   if (mode === "scan") v = forScan(v, ext);
   v.signer = "";
+  // Windows' own programs are signed in a catalog, not in the file, so a program suspected for its build is always asked about.
   // A valid publisher signature settles a suspicion about how a program is built, and stops a mistake in the list.
-  if (v.program && v.kind !== "apk" && (v.level === "danger" || v.level === "warn") && (v.certain || v.signedPE || U.MAC)) {
+  if (v.program && v.kind !== "apk" && (v.level === "danger" || v.level === "warn") && (v.certain || v.signedPE || U.MAC || v.findings.some((x) => x.code === "built"))) {
     const s = await U.signer(p); v.signer = s.who;
     if (s.valid) {
       if (v.certain && TRUSTED.test(s.who)) { v.certain = false; v.level = "warn"; v.findings = [{ level: "warn", code: "listedButSigned", detail: s.who }]; }
@@ -163,4 +164,4 @@ class Scanner {
     return this.state();
   }
 }
-module.exports = { Scanner, judge, forScan, commandPath, walk };
+module.exports = { Scanner, judge, forScan, commandPath, walk, hasModel: () => !!model };

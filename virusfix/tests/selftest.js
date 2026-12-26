@@ -134,6 +134,11 @@ L 'vf budget.xlsx.lnk' ${q(path.join(docs, names[0]))} ''; L 'vf facture.pdf.lnk
       const e = S.events.find((x) => x.kind === "startup" && x.item.name === "VFTest"); must(e && e.level === "danger", JSON.stringify(e)); const r = await OPS["remove-startup"]({ id: e.id }); must(r.ok, "not removed");
       must((await run("reg.exe", ["query", K, "/v", "VFTest"])).code !== 0, "still in the registry");
     });
+    await test("a program suspected for its build is cleared by its publisher, and only then", async () => {
+      const N = require("./scanner.js"), { Model } = require("../engine/model.js"), was = Model.prototype.judge, c = { sig: null, allow: new Set(), vaccine: () => false }; must(N.hasModel(), "the model is not in the installed app");
+      const src = path.join(process.env.SystemRoot, "System32", "where.exe"), p = path.join(tmp, "where-changed.exe"); fs.copyFileSync(src, p); fs.appendFileSync(p, crypto.randomBytes(16));
+      try { Model.prototype.judge = () => ({ kind: "Win64", score: 1, level: "warn" }); for (const m of ["scan", "new"]) { const a = await N.judge(src, c, m), b = await N.judge(p, c, m); must(a.level !== "warn" && a.level !== "danger", m + " Windows' own: " + JSON.stringify(a)); must(b.level === "warn" && b.findings.some((x) => x.code === "built"), m + " changed: " + JSON.stringify(b)); } } finally { Model.prototype.judge = was; }
+    });
     await test("no false alarm on Windows' own programs", async () => {
       const c = require("./scanner.js"), dir = path.join(process.env.SystemRoot, "System32"), ctx = { sig: sigs.db, allow: new Set(), vaccine: () => false }, bad = []; let n = 0;
       for (const f of fs.readdirSync(dir)) { if (!/\.(exe|dll)$/i.test(f)) continue; const p = path.join(dir, f); try { if (/\.exe$/i.test(f) && n < 700) { n++; const v = await c.judge(p, ctx, "scan"); if (v.level !== "ok") bad.push(f + ":" + v.findings.map((x) => x.code)); } else if (sigs.db.has(crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex"))) bad.push(f + ":list " + crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")); } catch (_) {} }
