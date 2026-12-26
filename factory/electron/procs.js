@@ -19,7 +19,7 @@ const PROTECTED = new Set(["idle", "system", "registry", "secure system", "memor
   "startmenuexperiencehost", "shellexperiencehost", "searchhost", "searchapp", "searchindexer", "textinputhost", "lockapp",
   "applicationframehost", "msmpeng", "nissrv", "mpdefendercoreservice", "securityhealthservice", "securityhealthsystray", "smartscreen",
   "audiodg", "spoolsv", "wmiprvse", "conhost", "dllhost", "wudfhost", "useroobebroker", "msedgewebview2", "vmmem", "vmmemwsl", "vmcompute",
-  "powershell", "pwsh", "cmd", "windowsterminal", "openconsole", "techfix", "electron", "widgets", "widgetservice", "phoneexperiencehost",
+  "powershell", "pwsh", "cmd", "windowsterminal", "openconsole", "techfix", "virusfix os", "electron", "widgets", "widgetservice", "phoneexperiencehost",
   "crossdeviceresume", "igfxem", "nvcontainer", "nvdisplay.container", "amdrsserv", "atiesrxx", "rtkauduservice64", "dashost"]);
 const NAME_RE = /^[\w .+\-()]{1,80}$/;
 let LAST = new Set();

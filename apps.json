@@ -180,6 +180,7 @@
       "electron": {
         "diagnostics": true
       },
+      "partner": "virusfix",
       "web": "/techfix/",
       "code": "https://github.com/fisbal/fisbal.github.io/tree/main/techfix",
       "icon": "icons/techfix.png",
@@ -198,6 +199,8 @@
       "electron": { "native": "native" },
       "android": { "antivirus": true, "vpn": true },
       "signSecret": "VIRUSFIX_KEY",
+      "cert": "722fdda78e6b9f3adb1dc0db14598eae2dd50b350027c5a5c4751748dc3a72c7",
+      "partner": "techfix",
       "web": "/virusfix/",
       "code": "https://github.com/fisbal/fisbal.github.io/tree/main/virusfix",
       "icon": "icons/virusfix.png",

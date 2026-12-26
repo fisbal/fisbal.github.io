@@ -33,6 +33,7 @@ function lnk(o) {
   h.writeUInt32LE(f, 20); out.push(Buffer.alloc(4)); return Buffer.concat(out);
 }
 
+const TF = require("../../factory/electron/shield-rules.js"); // TechFix's shield has its own copy of these rules
 (async () => {
   const sig = new E.SigDB(fs.readFileSync(path.join(__dirname, "../sig/signatures.bin")));
   const eicar = Buffer.from(E.eicarText());
@@ -81,7 +82,8 @@ function lnk(o) {
     assert.strictEqual((await E.inspect("ملف\u200F.txt", Buffer.from("x"), {})).level, "ok");
   });
   await t("shortcuts are judged by where they lead, not by their name", async () => {
-    const T = "C:\\Users\\marti\\Documents\\", look = async (name, o) => { const v = await E.inspect(name, lnk(o), {}); return v.findings.filter((f) => f.level !== "info").map((f) => f.code).join(","); };
+    const T = "C:\\Users\\marti\\Documents\\", look = async (name, o) => { const v = await E.inspect(name, lnk(o), {}), S = (l) => l.filter((f) => /hortcut|doubleExt/.test(f.code)).map((f) => f.code + f.level).join();
+      assert.strictEqual(S(TF.scanFile(name, lnk(o)).findings), S(v.findings), "TechFix judges " + name + " the same way"); return v.findings.filter((f) => f.level !== "info").map((f) => f.code).join(","); };
     for (const n of ["annexe 2023.xlsx", "Avis de cotisation2022.pdf", "alpha-omega-repo.zip", "Autobiographie.docx", "photo.jpg"]) { assert.strictEqual(await look(n + ".lnk", { base: T + n }), "", n); assert.strictEqual(await look(n + ".lnk", { item: n }), "", n); assert.strictEqual(await look(n + ".lnk", { rel: "..\\Documents\\" + n }), "", n); }
     const PS = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
     for (const o of [{ base: PS, args: "-w hidden -c calc" }, { item: "powershell.exe" }, { env: "%SystemRoot%\\System32\\cmd.exe", args: "/c start x" }, { rel: "..\\..\\mshta.exe" }, { base: T + "facture.pdf", env: PS }, { base: T + "facture.pdf", item: "cmd.exe" }, { base: "E:\\hidden\\payload.js" }, { base: "E:\\payload.scr" }, { base: PS + "." }, { base: T + "facture.pdf", args: "/c something" }]) assert(/fakeShortcut/.test(await look("facture.pdf.lnk", o)), JSON.stringify(o));

@@ -287,6 +287,7 @@ if ($m) { $o.defender = @{ rt = [bool]$m.RealTimeProtectionEnabled; mode = [stri
 '@@TF ' + ($o | ConvertTo-Json -Depth 4 -Compress)`;
 const SUSPECT_CMD = /\\(appdata\\local\\temp|temp|downloads|users\\public|programdata\\[^\\]+\.exe)\\|-enc(odedcommand)?\s|frombase64string|mshta(\.exe)?\s|wscript|cscript|rundll32(\.exe)?\s+[^,]*\\(appdata|temp|users\\public)|regsvr32.*\/i:http|bitsadmin|certutil.*-urlcache|powershell.*(iwr|invoke-webrequest|downloadstring|-w(indowstyle)?\s+hidden)/i;
 const itemKey = (kind, x) => kind + "|" + (x.key || x.dir || x.path || "") + "|" + x.name;
+let partner = null; // factory/electron/partner.js
 async function startupTick() {
   const r = await ps(WATCH_PS, 120000);
   const i = r.out.lastIndexOf("@@TF "); if (i < 0) return;
@@ -300,9 +301,10 @@ async function startupTick() {
   const fresh = Object.keys(now.items).filter((k) => !base.items[k]);
   for (const k of fresh.slice(0, 10)) {
     const it = now.items[k];
-    const level = SUSPECT_CMD.test(it.cmd || "") ? "danger" : "warn";
+    const friend = !!(partner && partner.isPartnerStartup(it.cmd)); // TechFix, word for word: noted, no alarm
+    const level = friend ? "info" : SUSPECT_CMD.test(it.cmd || "") ? "danger" : "warn";
     event(level, "startup", { item: it, key: k, removable: it.kind === "run" && /^HKCU/.test(it.where) || it.kind === "startup" && !/ProgramData/i.test(it.where) });
-    notify(tx("startTitle"), it.name, "st:" + k);
+    if (!friend) notify(tx("startTitle"), it.name, "st:" + k);
   }
   if (base.defender && base.defender.rt && now.defender && now.defender.rt === false && now.defender.mode === "Normal") { event("danger", "realtime", {}); notify(tx("rtTitle"), "", "rt"); }
   const added = now.hosts.filter((l) => !base.hosts.includes(l));
@@ -380,7 +382,8 @@ function start() {
   if (S.layers.programs) startGuard();
 }
 module.exports = {
-  init(state, helpers) { S = state; H = helpers; }, start, stop, checkUrl, hostListed, refreshFeed, addAntibody, removeStartup, recopy, inspectFile, guardCheck, startupTick,
+  init(state, helpers) { S = state; H = helpers; }, friend(p) { partner = p || null; },
+  start, stop, checkUrl, hostListed, refreshFeed, addAntibody, removeStartup, recopy, inspectFile, guardCheck, startupTick,
   running: () => running, feed: () => (meta ? { count: meta.count, updated: meta.updated, sources: meta.sources } : null),
   layers: WIN ? ["downloads", "clipboard", "usb", "startup", "programs", "trap"] : MAC ? ["downloads", "clipboard"] : [],
   _test: { hostKeys, clipboardTick, usbTick, WATCH_PS, SUSPECT_CMD, SHARED_HOST, REMOTE }

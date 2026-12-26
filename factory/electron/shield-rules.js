@@ -254,18 +254,62 @@ function scanOle(text, name, out) {
   if (text.includes(u16("ObjectPool")) || text.includes(u16("\x01Ole10Native"))) out.push({ level: "warn", code: "ole" });
 }
 
+/* ------------------------------ Windows shortcuts (as in virusfix/engine/rules.js) ------------------------------ */
+// Windows itself writes "invoice.pdf.lnk" in its Recent folder each time a document is opened, so the name proves
+// nothing. What counts is where the shortcut leads. Format: Microsoft's open specification [MS-SHLLINK].
+const LAUNCHER = /(?:^|[\\/"\s])(?:powershell(?:_ise)?|pwsh|cmd|mshta|wscript|cscript|rundll32|regsvr32|msiexec|conhost|bash|wsl|curl|certutil|bitsadmin|forfiles|msbuild|installutil|regasm|wmic|ftp|hh|scriptrunner|pcalua|explorer)(?:\.exe)?(?=$|["\s])/i;
+/** { targets: every place the file names as its target, args } or null when it is not a real shortcut. */
+function parseLnk(b) {
+  try {
+    if (b.length < 76 || b.readUInt32LE(0) !== 0x4c || b.readUInt32LE(4) !== 0x00021401 || b.readUInt32LE(16) !== 0x46000000) return null;
+    const flags = b.readUInt32LE(20), has = (n) => !!(flags & n), targets = [], add = (s) => { s = String(s || "").split("\0")[0].trim().replace(/[. ]+$/, ""); if (s && !targets.includes(s)) targets.push(s); };
+    const z = (o, wide, end) => { let e = o; end = Math.min(end, b.length); if (wide) while (e + 1 < end && (b[e] || b[e + 1])) e += 2; else while (e < end && b[e]) e++; return b.toString(wide ? "utf16le" : "latin1", o, e); };
+    let p = 76, args = "";
+    if (has(1)) { // the list of folders and the file, as Explorer walks through them: the last one is the target
+      const end = p + 2 + b.readUInt16LE(p); let i = p + 2, last = 0, size = 0;
+      while (i + 2 <= end) { const n = b.readUInt16LE(i); if (n < 3 || i + n > end) break; last = i; size = n; i += n; }
+      if (last && (b[last + 2] & 0x70) === 0x30 && size > 16) {
+        add(z(last + 14, !!(b[last + 2] & 4), last + size));
+        for (let k = last + 14; k + 8 < last + size; k++) if (b.readUInt32LE(k) === 0xbeef0004) { const v = b.readUInt16LE(k - 2), at = k - 4 + (v >= 9 ? 46 : v >= 8 ? 42 : v >= 7 ? 38 : 20); add(z(at, true, last + size)); break; } // its long name
+      } else if (last) { const raw = b.toString("latin1", last, last + size).replace(/([\x20-\x7e])\0/g, "$1"), m = raw.match(/[\w :\\.()-]{1,200}\.(?:exe|com|scr|bat|cmd|ps1|vbs|js|hta|dll|msi|pif|cpl)\b/i); if (m) add(m[0]); }
+      p = end;
+    }
+    if (has(2)) {
+      const n = b.readUInt32LE(p), head = b.readUInt32LE(p + 4), f = b.readUInt32LE(p + 8), end = p + n, o = (k) => p + b.readUInt32LE(p + k);
+      if (n < 28 || end > b.length) return null;
+      const tail = z(o(24), false, end);
+      if (f & 1) { add(z(o(16), false, end) + tail); if (head >= 36) add(z(o(28), true, end) + z(o(32), true, end)); }
+      if (f & 2) { const c = o(20), net = z(c + b.readUInt32LE(c + 8), false, end); add(net + (tail && !net.endsWith("\\") ? "\\" : "") + tail); }
+      p = end;
+    }
+    const wide = has(128);
+    for (const bit of [4, 8, 16, 32, 64]) if (has(bit)) { const n = b.readUInt16LE(p), end = p + 2 + n * (wide ? 2 : 1); if (end > b.length) return null; const s = b.toString(wide ? "utf16le" : "latin1", p + 2, end); if (bit === 8) add(s); if (bit === 32) args = s.trim(); p = end; }
+    while (p + 8 <= b.length) { const n = b.readUInt32LE(p); if (n < 8 || p + n > b.length) break; if (b.readUInt32LE(p + 4) === 0xa0000001 && n >= 788) { add(z(p + 8, false, p + 268)); add(z(p + 268, true, p + 788)); } p += n; } // a target written with %variables%
+    return { targets, args };
+  } catch (_) { return null; }
+}
+/** What to say about a shortcut. fake: its name ends like a document (or anything else that is not a program). */
+function scanLnk(b, name, fake, out) {
+  const l = parseLnk(b);
+  if (!l) { out.push(fake ? { level: "danger", code: "doubleExt", detail: name } : { level: "warn", code: "shortcut" }); return; }
+  const program = l.targets.find((x) => LAUNCHER.test(x)) || l.targets.find((x) => RUNNABLE_EXT.includes(ext(x)));
+  if (fake) { if (program || l.args) out.push({ level: "danger", code: "fakeShortcut", detail: ((program || l.targets[0] || "?").split(/[\\/]/).pop() + " " + l.args.replace(/\s+/g, " ")).trim().slice(0, 90) }); return; } // leads to a document or a folder: normal
+  const usual = program && !LAUNCHER.test(program) && !SCRIPT_EXT.includes(ext(program)) && l.targets.some((x) => /^(?:[a-z]:\\program files(?: \(x86\))?|[a-z]:\\users\\[^\\]+\\appdata\\local\\programs|%programfiles(?:\(x86\))?%)\\/i.test(x));
+  if ((program && !usual) || l.args && !usual || !l.targets.length) out.push({ level: "warn", code: "shortcut" });
+}
+
 /** Looks inside a downloaded file. Never runs anything. A normal installer (.exe/.msi) is NOT
  *  flagged by itself — Microsoft Defender's scan and the source site decide for those. */
 function scanFile(name, buf) {
   const kind = sniff(buf), e = ext(name), out = [];
   // "facture.pdf.exe", right-to-left override ("cod.exe" shown as "exe.doc"), a document that is a program.
-  if (/\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|txt|mp3|mp4|zip|rar)\.(exe|scr|com|bat|cmd|js|jse|vbs|vbe|hta|lnk|pif|cpl|msi|ps1)$/i.test(name)) out.push({ level: "danger", code: "doubleExt", detail: name });
+  if (/\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|txt|mp3|mp4|zip|rar)\.(exe|scr|com|bat|cmd|js|jse|vbs|vbe|hta|pif|cpl|msi|ps1)$/i.test(name)) out.push({ level: "danger", code: "doubleExt", detail: name });
   if (/[‮‭‏]/.test(name)) out.push({ level: "danger", code: "rtlo", detail: name });
   if (["exe", "elf"].includes(kind) && !RUNNABLE_EXT.includes(e) && e !== "dll" && e !== "sys") out.push({ level: "danger", code: "disguised", detail: kind });
   if (OFFICE_ZIP.includes(e) && kind !== "zip" && kind !== "ole") out.push({ level: kind === "other" ? "warn" : "danger", code: "mismatch", detail: kind });
   if (["js", "jse", "vbs", "vbe", "wsf", "hta"].includes(e)) out.push({ level: "warn", code: "script", detail: name });
   if (["iso", "img", "vhd", "vhdx"].includes(e)) out.push({ level: "info", code: "diskImage" });
-  if (e === "lnk") out.push({ level: "warn", code: "shortcut" });
+  if (e === "lnk") scanLnk(buf, name, DOC_EXT.includes(ext(name.slice(0, -4))) || /\.rar\.lnk$/i.test(name), out);
   if (kind === "zip") scanZip(buf, name, out);
   else if (kind === "ole") scanOle(buf.subarray(0, Math.min(buf.length, 4 * 1048576)).toString("latin1"), name, out);
   else if (kind === "pdf") scanPdf(buf.toString("latin1"), out);
@@ -293,4 +337,4 @@ const WALLET = [["btc", /^(bc1[a-z0-9]{25,62}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/
 function walletKind(text) { const t = String(text || "").trim(); if (t.length > 120) return null; for (const [k, re] of WALLET) if (re.test(t)) return k; return null; }
 
 
-module.exports = { checkLink, linksIn, checkText, siteOf, isKnownSite, scanFile, parseMotw, walletKind, worst, _test: { zipEntries, sniff } };
+module.exports = { checkLink, linksIn, checkText, siteOf, isKnownSite, scanFile, parseLnk, parseMotw, walletKind, worst, _test: { zipEntries, sniff } };

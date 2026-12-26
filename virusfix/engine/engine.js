@@ -126,27 +126,85 @@ function scanPE(b, out) {
 // Weights: one everyday action never raises an alarm (administrators download and run things too).
 const j = (...a) => new RegExp(a.join(""), "i"); // joined at run time, so other antivirus engines don't flag this list
 const SCRIPT = [
-  [5, "sAmsi", j("am", "si(utils|initfailed|scanbuffer|context)")],
+  [7, "sAmsi", j("am", "si(utils|initfailed)")], [5, "sAmsi", j("am", "si(scanbuffer|context)")], // the first two have no use but to blind Windows
   [5, "sDefender", j("(set|add)-mppreference[^\\n]{0,120}(-disable(realtime|behavior|ioav|script)|-excl", "usion(path|process|extension))|sc(\\.exe)?\\s+(stop|delete|config)\\s+win", "defend")],
   [5, "ransom", RANSOM[0]], [5, "ransom", RANSOM[1]], [4, "ransom", RANSOM[3]],
-  [3, "sEncoded", j("-e(nc|ncodedcommand|c)?\\s+[A-Za-z0-9+/=]{60,}|frombase", "64string\\s*\\(")],
+  // Decoding base64 is ordinary (keys, web services); a long code written in the script, or decoded to be run, is not.
+  [3, "sEncoded", j("-e(nc|ncodedcommand|c)?\\s+[A-Za-z0-9+/=]{60,}|frombase", "64string\\s*\\(\\s*['\"][A-Za-z0-9+/=]{40,}|(\\biex\\b|invoke-expression|assembly\\]::load)[^\\n]{0,200}frombase", "64string")],
+  [1, "sEncoded", j("frombase", "64string\\s*\\(")],
   [2, "sHidden", /-w(in(dowstyle)?)?\s+(hidden|1)\b|\.run\s*\(?[^\n]{1,300},\s*0\b/i],
   [2, "sDownload", /\b(invoke-webrequest|iwr|irm|invoke-restmethod|curl|wget)\b[^\n]{0,20}(https?:|-uri|\$)|download(string|file|data)\s*\(|start-bitstransfer|msxml2\.(server)?xmlhttp|winhttprequest|bitsadmin[^\n]*\/transfer|certutil[^\n]*-urlcache/i],
   [2, "sRun", /\biex\b|invoke-expression|\[reflection\.assembly\]::load|\beval\s*\(|execute(global)?\s*\(|shell\.application|wscript\.shell/i],
-  [3, "sMshta", /\b(mshta|regsvr32|rundll32)(\.exe)?["\s]+[^\n]{0,60}(https?:|javascript:|vbscript:|\/i:http)/i],
+  [4, "sMshta", /\b(mshta|regsvr32|rundll32)(\.exe)?["\s]+[^\n]{0,60}(https?:|javascript:|vbscript:|\/i:http)/i],
   [2, "sPersist", /currentversion\\run\b|schtasks[^\n]*\/create|register-scheduledtask|\\start menu\\programs\\startup/i],
-  [3, "sSteal", /\\(google\\chrome|microsoft\\edge|bravesoftware)[^\n]{0,60}(login data|cookies|local state)|\\discord\\local storage|wallet\.dat/i],
+  [4, "sSteal", /\\(google\\chrome|microsoft\\edge|bravesoftware)[^\n]{0,60}(login data|cookies|local state)|\\discord\\local storage|wallet\.dat/i],
+  // A script that copies itself somewhere: a program that installs itself has an installer, a virus has this.
+  [3, "sSelfCopy", /\b(copy-item|copy|xcopy|robocopy|cp|copyfile)\b[^\n]{0,80}(\$pscommandpath|\$myinvocation|%~(f|dpnx)?0|scriptfullname)/i],
 ];
-function scanScript(b, out) {
+/** What an encoded command really says: base64 of UTF-16 or plain text, up to two layers deep. */
+function decoded(t, depth) {
+  let out = "", n = 0;
+  for (const m of t.matchAll(/(?:-e(?:nc|ncodedcommand|c)?\s+["']?|frombase64string\s*\(\s*["'])([A-Za-z0-9+/]{24,}={0,2})/gi)) {
+    if (++n > 20) break;
+    let raw; try { raw = atob(m[1].slice(0, Math.min(m[1].length, 400000)).replace(/=+$/, "")); } catch (_) { continue; }
+    const s = raw.replace(/([\x09\x0a\x0d\x20-\x7e])\0/g, "$1"); if (/[^\x09\x0a\x0d\x20-\x7e]/.test(s.slice(0, 200))) continue; // a picture or a program, not text
+    out += "\n" + s + (depth ? decoded(s, depth - 1) : "");
+  }
+  return out;
+}
+// Only the Windows script host has these. Without them a .js file belongs to a web page or to Node, where
+// "eval(" and ".run(x, 0)" are ordinary: minified editors used to be called attacks.
+const WSH = /\bactivexobject\b|\bwscript\s*\.|\bgetobject\s*\(/i;
+function scanScript(b, out, e) {
   let t = text16(b, 2 * 1048576);
+  const web = (e === "js") && !WSH.test(t);
   // "i`e`x" and "po^wer^shell": characters the shells ignore, used only to hide words.
   const ticks = (t.match(/[a-z][`^][a-z]/gi) || []).length, joins = (t.match(/['"]\s*\+\s*['"]/g) || []).length, chars = (t.match(/\bchrw?\s*\(\s*\d+|\[char\]\s*(0x)?\d+|fromcharcode/gi) || []).length;
   t = t.replace(/[`^](?=[a-z])/gi, "").replace(/['"]\s*\+\s*['"]/g, "");
-  let score = 0; const seen = new Set();
-  for (const [w, code, re] of SCRIPT) if (!seen.has(code) && re.test(t)) { seen.add(code); score += w; out.push({ level: "info", code }); }
-  if (ticks > 12 || joins > 40 || chars > 25) { score += 3; out.push({ level: "info", code: "sObfuscated" }); }
+  t += decoded(t, 1);
+  const seen = new Set(), garbled = ticks > 12 || joins > 40 || chars > 25;
+  const weigh = (x, has) => {
+    let n = 0; for (const [w, code, re] of SCRIPT) if (!has.has(code) && !(web && (code === "sHidden" || code === "sRun")) && re.test(x)) { has.add(code); n += w; }
+    // Fetched from the internet, run at once, in a window nobody sees. Each alone is ordinary, the three together are not.
+    if (has.has("sHidden") && has.has("sDownload") && has.has("sRun")) n += 1;
+    if (e === "js" && !web && has.has("sDownload") && has.has("sRun")) n += 3; // a "document" in JScript that downloads and runs
+    return n + (garbled ? 3 : 0);
+  };
+  let score = weigh(t, seen);
+  for (const code of seen) out.push({ level: "info", code });
+  if (garbled) out.push({ level: "info", code: "sObfuscated" });
+  // A long installer or administration script does many things, far apart. An attack does them together: in a long
+  // script the worst passage of 60 lines decides whether it is called an attack, the whole only whether to warn.
+  const lines = t.split("\n");
+  if (score >= 4 && lines.length > 120) {
+    let top = 0; for (let i = 0; i < lines.length && i < 60000; i += 30) top = Math.max(top, weigh(lines.slice(i, i + 60).join("\n"), new Set()));
+    score = top >= 7 ? top : top >= 4 ? Math.min(score, 6) : score >= 7 ? 4 : 3;
+  }
   if (score >= 7) out.push({ level: "danger", code: "sMalicious" }); else if (score >= 4) out.push({ level: "warn", code: "sRisky" });
   return score;
+}
+
+/* ------------------------------ the "antibiotic" for scripts ------------------------------ */
+// One changed letter gives a script a new fingerprint. This print describes what the script says instead: comments,
+// addresses, numbers and long codes are left out, every run of three words is hashed, and the 64 smallest hashes are
+// kept (MinHash, A. Broder 1997). Two scripts that say nearly the same thing keep nearly the same 64.
+const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; return h >>> 0; };
+function scriptPrint(b) {
+  const t = text16(b, 262144).split("\n").slice(0, 20000).join("\n").toLowerCase()
+    .replace(/<#[\s\S]*?#>|\/\*[\s\S]*?\*\//g, " ").replace(/^\s*(#|rem\b|::|'|\/\/).*$/gm, " ").replace(/\s#\s.*$/gm, " ")
+    .replace(/[`^]/g, "").replace(/['"]\s*\+\s*['"]/g, "").replace(/\bhttps?:[^\s'")]+/g, " url ").replace(/[a-z0-9+/=]{40,}/g, " blob ").replace(/\b(0x[0-9a-f]+|\d[\d.]*)\b/g, " ");
+  const w = t.match(/[a-z_][\w-]*/g) || [], set = new Set(); for (let i = 0; i + 2 < w.length; i++) set.add(fnv(w[i] + " " + w[i + 1] + " " + w[i + 2]));
+  if (set.size < 8) return null; // too short to tell two scripts apart
+  return "s:" + [...set].sort((x, y) => x - y).slice(0, 64).map((x) => x.toString(16).padStart(8, "0")).join("");
+}
+/** How much of a caught code print (a) is found in another (b), 0 to 1. A program's print must be the same; a script's
+ *  may differ a little. Short scripts are compared whole: what counts is that the caught one is still in there. */
+function sameCode(a, b) {
+  if (a === b) return 1; if (!a || !b || a.slice(0, 2) !== "s:" || b.slice(0, 2) !== "s:") return 0;
+  const cut = (x) => x.slice(2).match(/.{8}/g) || [], A = new Set(cut(a)), B = new Set(cut(b));
+  if (A.size < 64 && B.size < 64) return [...A].filter((x) => B.has(x)).length / A.size;
+  const all = [...new Set([...A, ...B])].sort().slice(0, Math.max(A.size, B.size));
+  return all.filter((x) => A.has(x) && B.has(x)).length / all.length;
 }
 
 /* ------------------------------ Android packages ------------------------------ */
@@ -188,7 +246,7 @@ async function inspect(name, bytes, o, depth) {
   if (isEicar(b)) { certain = true; f.unshift({ level: "danger", code: "eicar" }); }
   if (hash && o.sig && o.sig.has(hash)) { certain = true; f.unshift({ level: "danger", code: "signature" }); }
   if (base.kind === "exe") { const p = scanPE(b, f); signedPE = !!(p && p.signed); }
-  else if (["ps1", "bat", "cmd", "vbs", "vbe", "js", "jse", "wsf", "hta", "lnk", "psm1"].includes(e) || base.kind === "script") scanScript(b, f);
+  else if (["ps1", "bat", "cmd", "vbs", "vbe", "js", "jse", "wsf", "hta", "lnk", "psm1"].includes(e) || base.kind === "script") scanScript(b, f, e);
   let isApk = false;
   if (base.kind === "zip") {
     const entries = R.zipEntries(b) || [], man = entries.find((x) => x.name === "AndroidManifest.xml");
@@ -213,5 +271,5 @@ async function inspect(name, bytes, o, depth) {
   return { level: R.worst(f), certain, findings: f.slice(0, 30), kind: isApk ? "apk" : base.kind, hash, program: base.program || isApk, signedPE };
 }
 
-return { SigDB, inspect, codeOf, isEicar, parsePE, scanPE, scanScript, axmlStrings, permissionRisk, entropy, eicarText: () => EICAR };
+return { SigDB, inspect, codeOf, scriptPrint, sameCode, isEicar, parsePE, scanPE, scanScript, axmlStrings, permissionRisk, entropy, eicarText: () => EICAR };
 });
