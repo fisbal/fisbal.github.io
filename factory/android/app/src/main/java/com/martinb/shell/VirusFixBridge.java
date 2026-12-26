@@ -25,6 +25,8 @@ import java.util.List;
  *   test()           checks VirusFix's own package against the list, timed, and shows a test notification
  *   forget()         forgets the vaccines learned on this phone
  *   language(code)   language of those notifications
+ *   appUpdate()      VirusFix's own new version: { phase, version, next, pct, why, silent }; event "appupdate" when it changes
+ *   appCheck()       looks for a new version now; appInstall() hands the downloaded one to Android
  */
 final class VirusFixBridge {
     private final Activity activity;
@@ -50,6 +52,20 @@ final class VirusFixBridge {
             @Override public void onActivitySaveInstanceState(Activity a, android.os.Bundle b) { }
         });
     }
+
+    void updateChanged(Updater u) { if (u != null) send("appupdate", u.state()); }
+
+    @JavascriptInterface
+    public String appUpdate() {
+        Updater u = activity instanceof MainActivity ? ((MainActivity) activity).updater() : null;
+        return u == null ? "{}" : u.state().toString();
+    }
+
+    @JavascriptInterface
+    public void appCheck() { activity.runOnUiThread(() -> { Updater u = activity instanceof MainActivity ? ((MainActivity) activity).updater() : null; if (u != null) u.checkIfDue(true); }); }
+
+    @JavascriptInterface
+    public void appInstall() { activity.runOnUiThread(() -> { if (activity instanceof MainActivity) ((MainActivity) activity).installUpdate(); }); }
 
     /** Event "cleaner" { usage, apps, recent }: the clean-up (VirusFixCleaner). */
     @JavascriptInterface

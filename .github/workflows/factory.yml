@@ -256,9 +256,12 @@ jobs:
           APPS: ${{ needs.plan.outputs.apps }}
           PRINTS: ${{ needs.plan.outputs.prints }}
           RUN: ${{ github.run_number }}
+          VIRUSFIX_KEY: ${{ contains(fromJSON(needs.plan.outputs.apps), 'virusfix') && secrets.VIRUSFIX_KEY || '' }}
         run: |
           python3 - <<'PY'
-          import json, os, glob, subprocess, datetime
+          import json, os, glob, subprocess, datetime, sys
+          sys.path.insert(0, "factory")
+          from sign_update import sign
           apps = {a["id"]: a for a in json.load(open("apps.json"))["apps"]}
           prints = json.loads(os.environ["PRINTS"])
           today = datetime.date.today().isoformat()
@@ -292,6 +295,9 @@ jobs:
                           "apk": base + os.path.basename(pick(".apk")), "apkSize": os.path.getsize(pick(".apk")),
                           "exe": base + os.path.basename(pick(".exe")), "exeSize": os.path.getsize(pick(".exe")),
                           "dmg": base + os.path.basename(pick(".dmg")), "dmgSize": os.path.getsize(pick(".dmg"))}
+                  # An app with its own private key signs its update.json: installed copies accept nothing else.
+                  if a.get("signSecret"):
+                      sign(info, {k: pick("." + k) for k in ("apk", "exe", "dmg")}, os.environ.get(a["signSecret"], ""), os.path.join(a["source"]["local"], "update-key.pem"))
                   os.makedirs("upd", exist_ok=True)
                   with open("upd/update.json", "w") as f: json.dump(info, f, indent=1)
                   files.append("upd/update.json")
