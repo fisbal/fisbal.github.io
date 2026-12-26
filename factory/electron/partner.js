@@ -41,7 +41,10 @@ function open(word) {
   if (!p || !APPS[id].words.includes(word)) return false;
   try {
     if (WIN) { const c = spawn(p, ["--mb-open=" + word], { detached: true, stdio: "ignore" }); c.on("error", () => {}); c.unref(); }
-    else execFile("/usr/bin/open", ["-n", "-a", p, "--args", "--mb-open=" + word], () => {}); // -n: a running copy gets the word and the new one closes
+    else { // -n: a running copy gets the word and the new one closes. The system sometimes refuses an opening for a moment: tried again once
+      const go = (left) => execFile("/usr/bin/open", ["-n", "-a", p, "--args", "--mb-open=" + word], (e, _o, err) => { if (!e) return; console.error("partner open:", String(err || e.message).trim()); if (left) setTimeout(go, 1500, left - 1); });
+      go(1);
+    }
     return true;
   } catch (_) { return false; }
 }

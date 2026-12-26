@@ -41,7 +41,7 @@ jobs:
             ( "$PY" factory/build.py source $a src-$a && "$PY" factory/build.py electron $a src-$a app-$a && cd app-$a && npm install --no-audit --no-fund &&
               if [ "$RUNNER_OS" = Windows ]; then npx electron-builder --win nsis --x64 --publish never; else npx electron-builder --mac dir --publish never && codesign --force --deep --sign - dist/mac*/*.app; fi ) > $a.log 2>&1 & pids="$pids $!"
           done
-          for p in $pids; do wait $p || { tail -40 *.log; exit 1; }; done
+          for p in $pids; do wait $p || { for l in techfix virusfix; do echo "== $l"; tail -n 40 $l.log; done; exit 1; }; done
       - name: Install both (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
