@@ -36,6 +36,11 @@ console.log("open returned", await ask("virusfix", "VFNative.partner('open','sec
 if (!WIN) for (let i = 1; i <= 10; i++) { // a word got lost once on Mac: ten more openings, the running copy must get each one
   await ask("techfix", "(setView('scan'), 1)"); await ask("virusfix", "VFNative.partner('open','security')"); await until("opening " + i, "techfix", "state.view", (v) => v === "security", 15000);
 }
+if (!WIN) for (let i = 1; i <= 12; i++) { // the word can come at any moment of VirusFix's own start
+  kill("VirusFix OS"); await until("stopped " + i, "techfix", "techfixNative.partner('state')", (v) => !v.watch, 30000);
+  start("virusfix"); if (i % 3) await until("watching " + i, "techfix", "techfixNative.partner('state')", (v) => v.watch, 30000); else await wait(i * 300);
+  await ask("techfix", "techfixNative.partner('open','scan')"); await until("scan asked at start " + i, "virusfix", "VFNative.call('get')", (v) => v.scan && v.scan.kind === "quick", 25000);
+}
 kill("VirusFix OS"); // a crash: nothing is tidied up
 await until("TechFix takes over when VirusFix stops", "techfix", WIN ? "techfixNative.shield('get')" : "techfixNative.partner('state')", (v) => (WIN ? v.resting.length === 0 && v.running : !v.watch), 60000);
 kill("TechFix"); process.exit(bad ? 1 : 0);
