@@ -86,10 +86,11 @@ function init(deps) {
     if (!deps.fromView(e)) return { error: "unauthorized" };
     if (op === "state") return state();
     if (op === "open") return open(String(word || ""));
-    if (op === "pending") { const w = pending; pending = ""; return w; } // asked once by the page when it is ready
+    if (op === "pending") { const w = pending; pending = ""; return w; } // the page takes the word, once
     return { error: "unknown" };
   });
-  app.on("second-instance", (_e, argv) => { const w = wordIn(argv, me); console.log("partner: a second opening arrived, word:", w || "none", JSON.stringify(argv)); if (w) { deps.showWin(); deps.send("mb:partner-open", w); } });
+  // The word waits here until the page takes it: a page still loading, or a window just made again, hears no message.
+  app.on("second-instance", (_e, argv) => { const w = wordIn(argv, me); if (w) { pending = w; deps.showWin(); deps.send("mb:partner-open"); } });
   if (deps.watching) {
     let had = false;
     const tick = () => { const w = deps.watching(); if (w && w.layers.length) { had = true; writeWatch(w); } else if (had) { had = false; clearWatch(); } };

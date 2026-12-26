@@ -38,6 +38,7 @@ if (!WIN) for (let i = 1; i <= 10; i++) { // a word got lost once on Mac: ten mo
 }
 if (!WIN) for (let i = 1; i <= 12; i++) { // the word can come at any moment of VirusFix's own start
   kill("VirusFix OS"); await until("stopped " + i, "techfix", "techfixNative.partner('state')", (v) => !v.watch, 30000);
+  while (await fetch(`http://127.0.0.1:${APP.virusfix[1]}/json`).then(() => true, () => false)) await wait(200); await wait(1000); // the old copy has let go of the debugging port
   start("virusfix"); if (i % 3) await until("watching " + i, "techfix", "techfixNative.partner('state')", (v) => v.watch, 30000); else await wait(i * 300);
   await ask("techfix", "techfixNative.partner('open','scan')"); await until("scan asked at start " + i, "virusfix", "VFNative.call('get')", (v) => v.scan && v.scan.kind === "quick", 25000);
 }
