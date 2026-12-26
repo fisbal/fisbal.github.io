@@ -11,6 +11,7 @@ const U = require("./util.js");
 const MB = 1048576;
 const DEEP = new Set(["exe", "scr", "com", "pif", "cpl", "dll", "ps1", "psm1", "bat", "cmd", "vbs", "vbe", "js", "jse", "wsf", "hta", "lnk", "docm", "dotm", "xlsm", "xltm", "xlsb", "pptm", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "rtf", "pdf", "zip", "apk", "jar", "msi", "iso", "img"]);
 const DOCS = new Set(["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "rtf", "txt", "jpg", "jpeg", "png", "gif", "mp3", "mp4", "csv", "zip"]);
+const SCRIPTS = new Set(["ps1", "psm1", "bat", "cmd", "vbs", "js", "wsf", "hta"]);
 // A download deserves suspicion that a file already living on the disk does not: a shortcut, a script or a
 // macro is normal there. A scan reports only what is known malware or strongly looks like it.
 const KEEP = new Set(["eicar", "signature", "vaccine", "variant", "insideZip", "doubleExt", "rtlo", "remote", "dde", "pdfLaunch", "rtfObject", "traits", "ransom", "sMalicious", "aBanker", "aControl", "aSpy"]);
@@ -28,7 +29,7 @@ const TRUSTED = /^(microsoft( windows| corporation| 3rd party.*)?|google( llc| i
 async function judge(p, ctx, mode, st) {
   st = st || fs.statSync(p);
   const name = path.basename(p), ext = R.ext(name);
-  let v;
+  let v, like;
   if (st.size > 100 * MB) {
     const hash = await U.sha256File(p), hit = !!(hash && ctx.sig && ctx.sig.has(hash));
     v = { level: hit ? "danger" : "ok", certain: hit, findings: hit ? [{ level: "danger", code: "signature" }] : [], kind: "large", hash, program: R.PROGRAM_EXT.includes(ext), signedPE: true };
@@ -36,11 +37,12 @@ async function judge(p, ctx, mode, st) {
     const buf = await fs.promises.readFile(p);
     v = await E.inspect(name, buf, { sha256: async (b) => crypto.createHash("sha256").update(b).digest("hex"), sig: ctx.sig });
     const code = v.program ? E.codeOf(buf) : null; if (code) v.code = crypto.createHash("sha256").update(code).digest("hex");
+    else if (SCRIPTS.has(ext)) v.code = E.scriptPrint(buf) || undefined;
   }
   if (v.hash && ctx.allow.has(v.hash)) return Object.assign(v, { level: "ok", certain: false, findings: [], allowed: true });
   if (v.hash && !v.certain && ctx.ours && ctx.ours(v.hash)) return Object.assign(v, { level: "ok", findings: [], allowed: true, ours: true });
   if (v.hash && ctx.vaccine(v.hash) && !v.certain) { v.findings.unshift({ level: "danger", code: "vaccine" }); v.level = "danger"; }
-  else if (v.code && !v.certain && ctx.family && ctx.family(v.code)) { v.findings.unshift({ level: "warn", code: "variant" }); if (v.level !== "danger") v.level = "warn"; }
+  else if (v.code && !v.certain && ctx.family && (like = ctx.family(v.code))) { const l = like !== true && v.code.startsWith("s:") && like >= 0.8 ? "danger" : "warn"; v.findings.unshift({ level: l, code: "variant" }); if (v.level !== "danger") v.level = l; }
   if (mode === "scan") v = forScan(v, ext);
   v.signer = "";
   // A valid publisher signature settles a suspicion about how a program is built, and stops a mistake in the list.
