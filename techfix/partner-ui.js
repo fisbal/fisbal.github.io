@@ -60,13 +60,10 @@
   }
   window.MBPartnerOpen = opened;
   window.tfPartner = { load, render, _set: (x) => { st = x; render(); } };
-  /** Takes the word that waits in the app, if any. It is given once, so only a page that is ready may take it. */
-  let ready = false;
-  async function take() { try { const w = NAT ? await NAT.partner("pending") : AND ? AND.pending() : ""; if (typeof w === "string" && w) opened(w); } catch (_) {} }
-  if (NAT && NAT.onPartner) NAT.onPartner(() => { if (ready) take(); });
+  if (NAT && NAT.onPartner) NAT.onPartner(opened);
   document.addEventListener("DOMContentLoaded", () => setTimeout(async () => {
     load(); setInterval(() => { if (!document.hidden && state.view === "security") load(); }, 15000);
-    ready = true; take();
+    try { const w = NAT ? await NAT.partner("pending") : AND ? AND.pending() : ""; if (typeof w === "string" && w) opened(w); } catch (_) {}
   }, 700));
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 })();

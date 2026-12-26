@@ -50,7 +50,7 @@ window.VFTeam = (() => {
   /** Opened by TechFix: "scan" starts the quick scan (the phone's app scan on Android), anything else shows Home. */
   function opened(w) {
     if (w !== "scan") { if (w) go("home"); return; }
-    if (PC) { call("scan", { kind: "quick" }).then((s) => { if (ST) { ST.scan = s; render(); } }); go("scan"); } // the scan first: it never waits for the screen else if (AND) { go("scan"); aStart(); }
+    if (PC) { go("scan"); call("scan", { kind: "quick" }).then((s) => { if (ST) { ST.scan = s; render(); } }); } else if (AND) { go("scan"); aStart(); }
   }
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest("[data-team]"); if (!b) return;
@@ -58,11 +58,8 @@ window.VFTeam = (() => {
     if (!ok) { toast(t("TechFix could not be opened.", "TechFix n'a pas pu s'ouvrir.")); asked = 0; render(); }
   });
   window.MBPartnerOpen = opened;
-  /** Takes the word that waits in the app, if any. It is given once, so only a page that is ready may take it. */
-  let ready = false;
-  async function take() { try { const w = PC ? await PC.partner("pending") : LINK ? LINK.pending() : ""; if (typeof w === "string" && w) opened(w); } catch (_) {} }
-  if (window.VFNative && window.VFNative.onPartner) window.VFNative.onPartner(() => { if (ready) take(); });
-  window.addEventListener("load", () => setTimeout(() => { ready = true; take(); }, 400));
+  if (window.VFNative && window.VFNative.onPartner) window.VFNative.onPartner(opened);
+  window.addEventListener("load", async () => { try { const w = PC ? await PC.partner("pending") : LINK ? LINK.pending() : ""; if (typeof w === "string" && w) setTimeout(() => opened(w), 400); } catch (_) {} });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { asked = 0; if (view === "home") setTimeout(load, 300); } });
   return { card, _set: (a, b) => { av = a; tf = b; asked = Date.now(); } };
 })();

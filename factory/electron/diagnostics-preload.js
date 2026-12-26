@@ -20,10 +20,9 @@ contextBridge.exposeInMainWorld("techfixNative", {
   },
   // Automatic mode: get / set the level, check now, last background result.
   auto: (op, payload) => ipcRenderer.invoke("techfix:auto", op, payload),
-  // The other half of the pair (factory/electron/partner.js): its state, opening it, and being opened by it
-  // (onPartner only says that a word waits; the page takes it with partner("pending")).
+  // The other half of the pair (factory/electron/partner.js): its state, opening it, and being opened by it.
   partner: (op, word) => ipcRenderer.invoke("mb:partner", String(op), word),
-  onPartner: (cb) => { ipcRenderer.on("mb:partner-open", () => { try { cb(); } catch (_) {} }); },
+  onPartner: (cb) => { ipcRenderer.on("mb:partner-open", (_e, w) => { try { cb(w); } catch (_) {} }); },
   probe: (opts) => ipcRenderer.invoke("techfix:probe", opts || {}),
   shield: (op, payload) => ipcRenderer.invoke("techfix:shield", op, payload),
   onShield: (cb) => {
