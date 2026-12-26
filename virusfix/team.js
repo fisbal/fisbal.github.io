@@ -58,10 +58,11 @@ window.VFTeam = (() => {
     if (!ok) { toast(t("TechFix could not be opened.", "TechFix n'a pas pu s'ouvrir.")); asked = 0; render(); }
   });
   window.MBPartnerOpen = opened;
-  /** Takes the word that waits in the app, if any. It is given once, so asking twice is harmless. */
+  /** Takes the word that waits in the app, if any. It is given once, so only a page that is ready may take it. */
+  let ready = false;
   async function take() { try { const w = PC ? await PC.partner("pending") : LINK ? LINK.pending() : ""; if (typeof w === "string" && w) opened(w); } catch (_) {} }
-  if (window.VFNative && window.VFNative.onPartner) window.VFNative.onPartner(take);
-  window.addEventListener("load", () => setTimeout(take, 400));
+  if (window.VFNative && window.VFNative.onPartner) window.VFNative.onPartner(() => { if (ready) take(); });
+  window.addEventListener("load", () => setTimeout(() => { ready = true; take(); }, 400));
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { asked = 0; if (view === "home") setTimeout(load, 300); } });
   return { card, _set: (a, b) => { av = a; tf = b; asked = Date.now(); } };
 })();
