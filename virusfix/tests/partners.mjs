@@ -1,6 +1,6 @@
 // Run by .github/workflows/partners-test.yml after TechFix and VirusFix OS are installed on a real Windows or Mac machine.
 // Talks to the two installed apps from outside, through the browser engine's own debugging port: they hold no test code.
-import { spawn, execFileSync } from "node:child_process"; import { existsSync } from "node:fs"; import os from "node:os"; import path from "node:path"; import WebSocket from "ws";
+import { spawn, spawnSync, execFileSync } from "node:child_process"; import { existsSync } from "node:fs"; import os from "node:os"; import path from "node:path"; import WebSocket from "ws";
 const WIN = process.platform === "win32", wait = (ms) => new Promise((r) => setTimeout(r, ms)); let bad = 0;
 const exe = (id, name) => (WIN ? path.join(process.env.LOCALAPPDATA, "Programs", id, name + ".exe") : `/Applications/${name}.app/Contents/MacOS/${name}`);
 const APP = { techfix: [exe("techfix", "TechFix"), 9331], virusfix: [exe("virusfix", "VirusFix OS"), 9332] };
@@ -29,8 +29,14 @@ if (WIN) {
   await until("VirusFix reads the antivirus of this PC", "virusfix", "VFNative.call('antivirus',{now:true})", (v) => v && v.known && v.guards.some((g) => g.defender), 90000);
 }
 await ask("techfix", "techfixNative.partner('open','delete')").then((v) => { if (v !== false) { bad++; console.log("::error::a word outside the list was accepted"); } });
-await ask("techfix", "techfixNative.partner('open','scan')"); await until("VirusFix starts the scan TechFix asked for", "virusfix", "VFNative.call('get')", (v) => (v.scan && (v.scan.running || v.scan.kind === "quick")) || v.lastScan, 60000);
-await ask("virusfix", "VFNative.partner('open','security')"); await until("TechFix opens its Security tab for VirusFix", "techfix", "state.view", (v) => v === "security", 30000);
+await ask("virusfix", "VFNative.call('set',{schedule:'off'})").catch(() => {});
+console.log("scan before asking:", JSON.stringify(await ask("virusfix", "VFNative.call('get')").then((v) => [v.schedule, v.scan && v.scan.kind, v.lastScan]).catch(String)));
+console.log("open returned", await ask("techfix", "techfixNative.partner('open','scan')")); await until("VirusFix starts the scan TechFix asked for", "virusfix", "VFNative.call('get')", (v) => (v.scan && (v.scan.running || v.scan.kind === "quick")) || v.lastScan, 60000);
+console.log("open returned", await ask("virusfix", "VFNative.partner('open','security')")); await until("TechFix opens its Security tab for VirusFix", "techfix", "state.view", (v) => v === "security", 30000);
+if (bad && !WIN) { // what the system says when the same command is run by hand
+  const r = spawnSync("/usr/bin/open", ["-n", "-a", "/Applications/TechFix.app", "--args", "--mb-open=security"], { encoding: "utf8" }); console.log("open:", r.status, r.stderr);
+  await wait(5000); console.log(execFileSync("ps", ["-axo", "pid,etime,command"], { encoding: "utf8" }).split("\n").filter((l) => /TechFix|VirusFix/.test(l) && !/Helper/.test(l)).join("\n"), "\nview:", await ask("techfix", "state.view").catch(String));
+}
 kill("VirusFix OS"); // a crash: nothing is tidied up
 await until("TechFix takes over when VirusFix stops", "techfix", WIN ? "techfixNative.shield('get')" : "techfixNative.partner('state')", (v) => (WIN ? v.resting.length === 0 && v.running : !v.watch), 60000);
 kill("TechFix"); process.exit(bad ? 1 : 0);
