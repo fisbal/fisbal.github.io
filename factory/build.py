@@ -327,7 +327,9 @@ def cmd_android(app_id, src, work):
     # TechFix (diagnostics bridge) checks every installed app for adware / spy apps and opens
     # Android's own uninstall dialog — the only app that asks for these two permissions.
     if app.get("electron", {}).get("diagnostics"):
-        props.update({"mbExtraPerm1": "android.permission.QUERY_ALL_PACKAGES", "mbExtraPerm2": "android.permission.REQUEST_DELETE_PACKAGES"})
+        props.update({"mbExtraPerm1": "android.permission.QUERY_ALL_PACKAGES", "mbExtraPerm2": "android.permission.REQUEST_DELETE_PACKAGES",
+                      # watches the charge on its own (TechFixJob.java) and warns by notification; kept after a restart
+                      "mbNotifyPerm": "android.permission.POST_NOTIFICATIONS", "mbBootPerm": "android.permission.RECEIVE_BOOT_COMPLETED", "mbTfJob": "true"})
     # Apps that use the device position (GPS OS): Android's location permissions, asked when the page first wants it.
     if app.get("android", {}).get("location"):
         props.update({"mbLocPerm1": "android.permission.ACCESS_FINE_LOCATION", "mbLocPerm2": "android.permission.ACCESS_COARSE_LOCATION"})

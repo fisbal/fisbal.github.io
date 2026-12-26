@@ -229,6 +229,34 @@ final class TechFixBridge {
 
     private static String nz(String s) { return s == null ? "" : s; }
 
+    // TechFix watching on its own: the charge is checked every ~15 min in the background (TechFixJob) and a
+    // notification comes if it doesn't go up. Asks Android's notification permission once (Android 13+).
+    @JavascriptInterface
+    public String chargeWatch(boolean on, String lang) {
+        JSONObject r = new JSONObject();
+        try {
+            Context ctx = activity.getApplicationContext();
+            ctx.getSharedPreferences(TechFixJob.PREFS, Context.MODE_PRIVATE).edit().putString("lang", lang == null ? "en" : lang).putBoolean("on", on).apply();
+            TechFixJob.schedule(ctx, on);
+            if (on) TechFixJob.check(ctx);
+            android.app.NotificationManager nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            boolean allowed = nm != null && nm.areNotificationsEnabled();
+            if (on && !allowed && Build.VERSION.SDK_INT >= 33)
+                activity.runOnUiThread(() -> activity.requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 74));
+            r.put("on", TechFixJob.scheduled(ctx)).put("notifications", allowed);
+        } catch (Exception e) { try { r.put("error", String.valueOf(e.getMessage())); } catch (Exception ignored) { } }
+        return r.toString();
+    }
+
+    // What a TechFix notification asked to open when tapped ("charge-test", "charge"), read once.
+    @JavascriptInterface
+    public String pendingOpen() {
+        android.content.SharedPreferences sp = activity.getSharedPreferences(TechFixJob.PREFS, Context.MODE_PRIVATE);
+        String v = sp.getString("pendingOpen", "");
+        if (!v.isEmpty()) sp.edit().remove("pendingOpen").apply();
+        return v;
+    }
+
     // Live charging reading for "Charge faster": real current/voltage at the battery, what the charger
     // says it can deliver, heat, and the settings that slow charging on purpose. Read-only.
     @JavascriptInterface

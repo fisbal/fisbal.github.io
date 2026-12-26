@@ -826,3 +826,4 @@ button{ font-family: inherit; }
 .tfc-stats b{ font-size:14.5px; font-variant-numeric: tabular-nums; }
 .tfc .btn{ margin-top:8px; }
 .tfc .btn{ white-space: normal; text-align: left; height: auto; line-height: 1.35; padding-top: 9px; padding-bottom: 9px; }
+.tfc-watch{ display:flex; gap:8px; align-items:flex-start; font-size:13px; color: var(--text-dim); margin:12px 0 4px; line-height:1.4; } .tfc-watch input{ margin-top:3px; accent-color: var(--gold-2); }
