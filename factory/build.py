@@ -178,7 +178,7 @@ def cmd_source(app_id, out):
     label = app.get("label") or app["name"]
     meta = {"id": app["id"], "name": app["name"], "label": label, "file": app["file"], "pkg": app["pkg"], "desc": app.get("desc", "")}
     cfg = {"name": label, "entry": app.get("entry", "index.html"), "bg": app.get("bg", "#0B0A08")}
-    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch", "background", "antivirus", "vpn")})
+    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch", "background", "antivirus", "vpn", "microphone")})
     # Opt-in native bridge for the Electron build only (main.js requires ./diagnostics when this
     # is true). Absent for every app except the ones that declare `electron.diagnostics` in
     # apps.json, so this changes nothing for any other app's mb-config.json.
@@ -337,6 +337,9 @@ def cmd_android(app_id, src, work):
     if app.get("android", {}).get("background"):
         props.update({"mbFgPerm1": "android.permission.FOREGROUND_SERVICE",
                       "mbFgPerm2": "android.permission.FOREGROUND_SERVICE_SPECIAL_USE", "mbFgEnabled": "true"})
+    # Apps whose page uses the microphone (Table Games OS voice chat): asked when the player first wants to talk.
+    if app.get("android", {}).get("microphone"):
+        props.update({"mbMicPerm1": "android.permission.RECORD_AUDIO", "mbMicPerm2": "android.permission.MODIFY_AUDIO_SETTINGS"})
     # VirusFix OS: sees every installed app, opens Android's uninstall dialog, warns by notification, and checks
     # newly installed apps out of sight (VirusFixJob.java, restarted with the phone).
     if app.get("android", {}).get("antivirus"):

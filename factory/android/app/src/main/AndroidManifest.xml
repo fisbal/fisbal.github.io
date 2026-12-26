@@ -23,6 +23,10 @@
          the game table): a foreground service while the page asks for it (KeepAliveService.java). No prompt. -->
     <uses-permission android:name="${mbFgPerm1}" />
     <uses-permission android:name="${mbFgPerm2}" />
+    <!-- Apps whose page uses the microphone (apps.json android.microphone, e.g. Table Games OS voice chat): RECORD_AUDIO, asked
+         when the player first wants to talk, and MODIFY_AUDIO_SETTINGS (no prompt), which the WebView needs to open it. -->
+    <uses-permission android:name="${mbMicPerm1}" />
+    <uses-permission android:name="${mbMicPerm2}" />
     <!-- VirusFix OS only: its check of newly installed apps (VirusFixJob.java) survives a restart of the phone. -->
     <uses-permission android:name="${mbBootPerm}" />
     <!-- android.permission.PACKAGE_USAGE_STATS (VirusFix OS: which app was on the screen when a pop-up appeared). Off until the person allows it in Settings. -->
