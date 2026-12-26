@@ -163,8 +163,8 @@ function importsOf(b, p) {
     if (errors > 5) break;
     if (!names.length) { errors++; continue; }
     let dll = p.text(u32(d + 12), 0x200); if (!DLL_OK.test(dll)) dll = "*invalid*"; if (!dll) continue;
-    const known = NUMBERED[dll.toLowerCase()] || {};
-    out.set(dll, names.map((x) => (x.s !== undefined ? x.s : known[x.n] || `${dll}:ordinal${x.n}`)));
+    const known = NUMBERED[dll.toLowerCase()];
+    out.set(dll, names.map((x) => (x.s !== undefined ? x.s : known ? known[x.n] || `ord${x.n}` : `${dll}:ordinal${x.n}`)));
   }
   return out;
 }

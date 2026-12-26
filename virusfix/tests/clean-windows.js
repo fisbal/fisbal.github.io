@@ -34,7 +34,7 @@ if (!isMainThread) {
       fs.writeFileSync(path.join(out, "clean.tsv"), rows.map((r) => [r.kind, r.score.toFixed(5), r.size, r.hash, r.p].join("\t")).join("\n"));
       const ms = rows.map((r) => r.ms).sort((a, b) => a - b);
       console.log(rows.length, "different programs measured, middle time", ms[ms.length >> 1].toFixed(0), "ms, 99 of 100 under", ms[Math.floor(ms.length * 0.99)].toFixed(0), "ms");
-      for (const k of ["Win64", "Win32", "Dot_Net"]) { const l = rows.filter((r) => r.kind === k), bad = l.filter((r) => r.score > r.limit); console.log(`${k}: ${bad.length} of ${l.length} wrongly suspected`); }
+      for (const k of ["Win64", "Win32", "Dot_Net"]) { const l = rows.filter((r) => r.kind === k), bad = l.filter((r) => r.score > r.limit); const top = l.map((r) => r.score).sort((a, b) => b - a), at = (f) => (top[Math.floor(l.length * f)] || 0).toFixed(5); console.log(`${k}: ${bad.length} of ${l.length} wrongly suspected (${((100 * bad.length) / (l.length || 1)).toFixed(3)}%); limit for 0.1%: ${at(0.001)}, 0.05%: ${at(0.0005)}, 0.01%: ${at(0.0001)}`); }
       const bad = rows.filter((r) => r.score > r.limit); bad.sort((a, b) => b.score - a.score).slice(0, 60).forEach((r) => console.log(r.kind, r.score.toFixed(4), r.p));
       console.log(`::notice title=Clean Windows programs::${bad.length} of ${rows.length} wrongly suspected before the publisher check`);
     });
