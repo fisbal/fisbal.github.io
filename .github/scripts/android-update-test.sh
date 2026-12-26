@@ -46,13 +46,24 @@ has_text() {
   done
   return 1
 }
-fail() { adb logcat -d -s MBUpdate:* | tee -a android-result.txt; adb exec-out screencap -p > android-fail.png; echo "FAIL $1" | tee -a android-result.txt; exit 1; }
+why() {
+  echo "--- on the screen: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d '\r')"
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 && grep -oE ' text="[^"]+"' ui.xml | head -30
+  adb logcat -d -b crash | tail -30
+  adb logcat -d | grep -E "ANR in|Input dispatching timed out|FATAL|Untrusted touch|not responding" | tail -10
+}
+fail() { why; adb logcat -d -s MBUpdate:* | tee -a android-result.txt; adb exec-out screencap -p > android-fail.png; echo "FAIL $1" | tee -a android-result.txt; exit 1; }
 
 # ---- Round 0: an install that does not finish must give the button back (it once stayed on "Installation…" for ever)
 adb logcat -c
 adb shell am start -n "$ACT" --es mbUpdateUrl "$FEED" --ez mbUpdateAsk true
 wait_log "downloaded build" 90 || fail "round 0: no download"
 tap_text "Mettre à jour" || fail "round 0: no update button"
+# A slow emulator can lose a tap while the page is still opening: the button then stays, and a person would press it again.
+if ! wait_log "installing" 8; then
+  echo "the first tap did not start the install"; why
+  tap_text "Mettre à jour" 5 || fail "round 0: the install did not start and the button is gone"
+fi
 wait_log "install status -1" 30 || fail "round 0: Android did not ask"
 tap_text "(Cancel|Annuler)" || fail "round 0: no Cancel"
 has_text "Mise à jour pas terminée" 20 || fail "round 0: refused, but the bar does not say so"
