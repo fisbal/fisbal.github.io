@@ -159,6 +159,7 @@ jobs:
           python3 factory/build.py source virusfix src
           key() { keytool -genkeypair -keystore "$1" -storetype PKCS12 -storepass throwaway -keypass throwaway -alias virusfix -keyalg RSA -keysize 2048 -validity 100 -dname CN=test; }
           key a.p12; key b.p12
+          export GITHUB_RUN_NUMBER=9000 # above every published version, or the real "new version" bar appears and moves the page during the test
           export VIRUSFIX_KEY="throwaway:$(base64 -w0 a.p12)"; python3 factory/build.py android virusfix src build-a
           (cd build-a && gradle assembleRelease --no-daemon -q) && cp build-a/app/build/outputs/apk/release/app-release.apk main.apk
           GITHUB_RUN_NUMBER=9999 python3 factory/build.py android virusfix src build-new # a newer version by the same author
