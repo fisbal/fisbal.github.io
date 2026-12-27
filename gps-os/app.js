@@ -1134,7 +1134,7 @@ function glide(now) {
   // 4 times a second the route is trimmed to start under the gliding car, and the accuracy ring follows it
   if (now - (GL.trim || 0) > (lite() ? 400 : 250)) {
     GL.trim = now;
-    const still = v < 0.3 && GL.trimmed === S.route; GL.trimmed = S.route; // waiting at a light: nothing to redraw
+    const ln = S.route?.lane, still = v < 0.3 && ln && GL.trimmed === ln && gDist(GL.trimPt, pr.pt) < 0.3; if (!still) { GL.trimmed = ln; GL.trimPt = pr.pt.slice(); } // waiting at a light: nothing to redraw, unless the lanes were worked out just now
     if (pr.on && S.route && !still) setRouteData({ type: 'LineString', coordinates: routeFrom(pr.pt, pr.i) });
     // while driving the accuracy ring only shows when the fix is poor (it hid the road around the car)
     const src = map.getSource('acc'), ring = (S.pos.acc || 0) > 30; if (src && (ring || GL.ring !== false)) src.setData({ type: 'FeatureCollection', features: ring ? [circle(GL.disp[0], GL.disp[1], S.pos.acc)] : [] });

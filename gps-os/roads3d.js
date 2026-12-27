@@ -809,10 +809,10 @@ function ENGINE() {
     const G = 20, grid = new Map();
     S.forEach((o, oi) => { for (let i = 0; i + 1 < o.s.length; i++) { const a = o.s[i], b = o.s[i + 1];
       const k = Math.floor((a[0] + b[0]) / 2 / G) + ':' + Math.floor((a[1] + b[1]) / 2 / G); (grid.get(k) || grid.set(k, []).get(k)).push(oi, i); } });
-    const covered = (p, self, margin, maxRank, side, li) => {
+    const covered = (p, self, margin, maxRank, side, li, also) => {
       const gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G);
       for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) { const c = grid.get(x + ':' + y); if (!c) continue;
-        for (let n = 0; n < c.length; n += 2) { const o = S[c[n]]; if (o === self || o.cr > maxRank) continue;
+        for (let n = 0; n < c.length; n += 2) { const o = S[c[n]]; if (o === self || o === also || o.cr > maxRank) continue;
           if (side && self.far.has(o) && self.far.get(o).some(f => li >= f[0] && li < f[1] && f[2] === side)) continue; /* it ends on our other side */ const i = c[n + 1];
           const pr = proj(p, o.s[i], o.s[i + 1]);
           if ((i === 0 && pr.t < 0) || (i === o.s.length - 2 && pr.t > 1)) continue;
@@ -900,6 +900,25 @@ function ENGINE() {
       yellow.push(...keep(Y, s, 1.0, s.rank)); white.push(...keep(Wd, s, 1.0, s.rank + 1));
       // edge lines end where the kerb starts to round into the corner (closing radius 1.5 m + paint inset), no loose stubs
       yellow.push(...keep(Ye, s, 2.6, 9, [1])); white.push(...keep(We, s, 2.6, 9, We.length > 1 ? [1, -1] : [-1]));
+    });
+    // a big street whose two directions touch (no room left for a median) keeps a double yellow line between them
+    S.forEach((s, si) => {
+      if (!s.one || s.rank >= 5) return; let cur = [], was = null; const flush = () => { if (cur.length > 2) for (const d of [0.1, -0.1]) yellow.push(offset(cur, d)); cur = []; };
+      s.s.forEach((p, i) => {
+        const l = s.s, a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+        let best = null; const gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G);
+        for (let x = gx - 2; x <= gx + 2; x++) for (let y = gy - 2; y <= gy + 2; y++) { const c = grid.get(x + ':' + y); if (!c) continue;
+          for (let n = 0; n < c.length; n += 2) { const o = S[c[n]], k = c[n + 1]; if (c[n] === si || !o.one || o.rank !== s.rank) continue;
+            const A = o.s[k], B = o.s[k + 1], M = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1; if ((u[0] * (B[0] - A[0]) + u[1] * (B[1] - A[1])) / M > -0.9) continue;
+            const pr = proj(p, A, B); if (pr.t < 0 || pr.t > 1) continue;
+            const q = [A[0] + (B[0] - A[0]) * pr.t, A[1] + (B[1] - A[1]) * pr.t]; if (u[0] * (q[1] - p[1]) - u[1] * (q[0] - p[0]) <= 0) continue; // the other direction is on our left
+            if (!best || pr.d < best.d) best = { d: pr.d, o, oi: c[n], k }; } }
+        const h = best && hwAt(s, i), gap = best ? best.d - h - hwAt(best.o, best.k) : 9;
+        const m = best && best.oi > si && gap < 2.3 && gap > -4 ? h + gap / 2 : 0, q = m ? [p[0] - u[1] * m, p[1] + u[0] * m] : null;
+        if (!q || (was && was !== best.o) || q[0] * q[0] + q[1] * q[1] > R2 || covered(q, s, 1, 9, 0, 0, best.o)) flush();
+        was = q ? best.o : null; if (q && !(q[0] * q[0] + q[1] * q[1] > R2) && !covered(q, s, 1, 9, 0, 0, best.o)) cur.push(q);
+      });
+      flush();
     });
     // paint lines become thin flat strips directly (no polygon maths needed for simple stripes)
     const stripes = (lines, w) => { const out = [];
