@@ -280,6 +280,7 @@ jobs:
                        f"- **{a['file']}-Setup.exe** : Windows. Si Windows SmartScreen s'affiche : *Informations complémentaires* → *Exécuter quand même*.\n"
                        f"- **{a['file']}.dmg** : Mac (Apple Silicon et Intel). Glisse l'app dans *Applications*. Au premier lancement, si macOS la bloque : *Réglages Système* → *Confidentialité et sécurité* → *Ouvrir quand même*.\n\n"
                        f"Barre MartinB : réduire, plein écran, fermer. **Se met à jour toute seule** une fois installée (version 1.0.{os.environ['RUN']}). Construit le {today}.\n\n"
+                       + (f"<sub>{a['legal']}</sub>\n\n" if a.get("legal") else "")
                        + (f"fingerprint: {prints.get(app_id,'')}\n" if complete else "Build incomplet, nouvel essai au prochain passage.\n"))
               exists = subprocess.run(["gh", "release", "view", tag], capture_output=True).returncode == 0
               if exists:
