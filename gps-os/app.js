@@ -166,6 +166,8 @@ function ensureDriveRoads() {
   if (S.style === 'satellite' || S.style === 'hybrid' || map.getLayer('drv-asphalt-0-1')) return;
   const st = map.getStyle(), src = Object.keys(st.sources).find(k => st.sources[k].type === 'vector' && k !== 'route');
   if (!src) return;
+  // the map style hatches square areas in white; the outline of a bridge is one of those, and showed as a striped band on the river beside the bridge
+  const area = st.layers.find(l => l.id === 'road_area_pattern'); if (area) try { map.setFilter(area.id, ['all', area.filter, ['!=', ['get', 'class'], 'bridge']]); } catch (e) { console.warn(e); }
   const N = S.style === 'neon';
   const before = (st.layers.find(l => l.type === 'fill-extrusion') || st.layers.find(l => l.type === 'symbol') || {}).id;
   const fade = v => ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, v];
