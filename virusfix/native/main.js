@@ -70,17 +70,17 @@ function event(level, kind, data) {
 }
 const { sameCode } = require("../engine/engine.js");
 let putBack = []; // files an undo has just put back: live protection must not grab them again at once
-const ctx = () => ({ sig: sigs.db, ours: (h) => sigs.ours.has(h), allow: new Set([...S.allow, ...putBack.filter((x) => Date.now() - x.at < 60000).map((x) => x.hash)]), vaccine: (h) => S.antibodies.some((a) => a.kind === "file" && a.key === h), family: (c) => { let m = 0; for (const a of S.antibodies) if (a.kind === "code") m = Math.max(m, sameCode(a.key, c)); return m >= 0.6 ? m : 0; } });
+const ctx = () => ({ sig: sigs.db, ours: (h) => sigs.ours.has(h), good: (h) => sigs.good.has(h), allow: new Set([...S.allow, ...putBack.filter((x) => Date.now() - x.at < 60000).map((x) => x.hash)]), vaccine: (h) => S.antibodies.some((a) => a.kind === "file" && a.key === h), family: (c) => { let m = 0; for (const a of S.antibodies) if (a.kind === "code") m = Math.max(m, sameCode(a.key, c)); return m >= 0.6 ? m : 0; } });
 
-// Places VirusFix never changes by itself: Windows, Defender, and VirusFix's own files.
+// Places VirusFix never changes by itself: its own files ("own"), then Windows and Defender, or macOS ("system").
 function untouchable(p) {
   const pf = process.env.ProgramFiles || "C:\\Program Files";
-  return U.WIN ? [process.env.SystemRoot || "C:\\Windows", path.join(pf, "Windows Defender"), path.dirname(process.execPath)].some((d) => U.inside(p, d))
-    : ["/System", "/usr", "/bin", "/sbin", path.resolve(process.execPath, "..", "..", "..")].some((d) => U.inside(p, d));
+  if (U.inside(p, U.WIN ? path.dirname(process.execPath) : path.resolve(process.execPath, "..", "..", ".."))) return "own";
+  return (U.WIN ? [process.env.SystemRoot || "C:\\Windows", path.join(pf, "Windows Defender")] : ["/System", "/usr", "/bin", "/sbin"]).some((d) => U.inside(p, d)) ? "system" : "";
 }
 /** Stops the program if it is running, then moves its file to quarantine. */
 async function isolate(p, v, where) {
-  if (untouchable(p)) return "system";
+  const kept = untouchable(p); if (kept) return kept;
   const info = { codes: v.findings.map((f) => f.code).slice(0, 6), where: where || "scan" };
   let q = Q.put(p, info);
   if (!q && v.program && fs.existsSync(p)) {
@@ -151,7 +151,7 @@ const KEEP_DAYS = 30; // time to notice a mistake; then the locked file and its 
 function destroyOld() { for (const q of S.quarantine.filter((x) => x.certain && Date.now() - x.at > KEEP_DAYS * 86400000)) Q.remove(q.id); push(); }
 
 /* ------------------------------ many results at once ------------------------------ */
-const OPEN = (t) => !["quarantined", "gone", "system"].includes(t.action), UNDO_MS = 10 * 60000;
+const OPEN = (t) => !["quarantined", "gone", "system", "own"].includes(t.action), UNDO_MS = 10 * 60000;
 let last = null, working = false; // the last group action, kept ten minutes for "Undo"
 const undoState = () => (last && Date.now() - last.at < UNDO_MS ? { kind: last.kind, n: last.items.length } : null);
 /** Isolates or keeps several results of the last scan (only paths that scan reported). A certain virus is never kept this way. */
@@ -195,6 +195,9 @@ function release(id) { const e = S.quarantine.find((x) => x.id === id), r = Q.re
 // Versions up to 1.0.433 judged document shortcuts by their name alone. Those already isolated are read again with
 // today's rules; the harmless ones are never destroyed, and can go back without a question about each.
 async function recheck() {
+  // Files a public list named by mistake: harmless, and what was learned from them is forgotten.
+  for (const q of S.quarantine.filter((x) => sigs.good.has(x.hash))) { q.harmless = true; q.certain = false; if (q.code) S.antibodies = S.antibodies.filter((a) => a.key !== q.code); }
+  S.antibodies = S.antibodies.filter((a) => !(a.kind === "file" && sigs.good.has(a.key)));
   for (const q of S.quarantine.filter((x) => /\.lnk$/i.test(x.name) && !x.harmless && (x.codes || []).includes("doubleExt") && x.codes.every((c) => /^(doubleExt|shortcut|s[A-Z]\w+)$/.test(c)))) {
     const b = Q.peek(q.id, 1048576); if (!b) continue;
     const v = await E.inspect(q.name, b, { hash: q.hash, sig: sigs.db }); if (!v.certain && (v.level === "ok" || v.level === "info")) { q.harmless = true; q.certain = false; }
@@ -276,7 +279,7 @@ const OPS = {
     const f = String(p.path || ""); if (!path.isAbsolute(f)) return { error: "path" };
     try { const v = await judge(f, ctx(), "new"), d = U.WIN ? await U.defenderScan(f) : null; if (d === "threat") { v.findings.unshift({ level: "danger", code: "defender" }); v.level = "danger"; } S.stats.files++; save(); return { level: v.level, certain: v.certain, findings: v.findings, signer: v.signer, hash: v.hash, defender: d }; } catch (e) { return { error: "read" }; }
   },
-  async update() { await Promise.all([sigs.update(true), shield.refreshFeed(true)]); push(); return publicState(); },
+  async update() { await Promise.all([sigs.update(true), shield.refreshFeed(true)]); await recheck().catch(() => {}); push(); return publicState(); },
   recopy: (p) => shield.recopy(String(p.id)),
   "remove-startup": (p) => shield.removeStartup(String(p.id)),
   dismiss: (p) => { S.events = p.id === "all" ? [] : S.events.filter((e) => e.id !== p.id); save(); push(); return publicState(); },
@@ -312,7 +315,7 @@ function init(deps) {
   D.update.onChange(push);
   background(); shield.start(); trap(); recheck().catch(() => {}).then(destroyOld); setInterval(destroyOld, 6 * 3600000);
   if (S.on && !S.announced && (U.WIN || U.MAC)) { S.announced = true; save(); setTimeout(() => notify(tx("onTitle"), tx("onBody")), 8000); }
-  const refresh = async () => { if (await sigs.update()) push(); };
+  const refresh = async () => { await sigs.update(); await recheck().catch(() => {}); };
   setTimeout(refresh, 15000); setInterval(refresh, 4 * 3600000);
   setTimeout(scheduled, 10 * 60000); setInterval(scheduled, 30 * 60000);
   app.on("before-quit", () => { shield.stop(); antivirus.stop(); decoys.stop(); vpn.stop(); saveNow(); });

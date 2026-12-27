@@ -2,7 +2,10 @@
 # Runs inside the emulator step of .github/workflows/partners-test.yml.
 set -u
 T=com.martinb.techfix; V=com.martinb.virusfix; A=com.martinb.shell.MainActivity; fail=0; mkdir -p shots
-ui() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb exec-out cat /sdcard/u.xml 2>/dev/null; }
+dump() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb exec-out cat /sdcard/u.xml 2>/dev/null; }
+# The question about the emulator's own launcher can already be there before error windows are hidden below, and it stays on
+# top of both apps: it is answered "Wait". The same question about one of our apps is left alone, so the test still fails.
+ui() { local x b; x=$(dump); if grep -qE "Pixel Launcher isn.{1,6}t responding" <<<"$x"; then b=($(tr '>' '\n' <<<"$x" | grep -F 'text="Wait"' | grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+')); [ ${#b[@]} = 4 ] && adb shell input tap $(((b[0]+b[2])/2)) $(((b[1]+b[3])/2)) </dev/null; sleep 1; x=$(dump); fi; printf '%s' "$x"; }
 want() { for i in $(seq 1 20); do ui | grep -qE "$1" && { echo "ok   $2"; adb exec-out screencap -p > "shots/$3.png"; return 0; }; sleep 2; done; echo "::error::$2: not seen"; adb exec-out screencap -p > "shots/$3.png"; ui | grep -oE 'text="[^"]+"' | head -40; fail=1; }
 tap() { for i in 1 2 3 4 5 6; do b=$(ui | tr '>' '\n' | grep -F "$1" | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | tail -1 | grep -oE '[0-9]+' | tr '\n' ' '); if [ -n "$b" ]; then set -- "$1" $b; adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); return 0; fi; sleep 2; done; echo "::error::no button $1"; fail=1; }
 # The emulator's own launcher sometimes "isn't responding" just after the start, and that question covers every app. A crash or freeze of ours is looked for in the log at the end.

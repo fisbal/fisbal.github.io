@@ -1,2 +1,3 @@
 # SHA-256 of clean files that a source listed by mistake, one per line, with a note. Checked before every build of the list.
 cea99f212af557a9613150c5509631403ed0f05f5d9a06ac42039bd59b40e39a  # version.dll of Windows 10.0.26100, signed by Microsoft
+9b1fbf0c11c520ae714af8aa9af12cfd48503eedecd7398d8992ee94d1b4dc37  # elevate.exe of electron-builder (nsis-3.0.4.1), the administrator-permission helper inside most Electron apps, ours included

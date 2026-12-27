@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the VirusFix list of known malware: build_signatures.py <out.bin> <out.json>
+"""Builds the VirusFix list of known malware: build_signatures.py <out.bin> <out.json> [genuine.txt] [own.txt]
 
 Only the first 8 bytes of each SHA-256 are kept, sorted (see SigDB in engine/engine.js). Sources, all
 allowed to be redistributed:
@@ -10,6 +10,9 @@ allowed to be redistributed:
   MalwareBazaar    abuse.ch, only when the free ABUSE_CH_KEY secret is set  https://bazaar.abuse.ch
 malicious-hash already gathers the last 120 days of MalwareBazaar, URLhaus and AlienVault; the key adds the last 48 hours.
 Lines a source itself describes as a legitimate tool, the empty file, and tools/known_good.txt are removed.
+genuine.txt: fingerprints of the honest programs of a clean Windows (genuine.py). own.txt: of the files inside MartinB's own
+published apps (our_files.py); one of those on a public list is left out too, but the run says so, for a person to check.
+What was removed goes in the .json as "good": installed copies then undo the mistake if they had already acted on it.
 """
 import datetime
 import io
@@ -60,7 +63,7 @@ if KEY:
     SOURCES.append(("malwarebazaar", lambda: hashes(get(f"https://mb-api.abuse.ch/v2/files/exports/{KEY}/recent.csv"))))
 
 
-def main(out_bin, out_json, genuine=None):
+def main(out_bin, out_json, genuine=None, own=None):
     all_, per = set(), {}
     for name, fetch in SOURCES:
         try:
@@ -71,10 +74,20 @@ def main(out_bin, out_json, genuine=None):
         per[name] = len(got)
         all_ |= got
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "known_good.txt"), "rb") as f:
-        fp = hashes(f.read())
-    if genuine:  # fingerprints of a clean Windows (virusfix-signatures.yml)
+        known = hashes(f.read())
+    fp = set(known)
+    if genuine:
         with open(genuine, "rb") as f:
             fp |= hashes(f.read())
+    good = known | (fp & all_)
+    print("honest programs that were on a public list:", len(good - known))
+    if own:
+        with open(own) as f:
+            for line in f:
+                h = bytes.fromhex(line.split()[0])
+                if h in all_ and h not in fp:
+                    print(f"::error title=A file of our own apps is on a public virus list::{line.strip()} Left out of the list. Check it, then add it to virusfix/tools/known_good.txt")
+                    all_.discard(h)
     fp.add(bytes.fromhex("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"))
     all_ -= fp
     print("per source:", per, "false positives removed from:", len(fp), "total:", len(all_))
@@ -87,7 +100,7 @@ def main(out_bin, out_json, genuine=None):
         f.write(blob)
     import hashlib
     with open(out_json, "w") as f:
-        json.dump({"count": len(keys), "date": now, "size": len(blob), "sha256": hashlib.sha256(blob).hexdigest(), "sources": per}, f, indent=1)
+        json.dump({"count": len(keys), "date": now, "size": len(blob), "sha256": hashlib.sha256(blob).hexdigest(), "sources": per, "good": sorted(h.hex() for h in good)}, f, indent=1)
 
 
 if __name__ == "__main__":

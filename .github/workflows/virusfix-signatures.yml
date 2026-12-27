@@ -12,6 +12,8 @@ on:
     workflows: ["MartinB app factory"]
     types: [completed]
     branches: [main]
+  pull_request: # the same work, without publishing
+    paths: [virusfix/tools/**, .github/workflows/virusfix-signatures.yml]
   push:
     branches: [main]
     paths: [virusfix/tools/**, .github/workflows/virusfix-signatures.yml]
@@ -20,19 +22,17 @@ permissions:
   contents: write
 
 concurrency:
-  group: virusfix-signatures
+  group: virusfix-signatures${{ github.event_name == 'pull_request' && github.ref || '' }}
 
 jobs:
-  # Fingerprints of the programs of a clean Windows signed by Microsoft: they are taken out of the list, because public
-  # lists sometimes name a genuine Windows file that a virus brought along.
+  # Fingerprints of the programs of a clean Windows and of the well-known software on it: they are taken out of the list,
+  # because public lists sometimes name an honest file that a virus brought along.
   genuine:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - shell: pwsh
-        run: |
-          Get-ChildItem "$env:SystemRoot\System32", "$env:SystemRoot\SysWOW64", "$env:ProgramFiles\Windows Defender" -File -Recurse -Include *.exe, *.dll, *.sys, *.cpl -ErrorAction SilentlyContinue |
-            Get-FileHash -Algorithm SHA256 -ErrorAction SilentlyContinue | ForEach-Object { $_.Hash.ToLower() } | Sort-Object -Unique | Set-Content genuine.txt
-          (Get-Content genuine.txt).Count
+      - uses: actions/checkout@v4
+      - run: python virusfix/tools/genuine.py genuine.txt
       - uses: actions/upload-artifact@v4
         with:
           name: genuine
@@ -47,10 +47,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: genuine
+      - name: What is inside MartinB's own published apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 virusfix/tools/our_files.py own.txt || { echo "::warning::Our own apps could not be read this time"; touch own.txt; }
       - name: Build the list
+        shell: bash # a failure must not hide behind tee
         env:
           ABUSE_CH_KEY: ${{ secrets.ABUSE_CH_KEY }}
-        run: python3 virusfix/tools/build_signatures.py signatures.bin signatures.json genuine.txt
+        run: python3 virusfix/tools/build_signatures.py signatures.bin signatures.json genuine.txt own.txt | tee build.txt
       - name: Add the register of MartinB's own apps
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,8 +66,12 @@ jobs:
         run: |
           node -e "const {SigDB}=require('./virusfix/engine/engine.js');const d=new SigDB(require('fs').readFileSync('signatures.bin'));if(d.count<50000)process.exit(1);console.log(d.count, new Date(d.date))"
       - name: Publish
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view virusfix-signatures >/dev/null 2>&1 || gh release create virusfix-signatures --title "VirusFix OS : liste des virus connus" --notes "Reconstruite chaque jour. Sources et licences : virusfix/README.md" --latest=false
           gh release upload virusfix-signatures --clobber signatures.bin signatures.json
+      # After publishing: the list is already right, but a person must look at why one of our files was named.
+      - name: Was a file of our own apps on a public list?
+        run: "! grep '^::error' build.txt"
