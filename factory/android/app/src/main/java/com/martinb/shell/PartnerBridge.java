@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
-import android.os.SystemClock;
 import android.webkit.JavascriptInterface;
 
 import org.json.JSONObject;
@@ -25,8 +24,7 @@ final class PartnerBridge {
     static final String EXTRA = "mbOpen";
     private final Activity activity;
     private final String id, pkg, cert;
-    private String pending, taken = "";
-    private long takenAt;
+    private String pending;
 
     PartnerBridge(Activity activity, String id, String cert, String first) {
         this.activity = activity;
@@ -82,9 +80,8 @@ final class PartnerBridge {
 
     synchronized void put(String word) { pending = word; }
 
-    /** The word to keep while the system makes the window again: the page may have taken it just before it disappeared. */
-    synchronized String waiting(boolean again) { return again && pending.isEmpty() && SystemClock.elapsedRealtime() - takenAt < 10000 ? taken : pending; }
+    synchronized String waiting() { return pending; }
 
     @JavascriptInterface
-    public synchronized String pending() { String w = pending; pending = ""; if (!w.isEmpty()) { taken = w; takenAt = SystemClock.elapsedRealtime(); } return w; }
+    public synchronized String pending() { String w = pending; pending = ""; return w; }
 }

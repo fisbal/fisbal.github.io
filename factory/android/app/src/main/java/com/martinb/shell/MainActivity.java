@@ -757,7 +757,7 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         if (web != null) web.saveState(out);
-        if (partner != null) out.putString(PartnerBridge.EXTRA, partner.waiting(isChangingConfigurations()));
+        if (partner != null) out.putString(PartnerBridge.EXTRA, partner.waiting());
     }
 
     @Override
