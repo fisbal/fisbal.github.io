@@ -134,6 +134,7 @@ function enter(code, name, create) {
   let link = 'connecting';
   let asking = null;
   let picker = false;
+  let left = false;
   let prog = null; // how much of the film each person has
   const dms = new Map(); // personId -> { list, unread }
 
@@ -174,6 +175,7 @@ function enter(code, name, create) {
       draw();
     },
     closed(key) {
+      left = true;
       screen.close();
       files.close();
       clearInterval(timer);
@@ -342,6 +344,7 @@ function enter(code, name, create) {
   const unreadDm = () => [...dms.values()].reduce((n, d) => n + d.unread, 0);
 
   function draw() {
+    if (left) return; // news that was still on its way when we left
     const net_ = $('net');
     net_.hidden = link === 'open';
     net_.textContent = link === 'open' ? '' : t(link === 'connecting' ? 'connecting' : 'reconnecting');

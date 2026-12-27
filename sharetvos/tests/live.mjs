@@ -152,6 +152,7 @@ async function filesPart() {
   ok(s[1].sent + s[2].sent > 0, `the guests passed on ${Math.round((s[1].sent + s[2].sent) / 1e6)} MB between them`);
   // Martin goes home. Zoe arrives afterwards and has only the others to get the film from.
   await martin.page.click('#leave');
+  await martin.page.evaluate(() => window.stv.files.on.change()); // a last piece that lands after leaving
   await join(zoe, code);
   await zoe.page.waitForSelector('video');
   await wait(14_000);
