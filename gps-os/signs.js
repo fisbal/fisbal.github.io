@@ -145,5 +145,5 @@ map.on('style.load', () => setTimeout(ensure, 350));
 if (map.isStyleLoaded()) ensure(); else map.once('idle', ensure);
 // while driving the map moves every frame: look at most once a second
 let t = 0; map.on('moveend', () => { if (!t) t = setTimeout(() => { t = 0; refresh(); }, 1000); });
-window.gpsStops = { add, put, packed, refresh, word, shown: () => shown, count: () => all.size };
+window.gpsStops = { add, put, packed, refresh, word, shown: () => shown, list: () => [...all.values()], count: () => all.size };
 })();

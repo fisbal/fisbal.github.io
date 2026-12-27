@@ -763,6 +763,8 @@ function laneFor(cls, oneway, ramp) {
   if (oneway) return w[1] >= 7 ? w[1] / 2 - 1.75 : 0;
   return w[0] >= 12 ? w[0] / 2 - 1.9 : w[0] / 4;
 }
+// the real lanes painted on the 3D roads (lanes.js), or null: then the usual width of that kind of road decides
+const realLanes = (p, dx, dy, pr) => window.gpsRoads3d?.on && window.gpsLanes?.ready ? gpsLanes.at(p, dx, dy, pr.class, pr.oneway === 1 || pr.oneway === -1, pr.ramp === 1 && pr.oneway === 1) : null;
 function keepRight(pt, brg, off) {
   if (S.mode !== 'car' || brg == null) return pt;
   if (off == null) off = LANE_OFF;
@@ -803,27 +805,32 @@ function smoothRoute(c) {
 /* Before a turn the line moves into a lane the card shows (same lane data), so both always agree: over the last
    110 m in town, 350 m on a highway. A lane that is already right for the turn is kept. */
 function laneTurns(R, cum) {
-  const c = R.geometry.coordinates, out = []; let from = 0;
+  const c = R.geometry.coordinates, out = []; let from = 0; R.bends = [];
   R.steps.forEach((s, k) => {
     const L = s.intersections?.[0]?.lanes, p = s.maneuver?.location; if (!p) return;
     let bi = from, bd = 1e9; const near = k ? cum[from] + (R.steps[k - 1].distance || 0) * 1.3 + 200 : 2000;
     for (let i = from; i < c.length && cum[i] <= near; i++) { const d = gDist(c[i], p); if (d < bd) { bd = d; bi = i; } }
     if (bd > 40) return; from = bi;
+    const mod = s.maneuver.modifier || '', street = k && /left|right/.test(mod) && !/slight/.test(mod) && !/roundabout|rotary|ramp|fork|merge|arrive/.test(s.maneuver.type), bend = street ? { i: bi, at: cum[bi], left: /left/.test(mod), k: null } : null;
+    if (bend) R.bends.push(bend);
     if (k && L?.length > 1 && L.some(l => l.valid) && L.some(l => !l.valid)) {
       // the lane is held until the line has really turned (big junctions: up to 40 m past the point), so it never swings back before the turn
       let q = bi; while (q > 0 && cum[bi] - cum[q] < 12) q--; const way = gBrg(c[q], c[bi]); let e = bi; while (e < c.length - 2 && cum[e] - cum[bi] < 40 && Math.abs(((gBrg(c[e], c[e + 1]) - way + 540) % 360) - 180) < 45) e++;
-      out.push({ at: cum[bi], end: cum[e] - cum[bi] < 40 ? cum[e] : cum[bi], room: (R.steps[k - 1].distance || 0) * 0.8, ok: L.map(l => !!l.valid), last: null }); }
+      out.push({ at: cum[bi], end: cum[e] - cum[bi] < 40 ? cum[e] : cum[bi], room: (R.steps[k - 1].distance || 0) * 0.8, ok: L.map(l => !!l.valid), last: null, bend }); }
+    // no lanes on the card: where the real lanes are known, a left turn is still made from the left lane
+    else if (bend && !L?.length) out.push({ at: cum[bi], end: cum[bi], room: (R.steps[k - 1].distance || 0) * 0.8, ok: null, last: null, bend });
   });
   return out;
 }
-function turnLane(off, pr, turns, at) {
-  const w2 = LANE_W[pr.class], one = pr.oneway === 1 || pr.oneway === -1; if (!w2 || pr.ramp === 1) return off;
-  const t = turns.find(t => t.at >= at); if (!t) return off;
+function turnLane(off, pr, turns, at, real) {
+  const w2 = LANE_W[pr.class], one = pr.oneway === 1 || pr.oneway === -1; if (!w2 || (pr.ramp === 1 && !real)) return off;
+  const t = turns.find(t => t.at >= at && (t.ok || real)); if (!t) return off;
   const reach = Math.min(t.room, /motorway|trunk/.test(pr.class) ? 350 : 110), back = t.at - at; if (back > reach) return off;
   // lanes as painted on our roads: a one-way carriageway from edge to edge, or the right half of a two-way road
-  const painted = Math.max(1, Math.round((one ? w2[1] : w2[0]) / 3.5)), n = one ? painted : Math.floor(painted / 2); if (n < 2) return off;
-  const left = one ? -w2[1] / 2 : 0, lw = (one ? w2[1] : w2[0] / 2) / n, cur = Math.max(0, Math.min(n - 1, Math.floor((off - left) / lw)));
-  const good = new Set(); t.ok.forEach((v, i) => { if (v) good.add(Math.floor((i + 0.5) / t.ok.length * n)); });
+  const painted = Math.max(1, Math.round((one ? w2[1] : w2[0]) / 3.5)), n = real ? real.n : one ? painted : Math.floor(painted / 2); if (n < 2) return off;
+  const left = real ? real.left : one ? -w2[1] / 2 : 0, lw = real ? real.lw : (one ? w2[1] : w2[0] / 2) / n, cur = Math.max(0, Math.min(n - 1, Math.floor((off - left) / lw)));
+  const good = new Set(); if (t.ok) t.ok.forEach((v, i) => { if (v) good.add(Math.floor((i + 0.5) / t.ok.length * n)); }); else good.add(t.bend.left ? 0 : n - 1);
+  if (real && t.bend) t.bend.k = good.has(cur) ? cur : [...good].sort((a, b) => Math.abs(a - cur) - Math.abs(b - cur))[0];
   if (good.has(cur)) return off;
   const go = [...good].sort((a, b) => Math.abs(a - cur) - Math.abs(b - cur))[0], x = Math.min(1, (reach - back) / Math.min(50, reach / 2));
   t.last = left + (go + 0.5) * lw;
@@ -836,7 +843,7 @@ function laneUpdate(force) {
   const i0 = Math.max(0, (S.routeIdx ?? 0) - 10);
   let i1 = i0, d = 0; while (i1 < n - 1 && d < 1500) { d += gDist(c[i1], c[i1 + 1]); i1++; }
   if (!force && R.doneTo >= i1 && R.raw.slice(i0, i1).every(v => v != null)) return;
-  const all = map.getStyle().sources, vec = Object.keys(all).filter(s => all[s].type === 'vector'), src = vec.find(s => /openmaptiles|^ofm|omt/.test(s)) || vec[0];
+  const all = map.getStyle()?.sources; if (!all) return; const vec = Object.keys(all).filter(s => all[s].type === 'vector'), src = vec.find(s => /openmaptiles|^ofm|omt/.test(s)) || vec[0];
   if (!src) return;
   let fs; try { fs = map.querySourceFeatures(src, { sourceLayer: 'transportation' }); } catch { return; }
   let mnx = 180, mny = 90, mxx = -180, mxy = -90;
@@ -866,7 +873,10 @@ function laneUpdate(force) {
       let t = -(ax * sx + ay * sy) / (sl * sl); t = Math.max(0, Math.min(1, t));
       const dd = Math.hypot(ax + t * sx, ay + t * sy); if (dd < best) { best = dd; off = so; on = pr; }
     }
-    if (off != null) off = turnLane(off, on, turns, cum[i]);
+    if (off != null) { const real = realLanes(p, dx, dy, on); if (real) off = gpsLanes.keep(real); const o0 = off; off = turnLane(off, on, turns, cum[i], real);
+      // a left turn ends in the left lane (the second of two turning lanes in the second one), then moves over to the right
+      const b = real && real.n > 1 && off === o0 && R.bends.find(b => b.left && cum[i] > b.at && cum[i] < b.at + 110);
+      if (b) { const u = Math.max(0, Math.min(1, (cum[i] - b.at - 50) / 60)), x = real.left + (Math.min(b.k || 0, real.n - 1) + 0.5) * real.lw; off = x + (off - x) * u * u * (3 - 2 * u); } }
     if (off != null) { R.raw[i] = off; changed = true; }
   }
   // hold the lane through the junction, whatever order the map tiles came in
@@ -902,6 +912,36 @@ function laneGeom() { // the route moved sideways into its lane, point by point 
   if (S.mode !== 'car' || R.trip) { R.lane = c; return; }
   if (!R.off || R.off.length !== n) R.off = new Float32Array(n).fill(LANE_OFF);
   R.lane = c.map((p, i) => { const a = c[Math.max(0, i - 1)], b = c[Math.min(n - 1, i + 1)]; return keepRight(p, gBrg(a, b), R.off[i]); });
+  R.arc = null; if (R.bends && R.raw && R.cum && window.gpsLanes?.ready && window.gpsRoads3d?.on) for (const b of R.bends) try { bendArc(R, b); } catch (e) { console.warn('turn', e); }
+}
+/* Through a junction the line is one clean curve from the lane you leave to the lane you enter (it used to follow the
+   middle of the roads and swing out sideways). Only where the real lanes are known. */
+function bendArc(R, b) {
+  const c = R.geometry.coordinates, cum = R.cum, n = c.length, k = Math.cos(c[b.i][1] * Math.PI / 180) * 111320, ky = 110540, o = c[b.i];
+  const M = p => [(p[0] - o[0]) * k, (p[1] - o[1]) * ky], turn = (a, z) => Math.abs(((z - a + 540) % 360) - 180);
+  const back = (i, d) => { let j = i; while (j > 0 && cum[i] - cum[j] < d) j--; return j; }, on = (i, d) => { let j = i; while (j < n - 1 && cum[j] - cum[i] < d) j++; return j; };
+  const s0 = back(b.i, 14), way = gBrg(c[back(s0, 10)], c[s0]); if (s0 < 2) return;
+  let a = s0; while (a < n - 2 && cum[a] < b.at + 45 && turn(way, gBrg(c[a], c[on(a, 3)])) < 12) a++; if (cum[a] >= b.at + 45) return; // the bend starts
+  let z = a; while (z < n - 2 && cum[z] - cum[a] < 60 && !(turn(way, gBrg(c[z], c[on(z, 4)])) > 35 && turn(gBrg(c[z], c[on(z, 4)]), gBrg(c[on(z, 4)], c[on(z, 14)])) < 8)) z++; if (cum[z] - cum[a] >= 60) return; // and ends
+  const out = gBrg(c[z], c[on(z, 10)]), T = turn(way, out); if (T < 35 || T > 150) return;
+  const offAt = (i, st) => { for (let j = i, q = 0; j > 0 && j < n && q < 12; j += st, q++) if (R.raw[j] != null) return R.raw[j]; return null; };
+  const oa = offAt(back(a, 3), -1), oz = offAt(on(z, 3), 1); if (oa == null || oz == null) return;
+  const dir = h => [Math.sin(h * Math.PI / 180), Math.cos(h * Math.PI / 180)], u = dir(way), v = dir(out), A = M(keepRight(c[back(a, 1)], way, oa)), B = M(keepRight(c[on(z, 1)], out, oz));
+  const den = u[0] * v[1] - u[1] * v[0], t = ((B[0] - A[0]) * v[1] - (B[1] - A[1]) * v[0]) / den, X = [A[0] + u[0] * t, A[1] + u[1] * t]; if (Math.hypot(X[0], X[1]) > 45) return; // where the two lanes cross
+  const r = b.left ? 10 : 6, dot = (p, w) => (p[0] - X[0]) * w[0] + (p[1] - X[1]) * w[1];
+  let i0 = back(a, 13), i1 = on(z, 13); while (i0 > 0 && b.at - cum[i0] < 60 && dot(M(R.lane[i0]), u) > -r - 1) i0--; while (i1 < n - 1 && cum[i1] - b.at < 90 && dot(M(R.lane[i1]), v) < r + 1) i1++;
+  if (dot(M(R.lane[i0]), u) > -r || dot(M(R.lane[i1]), v) < r || (R.arc && R.arc[i0])) return;
+  const Q = [M(R.lane[i0])]; for (let j = 0; j <= 14; j++) { const f = j / 14, g = 1 - f; Q.push([0, 1].map(d => g * g * (X[d] - u[d] * r) + 2 * f * g * X[d] + f * f * (X[d] + v[d] * r))); } Q.push(M(R.lane[i1]));
+  const L = [0]; for (let j = 1; j < Q.length; j++) L.push(L[j - 1] + Math.hypot(Q[j][0] - Q[j - 1][0], Q[j][1] - Q[j - 1][1]));
+  R.arc = R.arc || new Uint8Array(n);
+  for (let i = i0, j = 0; i <= i1; i++) { const d = (cum[i] - cum[i0]) / (cum[i1] - cum[i0]) * L[L.length - 1]; while (j < Q.length - 2 && L[j + 1] < d) j++; const f = (d - L[j]) / ((L[j + 1] - L[j]) || 1);
+    R.lane[i] = [o[0] + (Q[j][0] + (Q[j + 1][0] - Q[j][0]) * f) / k, o[1] + (Q[j][1] + (Q[j + 1][1] - Q[j][1]) * f) / ky]; if (i < i1) R.arc[i] = 1; }
+}
+// where the car drives when it is at `on` between route points i and i+1: on that curve, else in its lane beside the route
+function inLane(on, brg, i) {
+  const R = S.route, c = R?.geometry.coordinates;
+  if (S.mode !== 'car' || !R.arc || !R.arc[i] || S.wrong || R.lane?.length !== c.length) return keepRight(on, brg, laneOff(i));
+  const d = gDist(c[i], c[i + 1]), f = d ? Math.min(1, gDist(c[i], on) / d) : 0, a = R.lane[i], b = R.lane[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
 }
 // the route drawn from point pt (already in the lane) onward from route index i
 function routeFrom(pt, i) { const R = S.route; if (!R.lane || R.lane.length !== R.geometry.coordinates.length) laneGeom();
@@ -914,6 +954,7 @@ function routeFrom(pt, i) { const R = S.route; if (!R.lane || R.lane.length !== 
   for (; lo < R.thin.length; lo++) if (R.thin[lo] > j) out.push(l[R.thin[lo]]);
   return out; }
 setInterval(() => { if (S.route && S.mode === 'car') laneUpdate(); }, 2500);
+for (const ev of ['gps-lanes', 'gps-roads3d']) addEventListener(ev, () => { const R = S.route; if (R && R.raw && S.mode === 'car') { R.raw.fill(null); R.doneTo = 0; (R.turns || []).forEach(t => { t.last = null; }); laneUpdate(true); } });
 /* The way the car really travels, from the GPS itself and never from the route. It is kept while standing still
    (up to 30 min) and does not flip when backing up: turning right round needs 2 fixes at more than 3 m/s, or 25 m. */
 const apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
@@ -952,7 +993,7 @@ function snapPos() {
       S.aside = S.asideN > 1; if (S.aside) { S.heading = cs; return; }
       const b = S.wrong ? (m.brg + 180) % 360 : m.brg;
       if ((S.pos.spd || 0) > 0.5 || S.heading == null || m.d < 15) S.heading = b;
-      const lp = keepRight(m.pt, b, laneOff(m.i)); S.pos.lng = lp[0]; S.pos.lat = lp[1];
+      const lp = inLane(m.pt, b, m.i); S.pos.lng = lp[0]; S.pos.lat = lp[1];
       if (!gliding()) setRouteData({ type: 'LineString', coordinates: routeFrom(lp, m.i) }); // the gliding car trims the route itself
     }
     else S.wrong = S.aside = false;
@@ -963,12 +1004,13 @@ function snapPos() {
   const fs = map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]]).filter(f => f.sourceLayer === 'transportation' && /LineString/.test(f.geometry.type) && !/path|track|rail|ferry|pier|bridleway|cycleway|footway/.test(f.properties.class || ''));
   let best = { d: Infinity };
   for (const f of fs) for (const line of f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates) {
-    const m = nearestOn(line, me); m.off = laneFor(f.properties.class, f.properties.oneway === 1 || f.properties.oneway === -1, f.properties.ramp === 1);
+    const m = nearestOn(line, me); m.off = laneFor(f.properties.class, f.properties.oneway === 1 || f.properties.oneway === -1, f.properties.ramp === 1); m.pr = f.properties;
     const turn = S.heading == null ? 0 : Math.abs(((m.brg - S.heading) % 180 + 270) % 180 - 90); // 0 = same line of travel
     if (turn < 40 && m.d < best.d) best = m;
   }
   if (best.d <= Math.min(25, tol)) {
     const b = Math.abs(((best.brg - S.heading + 540) % 360) - 180) > 90 ? best.brg + 180 : best.brg; // the way we are driving
+    const real = realLanes(best.pt, Math.sin(b * Math.PI / 180), Math.cos(b * Math.PI / 180), best.pr); if (real) best.off = gpsLanes.keep(real);
     const lp = keepRight(best.pt, b, best.off); S.pos.lng = lp[0]; S.pos.lat = lp[1]; S.snapped = true;
   }
 }
@@ -1050,7 +1092,7 @@ function predicted(now) {
   let la = Math.max(6, Math.min(25, v + 5)), j = i, q = p, look = brg;
   while (j < c.length - 1 && la > 0) { const d = gDist(q, c[j + 1]); if (d >= la) { const f = la / d; q = [q[0] + (c[j + 1][0] - q[0]) * f, q[1] + (c[j + 1][1] - q[1]) * f]; break; } la -= d; q = c[j + 1]; j++; }
   if (gDist(p, q) > 3) look = gBrg(p, q);
-  return { pt: keepRight(p, brg, laneOff(i)), brg, look, on: p, i };
+  return { pt: inLane(p, brg, i), brg, look, on: p, i };
 }
 // the way the route goes from here: along it when on it, toward it when still off it (a parking lot, a driveway)
 function routeBrg(now) {
@@ -1092,7 +1134,7 @@ function glide(now) {
   // 4 times a second the route is trimmed to start under the gliding car, and the accuracy ring follows it
   if (now - (GL.trim || 0) > (lite() ? 400 : 250)) {
     GL.trim = now;
-    const still = v < 0.3 && GL.trimmed === S.route; GL.trimmed = S.route; // waiting at a light: nothing to redraw
+    const ln = S.route?.lane, still = v < 0.3 && ln && GL.trimmed === ln && gDist(GL.trimPt, pr.pt) < 0.3; if (!still) { GL.trimmed = ln; GL.trimPt = pr.pt.slice(); } // waiting at a light: nothing to redraw, unless the lanes were worked out just now
     if (pr.on && S.route && !still) setRouteData({ type: 'LineString', coordinates: routeFrom(pr.pt, pr.i) });
     // while driving the accuracy ring only shows when the fix is poor (it hid the road around the car)
     const src = map.getSource('acc'), ring = (S.pos.acc || 0) > 30; if (src && (ring || GL.ring !== false)) src.setData({ type: 'FeatureCollection', features: ring ? [circle(GL.disp[0], GL.disp[1], S.pos.acc)] : [] });

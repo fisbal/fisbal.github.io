@@ -405,6 +405,7 @@ window.addEventListener('gps-stops', e => {
   flushPaint();
 });
 window.addEventListener('gps-lane', () => { if (window.gpsS?.nav) drawArrows(); });
+window.addEventListener('gps-roads3d', () => { if (window.gpsS?.nav) drawArrows(); });
 /* ---------- realistic street: lane arrows before turns + real trees along the route ---------- */
 function ptAt(c, cum, dist) { // point + bearing at a distance along the route
   dist = Math.max(0, Math.min(cum[cum.length - 1], dist)); let i = 0;
@@ -422,6 +423,7 @@ const ARW = {
 ARW.left = ARW.right.map(([f, r]) => [f, -r]).reverse();
 function laneArrows() {
   const S = window.gpsS, out = []; if (S.mode !== 'car' || !S.route) return out;
+  if (window.gpsRoads3d?.on && S.pos && window.gpsLanes?.covered(S.pos.lng, S.pos.lat)) return out; // the road itself shows its real arrows there (roads3d.js)
   const c = S.route.lane && S.route.lane.length === S.route.geometry.coordinates.length ? S.route.lane : S.route.geometry.coordinates;
   const side = c === S.route.lane ? 0 : 1.8, cum = [0];
   for (let i = 1; i < c.length; i++) cum.push(cum[i - 1] + hav(c[i - 1], c[i]));
