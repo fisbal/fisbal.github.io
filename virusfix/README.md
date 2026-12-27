@@ -20,6 +20,7 @@ The Android side is in `factory/android/app/src/main/java/com/martinb/shell/Viru
 ## With TechFix and the other antivirus
 
 - **TechFix** repairs, VirusFix handles threats, and each opens the other (`factory/electron/partner.js`, `PartnerBridge.java`). While VirusFix watches, TechFix rests the same parts of its shield and takes them back when VirusFix stops. On a phone, TechFix recognises VirusFix by its certificate, never by its name.
+- **Words:** VirusFix "runs alongside" or "is compatible with" Microsoft Defender. Never "works with", "partner", "approved" or "certified", and no logo of theirs: it is not affiliated with Microsoft or any antivirus maker. The note is `legal()` in `team.js`, and `legal` in `apps.json` for the download page.
 - **Microsoft Defender or another main antivirus** stays on. VirusFix never switches it off, adds an exclusion or registers in its place: Windows only lets members of the [Microsoft Virus Initiative](https://learn.microsoft.com/en-us/defender-xdr/virus-initiative-criteria) do that, after a yearly test by an independent laboratory.
 
 ## What it cannot do
