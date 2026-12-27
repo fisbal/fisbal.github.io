@@ -129,6 +129,7 @@ function decorate() {
   ensureDriveRoads();
   applyBuildings();
   if (S.style === 'neon') neonize();
+  window.gpsWater?.dress(map, S); // real-looking water (water.js)
   // French: countries, cities, lakes and airports by their French name when the map has one (street names stay as on the signs)
   if (gpsL(false, true)) for (const l of map.getStyle().layers) if (l.type === 'symbol' && ['place', 'water_name', 'aerodrome_label'].includes(l['source-layer']) && l.layout?.['text-field'])
     try { map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:fr'], l.layout['text-field']]); } catch {}
