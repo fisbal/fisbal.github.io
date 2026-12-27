@@ -600,8 +600,9 @@ function update(dist) {
   const arr = new Date(Date.now() + remT * 1000);
   $('hudArr').textContent = arr.toLocaleTimeString(gpsL([], 'fr-CA'), { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, m => m.trim().toLowerCase());
   const mins = Math.max(1, Math.round(remT / 60)); // rounded first, so it never reads 1:60
-  $('hudMin').textContent = mins >= 60 ? `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}` : mins;
-  $('hudMinU').textContent = mins >= 60 ? gpsL('hr', 'h') : 'min';
+  // written out (3 h 05), never 3:05, which reads like a second clock time beside the arrival
+  $('hudMin').textContent = mins >= 60 ? `${Math.floor(mins / 60)} h ${String(mins % 60).padStart(2, '0')}` : mins;
+  $('hudMinU').textContent = mins >= 60 ? '' : 'min';
   $('hudKm').textContent = remD >= 10000 ? Math.round(remD / 1000) : gpsDec((remD / 1000).toFixed(1));
   if (S.pos) { lookupLimit(S.pos.lat, S.pos.lng); drawSpeed(); }
   if (r !== routeRef) { routeRef = r; loadAlerts(); }

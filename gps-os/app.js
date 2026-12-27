@@ -1372,7 +1372,7 @@ if (!['car', 'foot', 'bike', 'transit', 'plane'].includes(S.mode)) S.mode = 'car
 const modeBtns = () => document.querySelectorAll('.modeSeg button[data-mode]');
 function setMode(m, replan) {
   if (S.nav) return;
-  S.mode = m; store.set('mode', m);
+  S.mode = m; S.modeAt = Date.now(); store.set('mode', m);
   for (const x of modeBtns()) x.setAttribute('aria-pressed', String(x.dataset.mode === m));
   document.body.dataset.mode = m;
   colorRoute(); drawMe(); updateHeadingMarker(); applyTerrain();
@@ -1385,6 +1385,15 @@ for (const b of modeBtns()) {
   b.addEventListener('click', () => setMode(b.dataset.mode, !!b.closest('#routeCard')));
 }
 window.gpsSetMode = setMode;
+/* Walk and Bike stay on from one day to the next, so 329 km to home once read "73 h" (2026-12-27). A far place is a drive,
+   unless Walk or Bike was chosen in the last 10 minutes: then the person means it. */
+window.gpsTripMode = (from, dest) => {
+  const far = { foot: 5000, bike: 30000 }[S.mode];
+  return far && from && Date.now() - (S.modeAt || 0) > 600e3 && gDist([from.lng, from.lat], [dest.lng, dest.lat]) > far ? 'car' : S.mode;
+};
+// the time on the clock, some seconds from now
+const clockIn = s => new Date(Date.now() + s * 1000).toLocaleTimeString(gpsL([], 'fr-CA'), { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, m => m.trim().toLowerCase()).replace(/\s/g, '\u00a0');
+window.gpsClockIn = clockIn;
 $('btnRoute').addEventListener('click', () => routeTo(S.place));
 // an added stop (gas, food…) stays part of the trip each time the route is made again: me → stop → destination.
 // via: the stop to go through; false = none; left out = the one of the trip under way
@@ -1394,6 +1403,9 @@ let routeSeq = 0; // the car can leave the road again before the answer comes: o
 async function routeTo(dest, quiet, via) {
   if (!dest) return;
   const my = ++routeSeq, late = () => quiet && my !== routeSeq;
+  if (!quiet && !S.nav && S.pos && gpsTripMode(S.pos, dest) !== S.mode) {
+    setMode('car'); toast(gpsL('Far away: showing the driving time. Tap the walk or bike button to change.', 'C’est loin : voici le temps en auto. Touchez le bouton marche ou vélo pour changer.'), 5000);
+  }
   const stop = via === false || !quiet || S.mode === 'transit' || S.mode === 'plane' ? null : via || (S.nav && S.route?.stop) || null;
   let from = S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, fromLabel = gpsL('From your location', 'Depuis votre position');
   // a new route while driving starts where the car will be when it arrives (~3 s ahead), facing the way it drives
@@ -1601,7 +1613,7 @@ function dirWord(b) { return ['north', 'northeast', 'east', 'southeast', 'south'
 function renderRoute(fromLabel) {
   const r = S.route;
   $('rTime').textContent = fmtTime(r.duration);
-  $('rDist').textContent = fmtDist(r.distance) + ' · ' + ({ car: gpsL('by car', 'en auto'), bike: gpsL('by bike', 'à vélo'), foot: gpsL('on foot', 'à pied'), transit: gpsL('by transit', 'en transport en commun'), plane: gpsL('by plane', 'en avion') }[S.mode] || '');
+  $('rDist').textContent = fmtDist(r.distance) + ' · ' + ({ car: gpsL('by car', 'en auto'), bike: gpsL('by bike', 'à vélo'), foot: gpsL('on foot', 'à pied'), transit: gpsL('by transit', 'en transport en commun'), plane: gpsL('by plane', 'en avion') }[S.mode] || '') + (r.trip ? '' : ' · ' + gpsL('arrive ', 'arrivée ') + clockIn(r.duration));
   $('rFrom').textContent = fromLabel;
   $('steps').innerHTML = r.steps.map((s, i) => `<li data-i="${i}"><i>${stepIcon(s)}</i><div>${esc(stepText(s))}<small>${s.distance ? fmtDist(s.distance) : ''}</small></div></li>`).join('');
   $('placeCard').hidden = true; $('routeCard').hidden = false; $('gpsCard').hidden = true; $('wmAsk')?.remove();
