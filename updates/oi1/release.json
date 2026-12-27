@@ -1,7 +1,7 @@
 {
-  "tag_name": "v0.1.598",
-  "name": "In 1 Suite 0.1.598",
-  "published_at": "2026-12-26T22:22:45Z",
+  "tag_name": "v0.1.604",
+  "name": "In 1 Suite 0.1.604",
+  "published_at": "2026-12-27T00:11:32Z",
   "assets": [
     {
       "name": "latest.json",
@@ -34,6 +34,18 @@
     {
       "name": "OfficeIn1.apk.idsig",
       "browser_download_url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1.apk.idsig"
+    },
+    {
+      "name": "OfficeIn1.AppImage",
+      "browser_download_url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1.AppImage"
+    },
+    {
+      "name": "OfficeIn1.AppImage.sha256",
+      "browser_download_url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1.AppImage.sha256"
+    },
+    {
+      "name": "OfficeIn1.AppImage.sig",
+      "browser_download_url": "https://github.com/fisbal/fisbal.github.io/releases/download/oi1-updates/OfficeIn1.AppImage.sig"
     },
     {
       "name": "OfficeIn1.dmg",
