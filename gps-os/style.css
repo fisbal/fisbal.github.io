@@ -220,6 +220,12 @@ body.hudOn #layerMenu{top:calc(var(--hudTop,170px) + 24px + var(--safe-t))}
 #hudEta span{font-size:14px;color:var(--muted)}
 #hudEta span b{color:var(--ink)}
 #hudEta i{font-style:normal}
+/* the time left counts as much as the arrival time */
+#hudEta #hudMin{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums}
+#hudEta #hudMinU{font-weight:700;color:var(--ink)}
+#hudEta span{white-space:nowrap}
+@media (max-width:380px){#hudEta #hudMin{font-size:17px}#hudEta span{font-size:12.5px}}
+#rTime{white-space:nowrap;flex:none}
 .exitCallout{background:#1a73e8;color:#fff;font-weight:800;font-size:13px;padding:5px 10px;border-radius:12px 12px 12px 2px;box-shadow:0 4px 14px rgba(0,0,0,.35);white-space:nowrap;border:2px solid #fff;pointer-events:none}
 body.hudOn #netBadge{top:auto;bottom:calc(170px + var(--safe-b))}
 body.hudOn #toast{bottom:calc(176px + var(--safe-b))}
@@ -625,6 +631,7 @@ body.neon #nearPanel .npHead{background:#080c1a}
   body #hudEta>b{font-size:19px}
   body #hudEta span{font-size:12.5px;white-space:nowrap}
   body #hudEta{overflow:hidden}
+  body #hudEta #hudMin{font-size:16px}
   body #hudSpeed{left:calc(var(--lw) + 18px);right:auto;bottom:calc(8px + var(--safe-b));gap:6px}
   body #hudSpd{width:56px;height:56px}
   body #hudSpd b{font-size:21px}

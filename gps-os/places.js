@@ -172,7 +172,7 @@ body.nav #plChips,body.hudOn #plChips,body.nearOn #plChips,body.safeOn #plChips,
 #plPick button{height:34px;padding:0 12px;border-radius:17px;background:light-dark(#eef1f5,#1b2029);font-weight:700}
 #plSmart{display:flex;align-items:center;gap:10px;margin-top:8px;padding:8px 8px 8px 10px;border-radius:18px;background:var(--panel);box-shadow:var(--shadow);backdrop-filter:blur(8px);max-width:calc(100vw - 84px);animation:plIn .35s ease-out}
 #plSmart .plMain b{font-size:15px}
-#plSmart .plMain small{-webkit-line-clamp:1}
+#plSmart .plMain small{-webkit-line-clamp:2}
 #plSmart .x{flex:none;width:44px;height:44px;border-radius:50%;font-size:26px;line-height:1;font-weight:700;color:inherit;background:light-dark(#e6eaf0,#2b3444)}
 @media (max-width:759px){#plSmart{position:fixed;z-index:8;left:12px;right:12px;bottom:calc(20px + var(--safe-b));margin:0;max-width:none;padding:12px}#plSmart .go{height:44px;padding:0 20px;font-size:16px}#plSmart .plMain b{font-size:17px}}
 @media (min-width:760px){body:not(.nav):not(.hudOn) #sheet{top:calc(130px + var(--safe-t));max-height:calc(100vh - 160px)}body.plSmartOn:not(.nav):not(.hudOn) #sheet{top:calc(194px + var(--safe-t));max-height:calc(100vh - 224px)}}
@@ -451,6 +451,14 @@ const seatSmart = () => { const p = innerWidth < 760 ? document.body : top; if (
 seatSmart(); addEventListener('resize', seatSmart);
 // only when parked: a car still rolling, a trip or a place on screen, or another question on the map all wait
 const parked = () => (S.pos?.spd || 0) < 1 && !S.nav && !S.route && !S.place && !document.getElementById('wmAsk');
+// the time the trip itself will show: same planner, live traffic and preferences as "Go"
+async function tripTime(from, t, how) {
+  const plain = async () => { const m = how === 'foot' || how === 'bike' ? how : 'car', j = await (await fetch(`${OSRM(m)}${from.lng},${from.lat};${t.lng},${t.lat}?overview=false&steps=true`)).json();
+    return j.code !== 'Ok' ? null : m === 'car' ? window.gpsTraffic?.openRoad(j.routes[0]) || j.routes[0] : j.routes[0]; };
+  if (how === 'foot' || how === 'bike') return plain();
+  const best = (P.prefs.avoidTolls || P.prefs.avoidHighways || P.prefs.avoidFerries ? planAvoid(from, t) : window.gpsTraffic.plan(from, t)).then(j => j.routes[0]);
+  return await Promise.race([best, new Promise(r => setTimeout(r, 8000))]).catch(() => null) || plain();
+}
 async function suggest() {
   if (smartDone || !P.prefs.smart || !S.pos || !parked()) return;
   smartDone = true;
@@ -463,17 +471,17 @@ async function suggest() {
   if (!t && H && hav(m, ll(H)) > 2000) t = H;
   if (!t) return;
   const ask = { home: L('Going home?', 'On rentre ?'), work: L('Going to work?', 'Au travail ?'), school: L('Going to school?', 'À l\u2019école ?') }[t.kind];
-  let eta = '';
+  let eta = '', how = 'car';
   try {
-    const mode = ['foot', 'bike'].includes(S.mode) ? S.mode : 'car';
-    const j = await (await fetch(`${OSRM(mode)}${m[0]},${m[1]};${t.lng},${t.lat}?overview=false`)).json();
-    if (j.code === 'Ok') eta = `${fmtT(j.routes[0].duration)} · ${fmtD(j.routes[0].distance)}`;
+    const from = { lng: m[0], lat: m[1] }, r = await tripTime(from, t, how = window.gpsTripMode?.(from, t) || 'car');
+    if (how === 'transit' || how === 'plane') how = 'car'; // the card gives the drive
+    if (r) eta = `${fmtT(r.duration)} ${{ car: L('by car', 'en auto'), foot: L('on foot', 'à pied'), bike: L('by bike', 'à vélo') }[how]} · ${L('arrive ', 'arrivée ')}${window.gpsClockIn(r.duration)} · ${fmtD(r.distance)}`;
   } catch {}
   if (!parked()) { smartDone = false; return; }
   smart.innerHTML = `<span class="plBadge" style="--cc:${KIND[t.kind].c}">${KIND[t.kind].i}</span><div class="plMain"><b>${ask}</b><small>${esc(eta || sub(t))}</small></div><div class="plBtns"><button class="go">${L('Go', 'Aller')}</button></div><button class="x" aria-label="${L('Dismiss', 'Ignorer')}">&times;</button>`;
   smart.hidden = false; document.body.classList.add('plSmartOn');
   const hide = () => { smart.hidden = true; document.body.classList.remove('plSmartOn'); };
-  smart.querySelector('.go').onclick = () => { hide(); go(t); };
+  smart.querySelector('.go').onclick = () => { hide(); if (how === 'car' && S.mode !== 'car') window.gpsSetMode?.('car'); go(t); }; // the way the card says
   smart.querySelector('.x').onclick = hide;
   // × closes it; it also makes way for a chosen trip or place, and when the car drives off
   const iv = setInterval(() => { if (smart.hidden || !parked()) { clearInterval(iv); hide(); } }, 400);
