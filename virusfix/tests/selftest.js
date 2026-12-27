@@ -10,7 +10,7 @@ const { clipboard } = require("electron");
 const E = require("../engine/engine.js");
 const WIN = process.platform === "win32";
 
-exports.run = async function ({ OPS, shield, scanner, S, Q, sigs, app, D, selfcheck, limits, recheck, setProof }) {
+exports.run = async function ({ OPS, shield, scanner, S, Q, sigs, app, D, selfcheck, limits, recheck, setProof, ctx, isolate }) {
   const out = [], wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = f(); if (v) return v; await wait(200); } return null; };
   const test = async (name, f) => { const t0 = Date.now(); let ok = false, info = ""; try { info = await f(); ok = true; } catch (e) { info = String((e && e.message) || e); } out.push({ name, ok, info: info == null ? "" : info, ms: Date.now() - t0 }); fs.writeFileSync(process.env.VF_SELFTEST, JSON.stringify(out, null, 1)); };
@@ -101,6 +101,20 @@ L 'vf budget.xlsx.lnk' ${q(path.join(docs, names[0]))} ''; L 'vf facture.pdf.lnk
     const mk = (name, target) => { const h = Buffer.alloc(76), t = Buffer.from(target, "utf16le"), n = Buffer.alloc(2); h.writeUInt32LE(76, 0); Buffer.from("0114020000000000c000000000000046", "hex").copy(h, 4); h.writeUInt32LE(136, 20); n.writeUInt16LE(target.length); const p = path.join(tmp, name); fs.writeFileSync(p, Buffer.concat([h, n, t, Buffer.alloc(4)])); return p; };
     const good = mk("alpha-omega-repo.zip.lnk", "..\\alpha-omega-repo.zip"), evil = mk("vf-evil.zip.lnk", "..\\cmd.exe"), g = Q.put(good, { codes: ["doubleExt", "shortcut"], where: "scan" }), e = Q.put(evil, { codes: ["doubleExt", "shortcut"], where: "scan" }); g.certain = e.certain = true;
     await recheck(); must(g.harmless && !g.certain, "not recognised"); must(!e.harmless && e.certain, "a disguised one was cleared"); setProof(async () => false); const r = await OPS["restore-many"]({ harmless: true }); setProof(async () => true); must(r.n === 1 && fs.existsSync(good) && !fs.existsSync(evil), JSON.stringify(r)); Q.remove(e.id);
+  });
+  await test("a helper file the public list named by mistake: never locked away, found harmless if it was, and forgotten", async () => {
+    const { judge } = require("./scanner.js"), p = path.join(tmp, "elevate.exe"), body = Buffer.concat([Buffer.from("MZ"), crypto.randomBytes(5000)]); fs.writeFileSync(p, body);
+    const h = crypto.createHash("sha256").update(body).digest("hex"), c = { sig: { has: () => true, date: 1 }, allow: new Set(), vaccine: () => true }; must((await judge(p, c, "scan")).certain, "the list alone does not flag it");
+    const q = Q.put(p, { codes: ["signature"], where: "scan" }); q.certain = true; q.code = "c".repeat(64); shield.addAntibody("file", h, "elevate.exe"); shield.addAntibody("code", q.code, "elevate.exe");
+    await recheck(); must(!q.harmless && q.certain, "cleared without a reason"); sigs.good.add(h); await recheck(); must(q.harmless && !q.certain, "not recognised"); must(!S.antibodies.some((a) => a.key === h || a.key === q.code), "still remembered as a virus");
+    fs.writeFileSync(p, body); const r = await OPS["restore-many"]({ harmless: true }); must(r.n === 1 && fs.readFileSync(p).equals(body) && !fs.existsSync(path.join(tmp, "elevate (1).exe")), "put back twice " + JSON.stringify(r));
+    must((await judge(p, Object.assign({ good: (x) => sigs.good.has(x) }, c), "scan")).level === "ok", "flagged again"); sigs.good.delete(h);
+  });
+  await test("this app's own files: nothing in them is reported, and none would be moved", async () => {
+    const own = path.dirname(process.execPath), res = process.resourcesPath, { judge } = require("./scanner.js"), bad = []; let n = 0;
+    const list = [...fs.readdirSync(own).map((x) => path.join(own, x)), ...fs.readdirSync(res).map((x) => path.join(res, x))].filter((x) => /\.(exe|dll|node)$/i.test(x));
+    for (const f of list) { n++; const v = await judge(f, ctx(), "scan"); if (v.level === "danger" || v.level === "warn") bad.push(path.basename(f) + " " + v.findings.map((x) => x.code)); }
+    must(!bad.length, bad.join("; ")); const a = await isolate(path.join(own, "vf-none.exe"), { findings: [] }, "scan"); must(a === "own", a); return n + " files";
   });
   await test("the built-in test catches its own harmless file", async () => { const r = await selfcheck(); must(r.ok, JSON.stringify(r)); must(!S.quarantine.some((q) => /^VirusFix-test/.test(q.name)), "not cleaned up"); return `${r.ms} ms`; });
   if (WIN) {

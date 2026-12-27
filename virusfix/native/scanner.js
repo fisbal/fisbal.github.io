@@ -42,6 +42,7 @@ async function judge(p, ctx, mode, st) {
     const code = v.program ? E.codeOf(buf) : null; if (code) v.code = crypto.createHash("sha256").update(code).digest("hex");
     else if (SCRIPTS.has(ext)) v.code = E.scriptPrint(buf) || undefined;
   }
+  if (v.hash && ctx.good && ctx.good(v.hash)) return Object.assign(v, { level: "ok", certain: false, findings: [], allowed: true });
   if (v.hash && ctx.allow.has(v.hash)) return Object.assign(v, { level: "ok", certain: false, findings: [], allowed: true });
   if (v.hash && !v.certain && ctx.ours && ctx.ours(v.hash)) return Object.assign(v, { level: "ok", findings: [], allowed: true, ours: true });
   if (v.hash && ctx.vaccine(v.hash) && !v.certain) { v.findings.unshift({ level: "danger", code: "vaccine" }); v.level = "danger"; }

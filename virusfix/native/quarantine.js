@@ -35,6 +35,8 @@ class Quarantine {
   restore(id) {
     const q = this.store.get().find((x) => x.id === id); if (!q) return { ok: false };
     const ext = path.extname(q.orig), stem = q.orig.slice(0, q.orig.length - ext.length); let to = q.orig;
+    // An update may have put the same file there again: then there is nothing to write.
+    try { if (crypto.createHash("sha256").update(fs.readFileSync(to)).digest("hex") === q.hash) { this._drop(id); return { ok: true, path: to, hash: q.hash }; } } catch (_) {}
     for (let i = 1; fs.existsSync(to); i++) to = `${stem} (${i})${ext}`;
     let made = false;
     try {
