@@ -62,12 +62,13 @@ window.VFTeam = (() => {
     const ok = PC ? await PC.partner("open", b.dataset.team) : LINK && LINK.open(b.dataset.team);
     if (!ok) { toast(t("TechFix could not be opened.", "TechFix n'a pas pu s'ouvrir.")); asked = 0; render(); }
   });
-  /** Takes the word that waits in the app, if any. It is given once, so only a page that is ready may take it. */
+  /** Takes the word that waits in the app, if any. It is given once, so only a page that is ready may take it.
+      Android can close the window and make it again just after that, which stops the scan: a page that opens within 10 seconds of the word starts it again. */
   let ready = false;
-  async function take() { try { const w = PC ? await PC.partner("pending") : LINK ? LINK.pending() : ""; if (typeof w === "string" && w) opened(w); } catch (_) {} }
+  async function take(first) { try { const w = PC ? await PC.partner("pending") : LINK ? LINK.pending() : ""; if (typeof w === "string" && w) { if (AND && w === "scan") localStorage.vfAsked = Date.now(); opened(w); } else if (first && AND && Date.now() - localStorage.vfAsked < 10000) opened("scan"); } catch (_) {} }
   window.MBPartnerTake = () => { if (ready) take(); }; // called by the Android app
   if (window.VFNative && window.VFNative.onPartner) window.VFNative.onPartner(window.MBPartnerTake);
-  window.addEventListener("load", () => setTimeout(() => { ready = true; take(); }, 400));
+  window.addEventListener("load", () => setTimeout(() => { ready = true; take(true); }, 400));
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { asked = 0; if (view === "home") setTimeout(load, 300); } });
   return { card, legal, _set: (a, b) => { av = a; tf = b; asked = Date.now(); } };
 })();
