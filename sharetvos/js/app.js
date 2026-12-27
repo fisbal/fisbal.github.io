@@ -2,6 +2,7 @@ import { cleanCode, cleanName, currentVideo, mayControl, newCode, positionAt } f
 import { enterRoom, options, store } from './net.js';
 import { Screen } from './screen.js';
 import { Files, isOwn } from './files.js';
+import { Call } from './call.js';
 import { readLink } from './links.js';
 import { getLang, langs, setLang, t } from './i18n.js';
 
@@ -32,6 +33,7 @@ const ICONS = {
   full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
   sound: 'M4 9.2v5.6h3.6L13 19V5L7.6 9.2zM15.5 8.3a5 5 0 0 1 0 7.4M18 5.8a8.6 8.6 0 0 1 0 12.4', mute: 'M4 9.2v5.6h3.6L13 19V5L7.6 9.2zM16 9.5l5 5M21 9.5l-5 5',
   send: 'M12 4l7 7-1.6 1.6-4.3-4.3V20h-2.2V8.3l-4.3 4.3L5 11z', x: 'M6 6l12 12M18 6L6 18', remote: 'M8.5 2.5h7a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 20V4a1.5 1.5 0 0 1 1.5-1.5zM12 5.4a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4z',
+  mic: 'M12 3.5a2.7 2.7 0 0 1 2.7 2.7v5a2.7 2.7 0 0 1-5.4 0v-5A2.7 2.7 0 0 1 12 3.5zM6 11a6 6 0 0 0 12 0M12 17v3.5M9 20.5h6', cam: 'M3.5 7h11v10h-11zM14.5 10.8l6-3.3v9l-6-3.3', photo: 'M4 5h16v14H4zM4 16l4.6-4.6 4 4 2.8-2.6L20 17M15.6 8.4v.1',
   message: 'M4 5h16v11H9.5L5 19.5V16H4z',
 };
 function icon(name) {
@@ -40,7 +42,7 @@ function icon(name) {
   s.setAttribute('aria-hidden', 'true');
   const p = document.createElementNS(s.namespaceURI, 'path');
   p.setAttribute('d', ICONS[name]);
-  if (['x', 'mute', 'sound'].includes(name)) s.classList.add('stroke');
+  if (['x', 'mute', 'sound', 'mic', 'cam', 'photo'].includes(name)) s.classList.add('stroke');
   if (name === 'remote') p.setAttribute('fill-rule', 'evenodd');
   s.append(p);
   return s;
@@ -149,6 +151,7 @@ function enter(code, name, create) {
       s = next;
       me = id;
       files.update(s, me);
+      call.update(s, me);
       screen.set(s);
       draw();
     },
@@ -170,6 +173,7 @@ function enter(code, name, create) {
       prog = m;
       draw();
     },
+    rtc: (m) => call.signal(m.from, m.data),
     ask(m) {
       asking = m;
       draw();
@@ -178,9 +182,14 @@ function enter(code, name, create) {
       left = true;
       screen.close();
       files.close();
+      call.close();
+      cinema(false);
       clearInterval(timer);
       lock?.release?.();
       document.removeEventListener('visibilitychange', wake);
+      document.removeEventListener('fullscreenchange', outOfFull);
+      document.removeEventListener('keydown', escape);
+      window.removeEventListener('blur', lost);
       sessionStorage.removeItem('stv.in');
       history.replaceState(null, '', location.pathname);
       home(key);
@@ -188,6 +197,9 @@ function enter(code, name, create) {
   });
   const send = (m) => net.send(m);
   const files = new Files(options(false), { send: (m) => link === 'open' && send(m), change: () => draw() });
+  const call = new Call(options(false).config.iceServers, { send: (m) => link === 'open' && send(m), change: () => draw(), error: (k) => toast(t(k)) });
+  const jump = (by) => s.dur && send({ t: 'seek', pos: Math.max(0, positionAt(s, net.clock.room()) + by) });
+  const skip = (by) => el(`button#skip${by}.icon.skip`, { type: 'button', onclick: () => jump(by), title: t(by < 0 ? 'backBy' : 'forthBy', String(Math.abs(by))), 'aria-label': t(by < 0 ? 'backBy' : 'forthBy', String(Math.abs(by))) }, (by < 0 ? '−' : '+') + Math.abs(by));
 
   /* --- the fixed parts: the video must never be rebuilt */
   const button = (id, ic, key, onclick, cls = '') => el(`button#${id}.icon${cls}`, { type: 'button', onclick, title: t(key), 'aria-label': t(key) }, icon(ic));
@@ -199,14 +211,65 @@ function enter(code, name, create) {
   const stage = el('div#stage', null,
     el('div#frame', null, box, cover),
     tap,
+    el('div#cams', { hidden: true }),
     el('div#controls', null,
-      button('play', 'play', 'play', () => send({ t: s.playing ? 'pause' : 'play' })),
+      el('div.seekRow', null, el('span#now.time', null, '0:00'), bar, el('span#dur.time', null, '0:00')),
+      button('mic', 'mic', 'micOn', () => call.toggle('mic')), button('cam', 'cam', 'camOn', () => call.toggle('cam')),
+      el('span.grow'), skip(-30), skip(-10),
+      button('play', 'play', 'play', () => send({ t: s.playing ? 'pause' : 'play' }), '.gold'),
+      skip(10), skip(30),
       button('next', 'next', 'next', () => send({ t: 'next', key: s.cur })),
-      el('span#now.time', null, '0:00'), bar, el('span#dur.time', null, '0:00'),
+      el('span.grow'),
       button('mute', 'sound', 'mute', () => { if (screen.forced) return screen.allow(); screen.mute(!screen.muted); draw(); }), vol,
-      button('fullscreen', 'full', 'full', () => (document.fullscreenElement ? document.exitFullscreen() : (stage.requestFullscreen?.() ?? stage.webkitRequestFullscreen?.()))),
+      button('fullscreen', 'full', 'full', () => cinema(!stage.classList.contains('full'))),
     ),
+    el('button#handle', { type: 'button', 'aria-label': t('showControls'), onclick: () => wakeControls() }),
   );
+  /* --- full screen. Some places (the Android app, iPhone) do not let a page take the whole screen: then the video fills
+     the app's window, and turns on its side while the phone is held upright. */
+  let idle = 0;
+  function wakeControls() {
+    stage.classList.remove('quiet');
+    clearTimeout(idle);
+    if (stage.classList.contains('full')) idle = setTimeout(() => stage.classList.add('quiet'), 4000);
+  }
+  async function cinema(on) {
+    if (on === stage.classList.contains('full')) return;
+    stage.classList.toggle('full', on);
+    wakeControls();
+    draw();
+    try {
+      if (!on) {
+        screenTurn('unlock');
+        if (document.fullscreenElement) await document.exitFullscreen();
+      } else {
+        await stage.requestFullscreen();
+        if (!stage.classList.contains('full')) return void document.exitFullscreen();
+        await window.screen.orientation?.lock?.('landscape');
+      }
+    } catch {
+      /* the page's own full screen is enough */
+    }
+  }
+  const screenTurn = (f) => {
+    try {
+      window.screen.orientation?.[f]?.();
+    } catch {
+      /* not on this device */
+    }
+  };
+  const outOfFull = () => !document.fullscreenElement && cinema(false);
+  const escape = (e) => e.key === 'Escape' && cinema(false);
+  // A tap on YouTube's own player never reaches this page, but the page notices that it lost the focus.
+  const lost = () => setTimeout(() => {
+    if (document.activeElement?.tagName !== 'IFRAME') return;
+    wakeControls();
+    document.activeElement.blur();
+  }, 0);
+  document.addEventListener('fullscreenchange', outOfFull);
+  document.addEventListener('keydown', escape);
+  window.addEventListener('blur', lost);
+  for (const x of ['pointermove', 'pointerdown', 'keydown']) stage.addEventListener(x, () => wakeControls());
   const codeBox = el('button#roomCode', { type: 'button', title: t('copy'), onclick: () => copy(code, t('copied')) }, el('span', null, t('room')), el('b', null, code));
   const invite = async () => {
     const url = location.origin + location.pathname + '?r=' + code;
@@ -221,7 +284,8 @@ function enter(code, name, create) {
     el('div.room', null,
       el('header', null, brand(true), codeBox, el('span#sync', { role: 'status' }), el('span.grow'),
         el('button#invite.btn', { type: 'button', onclick: invite }, t('share')),
-        el('button#add.btn', { type: 'button', onclick: addVideo }, t('add')),
+        el('button#add.btn', { type: 'button', onclick: () => addVideo() }, t('add')),
+        el('button#photos.btn', { type: 'button', onclick: () => addVideo(true) }, icon('photo'), t('photos')),
         el('button#leave.btn', { type: 'button', onclick: () => net.leave() }, t('leave'))),
       el('div#net', { role: 'status', hidden: true }),
       stage,
@@ -249,7 +313,7 @@ function enter(code, name, create) {
     },
     error: (k) => toast(t(k)),
   });
-  window.stv = { files, screen }; // for tests/live.mjs
+  window.stv = { files, screen, call }; // for tests/live.mjs
   screen.vol = Number(vol.value);
   vol.addEventListener('input', () => {
     store.set('vol', Number(vol.value));
@@ -293,7 +357,7 @@ function enter(code, name, create) {
     $('mute').setAttribute('aria-label', label);
   }
 
-  function addVideo() {
+  function addVideo(device = false) {
     const input = el('input#link.input', { placeholder: t('addPh'), autocomplete: 'off', inputMode: 'url', 'aria-label': t('addPh') });
     const err = el('p.err', { role: 'alert' });
     const pick = el('input#pick', { type: 'file', multiple: true, accept: 'video/*,image/*', hidden: true, onchange: async () => {
@@ -328,7 +392,8 @@ function enter(code, name, create) {
       el('div.row', null, el('button.btn', { type: 'button', onclick: () => d.close() }, t('cancel')), go)));
     document.body.append(d);
     d.showModal();
-    input.focus();
+    if (device) pick.click();
+    else input.focus();
   }
 
   function talk() {
@@ -358,7 +423,7 @@ function enter(code, name, create) {
       const pct = (p) => (prog?.key === s.cur ? prog.list[p.id] ?? 0 : 0);
       cover.replaceChildren(el('div', null, el('h2', null, t(v.kind === 'photo' ? 'photoComes' : 'filmComes')), v.kind === 'own' && el('p', null, t('filmText')),
         v.kind === 'own' && el('ul.load', null, s.people.filter((p) => p.on).map((p) => el('li', null, el('span', null, p.name), el('progress', { max: 100, value: pct(p), 'aria-label': p.name }), el('b', null, pct(p) + ' %'))))));
-    } else if (!v) cover.replaceChildren(el('div', null, el('h2', null, t('emptyTitle')), el('p', null, t('emptyText')), el('button#firstAdd.btn.gold', { type: 'button', onclick: addVideo }, t('add'))));
+    } else if (!v) cover.replaceChildren(el('div', null, el('h2', null, t('emptyTitle')), el('p', null, t('emptyText')), el('div.row.mid', null, el('button#firstAdd.btn.gold', { type: 'button', onclick: () => addVideo() }, t('add')), el('button#firstPhotos.btn', { type: 'button', onclick: () => addVideo(true) }, icon('photo'), t('photos')))));
     const on = s.playing;
     $('play').replaceChildren(icon(on ? 'pause' : 'play'));
     $('play').title = t(on ? 'pause' : 'play');
@@ -366,6 +431,13 @@ function enter(code, name, create) {
     $('play').disabled = !v || !can || v.kind === 'photo';
     $('next').disabled = !can || s.list.at(-1)?.key === s.cur || !v;
     bar.disabled = !can || !s.dur || s.live;
+    for (const b of stage.querySelectorAll('.skip')) b.disabled = bar.disabled;
+    for (const [id, key, on] of [['mic', call.mic ? 'micOff' : 'micOn', call.mic], ['cam', call.cam ? 'camOff' : 'camOn', call.cam], ['fullscreen', stage.classList.contains('full') ? 'unfull' : 'full', false]]) {
+      $(id).classList.toggle('live', !!on);
+      $(id).title = t(key);
+      $(id).setAttribute('aria-label', t(key));
+    }
+    drawCams();
 
     if (dmWith && dms.has(dmWith)) dms.get(dmWith).unread = 0;
     const heard = new Set((tab === 'chat' ? s.chat : s.chat.filter((c) => seenChat.has(c.id) || c.from === me || c.k)).map((c) => c.id));
@@ -389,12 +461,23 @@ function enter(code, name, create) {
   }
   const seenChat = new Set();
 
+  function drawCams() {
+    const cams = $('cams');
+    const on = s.people.filter((p) => p.on && p.cam && call.view(p.id));
+    cams.hidden = !on.length;
+    const now = on.map((p) => call.view(p.id));
+    // Moving a picture on the page would make it blink: only touch the row when it changes.
+    if (now.length === cams.children.length && now.every((v, i) => cams.children[i].firstChild === v)) return;
+    cams.replaceChildren(...on.map((p, i) => el('figure', { 'data-id': p.id }, now[i], el('figcaption', null, p.name))));
+    for (const v of now) v.play().catch(() => {});
+  }
+
   function drawPeople(here) {
     const crownOn = here.some((p) => p.id === s.crown);
     const rows = [...here, ...s.people.filter((p) => !p.on)].map((p) =>
-      el('li' + (p.on ? '' : '.away'), { 'data-person': p.name },
+      el('li' + (p.on ? '' : '.away'), { 'data-person': p.name, 'data-id': p.id },
         face(p),
-        el('div.who', null, el('b', null, p.name), p.id === me && el('i', null, ` (${t('you')})`), el('small', null, !p.on ? t('away') : [p.id === s.crown && t('remote'), p.weak && t('weak'), currentVideo(s)?.kind === 'own' && prog?.key === s.cur && prog.list[p.id] < 100 && prog.list[p.id] + ' %'].filter(Boolean).join(' · '))),
+        el('div.who', null, el('b', null, p.name), p.id === me && el('i', null, ` (${t('you')})`), el('small', null, !p.on ? t('away') : [p.id === s.crown && t('remote'), p.weak && t('weak'), p.mic && t('micIsOn'), (p.mic || p.cam) && call.links.get(p.id)?.state === 'blocked' && t('noLink'), currentVideo(s)?.kind === 'own' && prog?.key === s.cur && prog.list[p.id] < 100 && prog.list[p.id] + ' %'].filter(Boolean).join(' · '))),
         p.on && s.crown === me && p.id !== me && el('button.icon', { type: 'button', title: t('giveTo', p.name), 'aria-label': t('giveTo', p.name), onclick: () => send({ t: 'give', to: p.id }) }, icon('remote')),
         p.on && p.id === s.crown && el('span.crown', { title: t('remote') }, icon('remote')),
         p.on && p.id !== me && el('button.icon.msg', { type: 'button', title: t('message', p.name), 'aria-label': t('message', p.name), onclick: () => { dmWith = p.id; draw(); $('text')?.focus(); } }, icon('message'), dms.get(p.id)?.unread ? el('span.n.hot', null, dms.get(p.id).unread) : null)));
@@ -412,7 +495,8 @@ function enter(code, name, create) {
         el('li' + (v.key === s.cur ? '.on' : ''), null,
           el('button.pick', { type: 'button', disabled: !can, onclick: () => send({ t: 'pick', key: v.key }) }, el('b', null, (v.kind === 'photo' ? '🖼 ' : '') + (v.title || t('video'))), el('small', null, t('by', v.by))),
           can && el('button.icon', { type: 'button', title: t('drop'), 'aria-label': t('drop'), onclick: () => send({ t: 'drop', key: v.key }) }, icon('x'))))) : el('p.empty', null, t('listEmpty')),
-      el('button.btn.wide', { type: 'button', onclick: addVideo }, t('add')));
+      el('button.btn.wide', { type: 'button', onclick: () => addVideo() }, t('add')),
+      el('button.btn.wide.gap', { type: 'button', onclick: () => addVideo(true) }, icon('photo'), t('photos')));
   }
 
   function drawChat() {

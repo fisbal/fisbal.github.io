@@ -80,7 +80,7 @@ const secret = () => {
 };
 
 /**
- * @param ev { state(s), status('connecting'|'open'|'reconnecting'), error(key), dm(m), ask(m), prog(m), closed(key) }
+ * @param ev { state(s), status('connecting'|'open'|'reconnecting'), error(key), dm(m), ask(m), prog(m), rtc(m), closed(key) }
  */
 export function enterRoom({ code, name, create = false }, ev) {
   const clock = new Clock();
@@ -181,6 +181,7 @@ export function enterRoom({ code, name, create = false }, ev) {
     else if (m.t === 'dm') ev.dm(m);
     else if (m.t === 'ask') ev.ask(m);
     else if (m.t === 'prog') ev.prog(m);
+    else if (m.t === 'rtc') ev.rtc(m);
   }
 
   /** The keeper hears from somebody. */

@@ -2,7 +2,7 @@
  * The real thing, in real browsers: several people, WebRTC between them, a real film with sound, and people who leave,
  * reload, crash and come back. Needs `playwright` and `peer` (npm), and ffmpeg for the test film.
  *   node tests/live.mjs            all parts side by side; screenshots in $SHOTS (default ./screens)
- *   PART=back node tests/live.mjs  one part: back | keeper | crash | remote | youtube | files
+ *   PART=back node tests/live.mjs  one part: back | keeper | crash | remote | youtube | files | faces
  * YouTube itself is replaced by a stand-in with the same functions, so that the check does not depend on it.
  */
 import http from 'node:http';
@@ -19,7 +19,7 @@ fs.mkdirSync(OUT, { recursive: true });
 if (!fs.existsSync(FILM))
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=400', '-f', 'lavfi', '-i', 'sine=f=330:d=400', '-c:v', 'libvpx', '-b:v', '300k', '-deadline', 'realtime', '-cpu-used', '8', '-g', '50', '-c:a', 'libopus', FILM]);
 
-const PARTS = ['back', 'keeper', 'crash', 'remote', 'youtube', 'files'];
+const PARTS = ['back', 'keeper', 'crash', 'remote', 'youtube', 'files', 'faces'];
 const PART = process.env.PART;
 if (!PART) {
   const runs = PARTS.map((part) => new Promise((done) => {
@@ -73,8 +73,9 @@ const FAKE_YT = `(() => {
   window.YT = { Player }; window.onYouTubeIframeAPIReady();
 })();`;
 
-let launch = {};
-if (fs.existsSync('/opt/pw-browsers/chromium')) launch = { executablePath: '/opt/pw-browsers/chromium', args: ['--no-sandbox'] };
+const FAKE = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
+let launch = { args: FAKE };
+if (fs.existsSync('/opt/pw-browsers/chromium')) launch = { executablePath: '/opt/pw-browsers/chromium', args: ['--no-sandbox', ...FAKE] };
 const browser = await chromium.launch(launch);
 let failed = 0;
 const ok = (c, m) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) failed++; };
@@ -346,6 +347,57 @@ if (PART === 'youtube') {
   await extra.page.click('#join');
   await extra.page.locator('#homeErr', { hasText: 'No room' }).waitFor();
   ok(true, 'a wrong code says so');
+}
+
+if (PART === 'faces') {
+  console.log('- full screen, jumps, microphone and camera');
+  // As in the Android app: the page is refused the whole screen, and must fill its own window, sideways while upright.
+  await awa.page.evaluate(() => (Element.prototype.requestFullscreen = () => Promise.reject(new Error('no'))));
+  await awa.page.click('#fullscreen');
+  await wait(600);
+  const box = () => awa.page.evaluate(() => { const r = document.querySelector('#stage').getBoundingClientRect(); const v = document.querySelector('#frame').getBoundingClientRect(); return [r.x, r.y, r.width, r.height, v.width, v.height].map(Math.round); });
+  let f = await box();
+  ok(f[0] === 0 && f[1] === 0 && f[2] === 390 && f[3] === 844 && f[5] === 844, `the film fills the upright phone sideways (${f})`);
+  await shot(awa, 'phone-full');
+  await wait(4500);
+  f = await box();
+  ok(f[4] > 360, `the buttons go away by themselves (${f})`);
+  await together([martin, luke, awa], 'in full screen');
+  await awa.page.setViewportSize({ width: 844, height: 390 });
+  f = await box();
+  ok(f[2] === 844 && f[3] === 390, `phone turned (${f})`);
+  await awa.page.touchscreen.tap(422, 380);
+  await awa.page.waitForSelector('#controls');
+  await wait(300);
+  ok((await look([awa]))[0].on, 'the tap that brings the buttons back presses none of them');
+  await awa.page.click('#fullscreen');
+  await shot(awa, 'phone-side');
+  await awa.page.setViewportSize({ width: 390, height: 844 });
+  await luke.page.click('#fullscreen');
+  await luke.page.waitForFunction(() => document.fullscreenElement?.id === 'stage');
+  await luke.page.keyboard.press('Escape');
+  await luke.page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
+  await luke.page.waitForFunction(() => !document.querySelector('#stage').classList.contains('full'));
+  ok(true, 'real full screen on a computer, and out again');
+  const at = (await look([martin]))[0].pos;
+  await martin.page.click('#skip30');
+  await wait(6000);
+  const l = await together([martin, luke, awa], '30 seconds forward');
+  ok(l[0].pos > at + 30, 'jumped');
+  await martin.page.click('#cam');
+  await luke.page.click('#mic');
+  for (const p of [luke, awa]) await p.page.waitForFunction(() => { const v = document.querySelector('#cams video'); return v?.videoWidth > 0 && v.currentTime > 0; });
+  ok(true, 'Luke and Awa see Martin');
+  const hears = (p) => p.page.waitForFunction(() => [...window.stv.call.links.values()].some((x) => x.a.receiver.getSynchronizationSources()[0]?.audioLevel > 0));
+  await Promise.all([hears(martin), hears(awa)]);
+  ok(true, 'Martin and Awa hear Luke, though Awa switched nothing on');
+  await shot(martin, 'faces');
+  await shot(awa, 'phone-faces');
+  const wide = await awa.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  ok(wide <= 0, 'nothing sticks out of the phone screen');
+  await martin.page.click('#cam');
+  await awa.page.waitForFunction(() => document.querySelector('#cams').hidden);
+  ok(true, 'camera off');
 }
 
 ok(!errors.length, 'no error in any page ' + errors.join(' | '));

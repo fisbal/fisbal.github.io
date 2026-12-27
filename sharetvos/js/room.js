@@ -117,6 +117,7 @@ export class Room {
     const p = this.person(id);
     if (!p?.on) return;
     p.on = false;
+    p.mic = p.cam = false;
     p.seen = this.now();
     this.sys('away', p.name);
     // The person with the remote keeps it when they come back, unless somebody picked it up meanwhile.
@@ -262,6 +263,15 @@ export class Room {
         if (typeof m.weak === 'boolean') me.weak = m.weak;
         if (/^[\w-]{8,60}$/.test(m.files)) me.files = m.files; // where this person exchanges pieces of films
         break;
+      case 'av':
+        if (!!me.mic === !!m.mic && !!me.cam === !!m.cam) return;
+        Object.assign(me, { mic: !!m.mic, cam: !!m.cam });
+        break;
+      case 'rtc':
+        // Sets up a direct link for voice and camera between two people of this room.
+        if (m.to === id || !this.person(m.to)?.on || !m.data || JSON.stringify(m.data).length > 14_000) return;
+        this.send(m.to, { t: 'rtc', from: id, data: m.data });
+        return;
       case 'prog':
         this.prog.set(id, { key: String(m.key), pct: Math.min(100, Math.max(0, Math.floor(m.pct) || 0)), ok: !!m.ok });
         return;
