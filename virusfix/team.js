@@ -44,8 +44,12 @@ window.VFTeam = (() => {
     if (Date.now() - asked > 30000 && (P !== "pc" || ST)) { asked = Date.now(); setTimeout(load, 0); }
     const guards = P === "android" ? phone() : av && av.known ? av.guards.map(guard).join("") : "", tech = techfix();
     if (!guards && !tech) return "";
-    return `<h3>${t("Working together", "Ensemble")}</h3>${av && av.two ? `<div class="note"><p>${t("Two other antivirus are on at the same time. They can block each other and slow the PC: keep one of them, with VirusFix beside it.", "Deux autres antivirus sont actifs en même temps. Ils peuvent se bloquer et ralentir le PC : gardes-en un, avec VirusFix à côté.")}</p></div>` : ""}${av && av.none ? `<div class="note"><p><b>${t("No main antivirus is on.", "Aucun antivirus principal n'est actif.")}</b> ${t("VirusFix adds to one, it does not replace it. Turn Microsoft Defender back on.", "VirusFix s'ajoute à un antivirus, il ne le remplace pas. Réactive Microsoft Defender.")}</p></div>` : ""}<div class="list">${guards}${tech}</div>`;
+    return `<h3>${t("Running alongside", "À côté de VirusFix")}</h3>${av && av.two ? `<div class="note"><p>${t("Two other antivirus are on at the same time. They can block each other and slow the PC: keep one of them, with VirusFix beside it.", "Deux autres antivirus sont actifs en même temps. Ils peuvent se bloquer et ralentir le PC : gardes-en un, avec VirusFix à côté.")}</p></div>` : ""}${av && av.none ? `<div class="note"><p><b>${t("No main antivirus is on.", "Aucun antivirus principal n'est actif.")}</b> ${t("VirusFix adds to one, it does not replace it. Turn Microsoft Defender back on.", "VirusFix s'ajoute à un antivirus, il ne le remplace pas. Réactive Microsoft Defender.")}</p></div>` : ""}<div class="list">${guards}${tech}</div>`;
   }
+
+  /** Whose names these are. VirusFix names other makers' products only to say what is on: no logo, and no word that sounds like a partnership or an approval. */
+  const legal = () => `<p class="legal">${P === "android" ? t("Android and Google Play Protect are trademarks of Google LLC. VirusFix OS is not affiliated with or endorsed by Google.", "Android et Google Play Protect sont des marques de Google LLC. VirusFix OS n'est ni affilié à Google, ni approuvé par Google.")
+    : t("Microsoft, Microsoft Defender and Windows are trademarks of the Microsoft group of companies. VirusFix OS is not affiliated with or endorsed by Microsoft.", "Microsoft, Microsoft Defender et Windows sont des marques du groupe Microsoft. VirusFix OS n'est ni affilié à Microsoft, ni approuvé par Microsoft.")} ${t("Other product names belong to their owners.", "Les autres noms de produits appartiennent à leurs propriétaires.")}</p>`;
 
   /** Opened by TechFix: "scan" starts the quick scan (the phone's app scan on Android), anything else shows Home. */
   function opened(w) {
@@ -58,12 +62,13 @@ window.VFTeam = (() => {
     const ok = PC ? await PC.partner("open", b.dataset.team) : LINK && LINK.open(b.dataset.team);
     if (!ok) { toast(t("TechFix could not be opened.", "TechFix n'a pas pu s'ouvrir.")); asked = 0; render(); }
   });
-  /** Takes the word that waits in the app, if any. It is given once, so only a page that is ready may take it. */
+  /** Takes the word that waits in the app, if any. It is given once, so only a page that is ready may take it.
+      Android can close the window and make it again just after that, which stops the scan: a page that opens within 10 seconds of the word starts it again. */
   let ready = false;
-  async function take() { try { const w = PC ? await PC.partner("pending") : LINK ? LINK.pending() : ""; if (typeof w === "string" && w) opened(w); } catch (_) {} }
+  async function take(first) { try { const w = PC ? await PC.partner("pending") : LINK ? LINK.pending() : ""; if (typeof w === "string" && w) { if (AND && w === "scan") localStorage.vfAsked = Date.now(); opened(w); } else if (first && AND && Date.now() - localStorage.vfAsked < 10000) opened("scan"); } catch (_) {} }
   window.MBPartnerTake = () => { if (ready) take(); }; // called by the Android app
   if (window.VFNative && window.VFNative.onPartner) window.VFNative.onPartner(window.MBPartnerTake);
-  window.addEventListener("load", () => setTimeout(() => { ready = true; take(); }, 400));
+  window.addEventListener("load", () => setTimeout(() => { ready = true; take(true); }, 400));
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { asked = 0; if (view === "home") setTimeout(load, 300); } });
-  return { card, _set: (a, b) => { av = a; tf = b; asked = Date.now(); } };
+  return { card, legal, _set: (a, b) => { av = a; tf = b; asked = Date.now(); } };
 })();

@@ -194,6 +194,7 @@
       "file": "VirusFixOS",
       "pkg": "com.martinb.virusfix",
       "desc": "Antivirus for PC and phone: scans, live protection, quarantine, spy app check, link and scam check.",
+      "legal": "Runs alongside Microsoft Defender. Microsoft, Microsoft Defender and Windows are trademarks of the Microsoft group of companies. Android is a trademark of Google LLC. VirusFix OS is not affiliated with or endorsed by Microsoft or Google. / Fonctionne à côté de Microsoft Defender. VirusFix OS n'est ni affilié à Microsoft ou à Google, ni approuvé par eux.",
       "factory": true,
       "source": { "local": "virusfix", "exclude": ["tests", "tools", "server", "android", "README.md"] },
       "electron": { "native": "native" },
