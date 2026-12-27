@@ -195,11 +195,12 @@ function release(id) { const e = S.quarantine.find((x) => x.id === id), r = Q.re
 // Versions up to 1.0.433 judged document shortcuts by their name alone, and later ones could misread a few. Every isolated
 // shortcut is read again with today's rules, whatever the reason given then; the harmless ones are never destroyed, and can go back without a question about each.
 async function recheck() {
+  const only = (x, c) => (x.codes || []).length > 0 && x.codes.every((k) => k === c); // a program under a document's name, and nothing else against it
   // Files a public list named by mistake: harmless, and what was learned from them is forgotten.
   for (const q of S.quarantine.filter((x) => sigs.good.has(x.hash))) { q.harmless = true; q.certain = false; if (q.code) S.antibodies = S.antibodies.filter((a) => a.key !== q.code); }
   S.antibodies = S.antibodies.filter((a) => !(a.kind === "file" && sigs.good.has(a.key)));
-  for (const q of S.quarantine.filter((x) => /\.lnk$/i.test(x.name) && !x.harmless)) {
-    const b = Q.peek(q.id, 1048576); if (!b) continue;
+  for (const q of S.quarantine.filter((x) => !x.harmless && (/\.lnk$/i.test(x.name) || only(x, "disguised")))) {
+    const b = Q.peek(q.id, 8 * 1048576); if (!b) continue;
     const v = await E.inspect(q.name, b, { hash: q.hash, sig: sigs.db }); if (!v.certain && (v.level === "ok" || v.level === "info")) { q.harmless = true; q.certain = false; S.antibodies = S.antibodies.filter((a) => a.kind !== "file" || a.key !== q.hash); }
   }
   save(); push();

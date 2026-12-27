@@ -295,9 +295,48 @@ function scanLnk(b, name, fake, out) {
   const l = parseLnk(b);
   if (!l) { out.push(fake ? { level: "danger", code: "doubleExt", detail: name } : { level: "warn", code: "shortcut" }); return; }
   const program = l.targets.find((x) => LAUNCHER.test(x)) || l.targets.find((x) => RUNNABLE_EXT.includes(ext(x)));
-  if (fake) { if (program || l.args) out.push({ level: "danger", code: "fakeShortcut", detail: ((program || l.targets[0] || "?").split(/[\\/]/).pop() + " " + l.args.replace(/\s+/g, " ")).trim().slice(0, 90) }); return; } // leads to a document or a folder: normal
+  const count = !program && l.targets.length && /^\d{1,3}$/.test(l.args); // Word adds a bare number to the shortcuts of its recovery folders: no command fits in it
+  if (fake) { if (program || (l.args && !count)) out.push({ level: "danger", code: "fakeShortcut", detail: ((program || l.targets[0] || "?").split(/[\\/]/).pop() + " " + l.args.replace(/\s+/g, " ")).trim().slice(0, 90) }); return; } // leads to a document or a folder: normal
   const usual = program && !LAUNCHER.test(program) && !SCRIPT_EXT.includes(ext(program)) && l.targets.some((x) => /^(?:[a-z]:\\program files(?: \(x86\))?|[a-z]:\\users\\[^\\]+\\appdata\\local\\programs|%programfiles(?:\(x86\))?%)\\/i.test(x));
   if ((program && !usual) || l.args && !usual || !l.targets.length) out.push({ level: "warn", code: "shortcut" });
+}
+
+/* ------------------------------ icon holders ------------------------------ */
+// Windows and installers keep a program's icons inside a tiny program, and Windows copies it under a picture's name
+// (AppData\Local\PlaceholderTileLogoFolder). InstallShield's holder is one instruction long: it returns 0. Neither the
+// folder nor the name counts: every byte that can run must be exactly that program, and the rest only icons.
+const HOLDER = "1bf45ed42d92a871c3873c8374749ae27f1cedc8faca675d7e2f932517c5e254", HOLDER_ASKS = "cc9cc992dbf799ec2f735b4c8cd7b9c138d8e8ded2fc67e1fab45d3aa9a116b3"; // SHA-256 of its three sections, and of its manifest
+const sha256 = (b) => require("crypto").createHash("sha256").update(b).digest("hex");
+function iconHolder(b, code = HOLDER, asks = HOLDER_ASKS) {
+  try {
+    if (b.length < 40960 || b.length > 8 * 1048576 || b.readUInt16LE(0) !== 0x5a4d) return false;
+    const pe = b.readUInt32LE(60), o = pe + 24, u = (x) => b.readUInt32LE(x);
+    if (pe > 1024 || u(pe) !== 0x4550 || b.readUInt16LE(pe + 4) !== 0x14c || b.readUInt16LE(pe + 6) !== 4 || b.readUInt16LE(pe + 20) !== 224 || b.readUInt16LE(pe + 22) & 0x2000) return false;
+    if (b.readUInt16LE(o) !== 0x10b || u(o + 16) !== 0x1005 || u(o + 28) !== 0x400000 || u(o + 32) !== 4096 || u(o + 36) !== 4096 || u(o + 92) !== 16) return false;
+    for (let i = 0; i < 16; i++) { const at = u(o + 96 + i * 8); if (![2, 4].includes(i) && at !== ({ 1: 0x5434, 12: 0x5000 }[i] || 0)) return false; } // no start-up callback, no .NET, nothing else loaded
+    const sec = [0, 1, 2, 3].map((i) => { const s = o + 224 + i * 40; return [u(s + 12), u(s + 16), u(s + 20), u(s + 36)]; }), rs = sec[3];
+    if (sec.slice(0, 3).some((s, i) => s.join() !== [[4096, 16384, 4096, 0x60000020], [20480, 4096, 20480, 0x40000040], [24576, 12288, 24576, 0xc0000040]][i].join())) return false;
+    if (rs[0] !== 36864 || rs[2] !== 36864 || rs[3] !== 0x40000040 || u(o + 112) !== 36864) return false;
+    const end = rs[2] + rs[1], cert = u(o + 128), clen = u(o + 132);
+    if (end > b.length || (clen ? cert !== end || cert + clen !== b.length || clen > 65536 : end !== b.length)) return false; // nothing added at the end but a signature
+    if (sha256(b.subarray(4096, 36864)) !== code) return false;
+    let icons = 0, left = 2000;
+    const walk = (at, depth, type) => {
+      const n = b.readUInt16LE(rs[2] + at + 12) + b.readUInt16LE(rs[2] + at + 14);
+      for (let i = 0; i < n; i++) {
+        if (left-- <= 0) return false;
+        const e = rs[2] + at + 16 + i * 8, id = u(e), to = u(e + 4), t = depth ? type : id;
+        if (to & 0x80000000) { if (depth > 1 || !walk(to & 0x7fffffff, depth + 1, t)) return false; continue; }
+        const from = u(rs[2] + to), size = u(rs[2] + to + 4), d = b.subarray(from, from + size); // same place in the file and in memory
+        if (from < rs[0] || from + size > end || d.length !== size) return false;
+        if (t === 3) { if (d.readUInt32BE(0) !== 0x89504e47 && d.readUInt32LE(0) !== 40) return false; icons++; }
+        else if (t === 24) { const s = d.toString("latin1"), a = s.indexOf("<assembly"), z = s.lastIndexOf("</assembly>"); if (a < 0 || z < a || size > 4096 || s.replace(/^\xef\xbb\xbf/, "").slice(0, 2) === "MZ" || sha256(d.subarray(a, z + 11)) !== asks) return false; }
+        else if (t !== 14 && t !== 16) return false;
+      }
+      return true;
+    };
+    return walk(0, 0, 0) && icons > 0;
+  } catch (_) { return false; }
 }
 
 /** Looks inside a downloaded file. Never runs anything. A normal installer (.exe/.msi) is NOT
@@ -307,7 +346,7 @@ function scanFile(name, buf) {
   // "facture.pdf.exe", right-to-left override ("cod.exe" shown as "exe.doc"), a document that is a program.
   if (/\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|txt|mp3|mp4|zip|rar)\.(exe|scr|com|bat|cmd|js|jse|vbs|vbe|hta|pif|cpl|msi|ps1)$/i.test(name)) out.push({ level: "danger", code: "doubleExt", detail: name });
   if (/[‮‭‏]/.test(name)) out.push({ level: "danger", code: "rtlo", detail: name });
-  if (["exe", "elf"].includes(kind) && !RUNNABLE_EXT.includes(e) && e !== "dll" && e !== "sys") out.push({ level: "danger", code: "disguised", detail: kind });
+  if (["exe", "elf"].includes(kind) && !RUNNABLE_EXT.includes(e) && e !== "dll" && e !== "sys" && !iconHolder(buf)) out.push({ level: "danger", code: "disguised", detail: kind });
   if (OFFICE_ZIP.includes(e) && kind !== "zip" && kind !== "ole") out.push({ level: kind === "other" ? "warn" : "danger", code: "mismatch", detail: kind });
   if (["js", "jse", "vbs", "vbe", "wsf", "hta"].includes(e)) out.push({ level: "warn", code: "script", detail: name });
   if (["iso", "img", "vhd", "vhdx"].includes(e)) out.push({ level: "info", code: "diskImage" });
@@ -339,4 +378,4 @@ const WALLET = [["btc", /^(bc1[a-z0-9]{25,62}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/
 function walletKind(text) { const t = String(text || "").trim(); if (t.length > 120) return null; for (const [k, re] of WALLET) if (re.test(t)) return k; return null; }
 
 
-module.exports = { checkLink, linksIn, checkText, siteOf, isKnownSite, scanFile, parseLnk, parseMotw, walletKind, worst, _test: { zipEntries, sniff } };
+module.exports = { checkLink, linksIn, checkText, siteOf, isKnownSite, scanFile, parseLnk, parseMotw, walletKind, worst, _test: { zipEntries, sniff, iconHolder } };

@@ -98,10 +98,14 @@ L 'vf budget.xlsx.lnk' ${q(path.join(docs, names[0]))} ''; L 'vf facture.pdf.lnk
     return `80 isolated in ${ms} ms`;
   });
   await test("a document shortcut isolated by an earlier version is found harmless and goes back; a disguised one stays", async () => {
-    const mk = (name, target) => { const h = Buffer.alloc(76), t = Buffer.from(target, "utf16le"), n = Buffer.alloc(2); h.writeUInt32LE(76, 0); Buffer.from("0114020000000000c000000000000046", "hex").copy(h, 4); h.writeUInt32LE(136, 20); n.writeUInt16LE(target.length); const p = path.join(tmp, name); fs.writeFileSync(p, Buffer.concat([h, n, t, Buffer.alloc(4)])); return p; };
+    const mk = (name, target, args) => { const h = Buffer.alloc(76), t = Buffer.from(target, "utf16le"), n = Buffer.alloc(2); h.writeUInt32LE(76, 0); Buffer.from("0114020000000000c000000000000046", "hex").copy(h, 4); h.writeUInt32LE(args ? 168 : 136, 20); n.writeUInt16LE(target.length); const p = path.join(tmp, name), a = args ? [Buffer.from([args.length, 0]), Buffer.from(args, "utf16le")] : []; fs.writeFileSync(p, Buffer.concat([h, n, t, ...a, Buffer.alloc(4)])); return p; };
     const good = mk("alpha-omega-repo.zip.lnk", "..\\alpha-omega-repo.zip"), evil = mk("vf-evil.zip.lnk", "..\\cmd.exe"), g = Q.put(good, { codes: ["doubleExt", "shortcut"], where: "scan" }), e = Q.put(evil, { codes: ["doubleExt", "shortcut"], where: "scan" }); g.certain = e.certain = true;
     // One that a later version misread by its name, and whose copy was then recognised: both go back too.
     const h = Q.put(mk("Explorer guide.docx.lnk", "..\\Explorer guide.docx"), { codes: ["vaccine", "fakeShortcut"], where: "scan" }); h.certain = true; shield.addAntibody("file", h.hash, h.name);
+    // Word's own recovery shortcut carries a bare number; a program under a picture's name stays locked unless it is an exact, empty icon holder.
+    const w = Q.put(mk("Questionnaire.docx.lnk", "..\\Questionnaire.docx", "0"), { codes: ["doubleExt"], where: "scan" }), img = path.join(tmp, "vf-tile.png"); fs.copyFileSync(process.execPath, img); fs.truncateSync(img, 65536);
+    const i = Q.put(img, { codes: ["disguised"], where: "scan" }); w.certain = i.certain = true;
+    await recheck(); must(w.harmless && !w.certain, "Word's shortcut was not recognised"); must(!i.harmless && i.certain, "a program under a picture's name was cleared"); Q.remove(w.id); Q.remove(i.id);
     await recheck(); must(h.harmless && !S.antibodies.some((a) => a.key === h.hash), "the misread one was not recognised"); Q.remove(h.id); must(g.harmless && !g.certain, "not recognised"); must(!e.harmless && e.certain, "a disguised one was cleared"); setProof(async () => false); const r = await OPS["restore-many"]({ harmless: true }); setProof(async () => true); must(r.n === 1 && fs.existsSync(good) && !fs.existsSync(evil), JSON.stringify(r)); Q.remove(e.id);
   });
   await test("a helper file the public list named by mistake: never locked away, found harmless if it was, and forgotten", async () => {
