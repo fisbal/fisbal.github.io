@@ -27,6 +27,7 @@ function lnk(o) {
   const h = Buffer.alloc(76), out = [h], u16 = (n) => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; }, str = (s) => Buffer.concat([u16(s.length), Buffer.from(s, "utf16le")]); let f = 128;
   h.writeUInt32LE(76, 0); Buffer.from("0114020000000000c000000000000046", "hex").copy(h, 4);
   if (o.item) { f |= 1; const name = Buffer.from(o.item + "\0", "latin1"), it = Buffer.concat([u16(14 + name.length), Buffer.from([0x32, 0]), Buffer.alloc(10), name]); out.push(u16(it.length + 2), it, u16(0)); }
+  if (o.web) { f |= 1; const u = Buffer.from(o.web + "\0", "utf16le"), it = Buffer.concat([u16(8 + u.length), Buffer.from([0x61, 0x80, 0, 0, 0, 0]), u]); out.push(u16(it.length + 2), it, u16(0)); }
   if (o.base) { f |= 2; const b = Buffer.from(o.base + "\0\0", "latin1"), l = Buffer.alloc(28); l.writeUInt32LE(28 + b.length, 0); l.writeUInt32LE(28, 4); l.writeUInt32LE(1, 8); l.writeUInt32LE(28, 16); l.writeUInt32LE(28 + b.length - 1, 24); out.push(l, b); }
   if (o.rel) { f |= 8; out.push(str(o.rel)); } if (o.args) { f |= 32; out.push(str(o.args)); }
   if (o.env) { f |= 512; const e = Buffer.alloc(788); e.writeUInt32LE(788, 0); e.writeUInt32LE(0xa0000001, 4); e.write(o.env, 8, "latin1"); e.write(o.env, 268, "utf16le"); out.push(e); }
@@ -85,6 +86,10 @@ const TF = require("../../factory/electron/shield-rules.js"); // TechFix's shiel
     const T = "C:\\Users\\marti\\Documents\\", look = async (name, o) => { const v = await E.inspect(name, lnk(o), {}), S = (l) => l.filter((f) => /hortcut|doubleExt/.test(f.code)).map((f) => f.code + f.level).join();
       assert.strictEqual(S(TF.scanFile(name, lnk(o)).findings), S(v.findings), "TechFix judges " + name + " the same way"); return v.findings.filter((f) => f.level !== "info").map((f) => f.code).join(","); };
     for (const n of ["annexe 2023.xlsx", "Avis de cotisation2022.pdf", "alpha-omega-repo.zip", "Autobiographie.docx", "photo.jpg"]) { assert.strictEqual(await look(n + ".lnk", { base: T + n }), "", n); assert.strictEqual(await look(n + ".lnk", { item: n }), "", n); assert.strictEqual(await look(n + ".lnk", { rel: "..\\Documents\\" + n }), "", n); }
+    // A document opened online, and documents whose own name begins with the name of a Windows tool.
+    assert.strictEqual(await look("Lettre.docx.lnk", { web: "https://contoso-my.sharepoint.com/personal/m/Documents/Lettre%20au%20juge.docx" }), ""); assert.strictEqual(await look("Lettre.docx.lnk", { web: "https://onedrive.live.com/" }), "");
+    for (const n of ["Explorer guide.docx", "cmd notes.pdf", "Curl et bash.txt"]) assert.strictEqual(await look(n + ".lnk", { base: T + n }), "", n);
+    for (const o of [{ web: "https://evil.com/facture.hta" }, { web: "https://evil.com/a%2Ejs" }, { base: "C:\\Windows\\System32\\cmd" }, { rel: "cmd" }]) assert(/fakeShortcut/.test(await look("facture.pdf.lnk", o)), JSON.stringify(o));
     const PS = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
     for (const o of [{ base: PS, args: "-w hidden -c calc" }, { item: "powershell.exe" }, { env: "%SystemRoot%\\System32\\cmd.exe", args: "/c start x" }, { rel: "..\\..\\mshta.exe" }, { base: T + "facture.pdf", env: PS }, { base: T + "facture.pdf", item: "cmd.exe" }, { base: "E:\\hidden\\payload.js" }, { base: "E:\\payload.scr" }, { base: PS + "." }, { base: T + "facture.pdf", args: "/c something" }]) assert(/fakeShortcut/.test(await look("facture.pdf.lnk", o)), JSON.stringify(o));
     assert(/doubleExt/.test(codes(await E.inspect("facture.pdf.lnk", Buffer.from("MZ not a shortcut"), {})).join()));

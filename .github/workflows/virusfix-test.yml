@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node virusfix/tests/engine.test.js && node virusfix/tests/team.test.js
+      - run: node virusfix/tests/engine.test.js && node virusfix/tests/team.test.js && node virusfix/tests/startup.test.js
       - run: node virusfix/tests/simulations.test.js && node virusfix/tests/model.test.js
       - name: The account server (its real function and SQL, on a small Postgres)
         run: |

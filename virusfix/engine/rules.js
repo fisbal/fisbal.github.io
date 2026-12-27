@@ -321,7 +321,8 @@ function scanOle(text, name, out) {
 /* ------------------------------ Windows shortcuts ------------------------------ */
 // Windows itself writes "invoice.pdf.lnk" in its Recent folder each time a document is opened, so the name proves
 // nothing. What counts is where the shortcut leads. Format: Microsoft's open specification [MS-SHLLINK].
-const LAUNCHER = /(?:^|[\\/"\s])(?:powershell(?:_ise)?|pwsh|cmd|mshta|wscript|cscript|rundll32|regsvr32|msiexec|conhost|bash|wsl|curl|certutil|bitsadmin|forfiles|msbuild|installutil|regasm|wmic|ftp|hh|scriptrunner|pcalua|explorer)(?:\.exe)?(?=$|["\s])/i;
+// The word alone only counts as the whole name: "cmd", but not "Explorer guide.docx".
+const LAUNCHER = /(?:^|[\\/"\s])(?:powershell(?:_ise)?|pwsh|cmd|mshta|wscript|cscript|rundll32|regsvr32|msiexec|conhost|bash|wsl|curl|certutil|bitsadmin|forfiles|msbuild|installutil|regasm|wmic|ftp|hh|scriptrunner|pcalua|explorer)\.exe(?=$|["\s])|(?:^|[\\/])"?(?:powershell(?:_ise)?|pwsh|cmd|mshta|wscript|cscript|rundll32|regsvr32|msiexec|conhost|bash|wsl|curl|certutil|bitsadmin|forfiles|msbuild|installutil|regasm|wmic|ftp|hh|scriptrunner|pcalua|explorer)"?$/i;
 /** { targets: every place the file names as its target, args } or null when it is not a real shortcut. */
 function parseLnk(b) {
   try {
@@ -335,7 +336,8 @@ function parseLnk(b) {
       if (last && (b[last + 2] & 0x70) === 0x30 && size > 16) {
         add(z(last + 14, !!(b[last + 2] & 4), last + size));
         for (let k = last + 14; k + 8 < last + size; k++) if (b.readUInt32LE(k) === 0xbeef0004) { const v = b.readUInt16LE(k - 2), at = k - 4 + (v >= 9 ? 46 : v >= 8 ? 42 : v >= 7 ? 38 : 20); add(z(at, true, last + size)); break; } // its long name
-      } else if (last) { const raw = b.toString("latin1", last, last + size).replace(/([\x20-\x7e])\0/g, "$1"), m = raw.match(/[\w :\\.()-]{1,200}\.(?:exe|com|scr|bat|cmd|ps1|vbs|js|hta|dll|msi|pif|cpl)\b/i); if (m) add(m[0]); }
+      } else if (last) { const raw = b.toString("latin1", last, last + size).replace(/([\x20-\x7e])\0/g, "$1"), web = (b[last + 2] & 0x70) === 0x60 && /https?:\/\/[^\s"<>\x00-\x1f\x7f-\xff]+/i.exec(raw); let at = ""; if (web) try { at = decodeURIComponent(new URL(web[0]).pathname); } catch (_) {} // a document online: what is asked for there, not the site's ".com"
+        if (at.length > 1) add(at); const m = !at && raw.match(/[\w :\\.()-]{1,200}\.(?:exe|com|scr|bat|cmd|ps1|vbs|js|hta|dll|msi|pif|cpl)\b/i); if (m) add(m[0]); }
       p = end;
     }
     if (has(2)) {

@@ -100,7 +100,9 @@ L 'vf budget.xlsx.lnk' ${q(path.join(docs, names[0]))} ''; L 'vf facture.pdf.lnk
   await test("a document shortcut isolated by an earlier version is found harmless and goes back; a disguised one stays", async () => {
     const mk = (name, target) => { const h = Buffer.alloc(76), t = Buffer.from(target, "utf16le"), n = Buffer.alloc(2); h.writeUInt32LE(76, 0); Buffer.from("0114020000000000c000000000000046", "hex").copy(h, 4); h.writeUInt32LE(136, 20); n.writeUInt16LE(target.length); const p = path.join(tmp, name); fs.writeFileSync(p, Buffer.concat([h, n, t, Buffer.alloc(4)])); return p; };
     const good = mk("alpha-omega-repo.zip.lnk", "..\\alpha-omega-repo.zip"), evil = mk("vf-evil.zip.lnk", "..\\cmd.exe"), g = Q.put(good, { codes: ["doubleExt", "shortcut"], where: "scan" }), e = Q.put(evil, { codes: ["doubleExt", "shortcut"], where: "scan" }); g.certain = e.certain = true;
-    await recheck(); must(g.harmless && !g.certain, "not recognised"); must(!e.harmless && e.certain, "a disguised one was cleared"); setProof(async () => false); const r = await OPS["restore-many"]({ harmless: true }); setProof(async () => true); must(r.n === 1 && fs.existsSync(good) && !fs.existsSync(evil), JSON.stringify(r)); Q.remove(e.id);
+    // One that a later version misread by its name, and whose copy was then recognised: both go back too.
+    const h = Q.put(mk("Explorer guide.docx.lnk", "..\\Explorer guide.docx"), { codes: ["vaccine", "fakeShortcut"], where: "scan" }); h.certain = true; shield.addAntibody("file", h.hash, h.name);
+    await recheck(); must(h.harmless && !S.antibodies.some((a) => a.key === h.hash), "the misread one was not recognised"); Q.remove(h.id); must(g.harmless && !g.certain, "not recognised"); must(!e.harmless && e.certain, "a disguised one was cleared"); setProof(async () => false); const r = await OPS["restore-many"]({ harmless: true }); setProof(async () => true); must(r.n === 1 && fs.existsSync(good) && !fs.existsSync(evil), JSON.stringify(r)); Q.remove(e.id);
   });
   await test("a helper file the public list named by mistake: never locked away, found harmless if it was, and forgotten", async () => {
     const { judge } = require("./scanner.js"), p = path.join(tmp, "elevate.exe"), body = Buffer.concat([Buffer.from("MZ"), crypto.randomBytes(5000)]); fs.writeFileSync(p, body);
@@ -148,6 +150,28 @@ L 'vf budget.xlsx.lnk' ${q(path.join(docs, names[0]))} ''; L 'vf facture.pdf.lnk
       await run("reg.exe", ["add", K, "/v", "VFTest", "/d", "C:\\Users\\Public\\x.exe", "/f"]); await shield.startupTick();
       const e = S.events.find((x) => x.kind === "startup" && x.item.name === "VFTest"); must(e && e.level === "danger", JSON.stringify(e)); const r = await OPS["remove-startup"]({ id: e.id }); must(r.ok, "not removed");
       must((await run("reg.exe", ["query", K, "/v", "VFTest"])).code !== 0, "still in the registry");
+    });
+    await test("start-up: a part of Windows that comes and goes is quiet, a stranger is announced once", async () => {
+      const { ps } = require("./util.js"), ST = D.startup, told = (re) => S.events.filter((e) => e.kind === "startup" && re.test(e.item.name)), clear = () => { S.events = S.events.filter((e) => e.kind !== "startup"); }; clear();
+      const xml = (id) => `<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers><LogonTrigger/></Triggers><Settings><Enabled>true</Enabled></Settings><Actions><ComHandler><ClassId>${id}</ClassId></ComHandler></Actions></Task>`;
+      const add = (name, id) => ps(`Register-ScheduledTask -TaskPath '\\VFTest\\' -TaskName '${name}-{${crypto.randomUUID()}}' -Xml '${xml(id)}' -Force | Out-Null`, 60000);
+      // Which classes of Windows' own tasks can be proved here, and one that lives in the person's own part of the registry.
+      const ids = [...new Set((await ps("Get-ScheduledTask | ForEach-Object { $_.Actions } | Where-Object { $_.ClassId } | ForEach-Object { $_.ClassId }", 60000)).out.match(/\{[0-9A-Fa-f-]{36}\}/g) || [])], own = [];
+      for (const id of ids.slice(0, 12)) if (/@@OWN/.test((await ps(ST.proofPs({ kind: "tasks", cmd: "COM " + id }), 60000)).out)) own.push(id);
+      must(own.length, "none of Windows' own classes could be proved: " + ids.length);
+      const mine = "{" + crypto.randomUUID() + "}", taken = own[0];
+      await ps(`New-Item 'HKCU:\\Software\\Classes\\CLSID\\${mine}\\InprocServer32' -Force -Value "$env:SystemRoot\\System32\\shell32.dll" | Out-Null; Set-Service Spooler -StartupType Manual; sc.exe create VFTestSvc binPath= 'C:\\Program Files\\VFTest\\a.exe' start= auto`, 60000);
+      const state = (v) => ps(`Set-Service Spooler -StartupType ${v}; Set-Service VFTestSvc -StartupType ${v}; sc.exe config TrustedInstaller start= ${v === "Manual" ? "demand" : "auto"}`, 60000);
+      try {
+        await state("Manual"); S.baseline = null; await shield.startupTick(); must(S.baseline, "no baseline");
+        for (let i = 0; i < 2; i++) { await add("VFWin", own[0]); await add("VFOther", mine); await state("Automatic"); await shield.startupTick(); must(Object.keys(S.baseline.items).some((k) => /Spooler$/.test(k)), "the change was not seen"); await state("Manual"); await shield.startupTick(); }
+        const quiet = told(/Spooler|TrustedInstaller|^VFWin/), svc = told(/VFTestSvc/), com = told(/^VFOther/); must(!quiet.length, "announced: " + quiet.map((e) => e.item.name + " " + e.item.cmd)); must(svc.length === 1, "stranger service announced " + svc.length); must(com.length === 1, "stranger task announced " + com.length);
+        // The same class, once the person's own registry says something else about it: no longer proved.
+        await ps(`New-Item 'HKCU:\\Software\\Classes\\CLSID\\${taken}\\InprocServer32' -Force -Value 'C:\\x.dll' | Out-Null`, 30000); must(!/@@OWN/.test((await ps(ST.proofPs({ kind: "tasks", cmd: "COM " + taken }), 60000)).out), "a class replaced for this person was trusted");
+        const pk = (await ps(String.raw`$p = Get-ChildItem 'Registry::HKEY_CLASSES_ROOT\PackagedCom\Package'; foreach ($q in $p) { Get-ChildItem ('Registry::' + $q.Name + '\Class') | Select-Object -First 1 | ForEach-Object { $q.PSChildName + '|' + $_.PSChildName } }`, 60000)).out.trim().split(/\s*\r?\n/).filter(Boolean), seen = [];
+        for (const l of pk.slice(0, 25)) { const [n, id] = l.split("|"); if (/^\{[0-9a-f-]{36}\}$/i.test(id)) seen.push(n.split("_")[0] + (/@@OWN/.test((await ps(ST.proofPs({ kind: "tasks", cmd: "COM " + id }), 60000)).out) ? "=Windows" : "=no")); }
+        return `${own.length} of ${Math.min(12, ids.length)} task classes proved; packages: ${seen.join(", ") || "none here"}`;
+      } finally { await ps(`Get-ScheduledTask -TaskPath '\\VFTest\\' | Unregister-ScheduledTask -Confirm:$false; Remove-Item 'HKCU:\\Software\\Classes\\CLSID\\${mine}','HKCU:\\Software\\Classes\\CLSID\\${taken}' -Recurse -Force; sc.exe delete VFTestSvc; Set-Service Spooler -StartupType Automatic; sc.exe config TrustedInstaller start= demand`, 60000); clear(); }
     });
     await test("a program suspected for its build is cleared by its publisher, and only then", async () => {
       const N = require("./scanner.js"), { Model } = require("../engine/model.js"), was = Model.prototype.judge, c = { sig: null, allow: new Set(), vaccine: () => false }; must(N.hasModel(), "the model is not in the installed app");
