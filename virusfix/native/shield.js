@@ -262,47 +262,17 @@ async function usbTick() {
 }
 
 /* ------------------------------ 4. start-up and tampering (from the base) ------------------------------ */
-const WATCH_PS = String.raw`
-$o = @{ run = @(); startup = @(); tasks = @(); services = @() }
-foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run','HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce','HKLM:\Software\Microsoft\Windows\CurrentVersion\Run','HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run')) {
-  $p = Get-ItemProperty -Path $k
-  if ($p) { foreach ($n in $p.PSObject.Properties) { if ($n.Name -notmatch '^PS') { $o.run += @{ key = $k; name = [string]$n.Name; cmd = [string]$n.Value } } } }
-}
-foreach ($d in @([Environment]::GetFolderPath('Startup'), [Environment]::GetFolderPath('CommonStartup'))) {
-  Get-ChildItem -LiteralPath $d -File | Where-Object { $_.Name -ne 'desktop.ini' } | ForEach-Object { $o.startup += @{ dir = $d; name = $_.Name; cmd = $_.FullName } }
-}
-Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\*' -and $_.State -ne 'Disabled' } | Select-Object -First 200 | ForEach-Object {
-  $a = $_.Actions | Select-Object -First 1
-  $o.tasks += @{ name = [string]$_.TaskName; path = [string]$_.TaskPath; cmd = ([string]$a.Execute + ' ' + [string]$a.Arguments).Trim() }
-}
-Get-CimInstance Win32_Service | Where-Object { $_.StartMode -eq 'Auto' -and $_.PathName -and $_.PathName -notmatch '\\Windows\\(system32|SysWOW64)\\(svchost|lsass|services)' } | Select-Object -First 300 | ForEach-Object {
-  $o.services += @{ name = [string]$_.Name; cmd = [string]$_.PathName }
-}
-$h = "$env:SystemRoot\System32\drivers\etc\hosts"
-$o.hosts = @(Get-Content -LiteralPath $h | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^#' })
-$is = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
-$o.proxy = @{ on = [int]$is.ProxyEnable; server = [string]$is.ProxyServer; pac = [string]$is.AutoConfigURL }
-$m = Get-MpComputerStatus
-if ($m) { $o.defender = @{ rt = [bool]$m.RealTimeProtectionEnabled; mode = [string]$m.AMRunningMode; tamper = [bool]$m.IsTamperProtected } }
-'@@TF ' + ($o | ConvertTo-Json -Depth 4 -Compress)`;
-const SUSPECT_CMD = /\\(appdata\\local\\temp|temp|downloads|users\\public|programdata\\[^\\]+\.exe)\\|-enc(odedcommand)?\s|frombase64string|mshta(\.exe)?\s|wscript|cscript|rundll32(\.exe)?\s+[^,]*\\(appdata|temp|users\\public)|regsvr32.*\/i:http|bitsadmin|certutil.*-urlcache|powershell.*(iwr|invoke-webrequest|downloadstring|-w(indowstyle)?\s+hidden)/i;
-const itemKey = (kind, x) => kind + "|" + (x.key || x.dir || x.path || "") + "|" + x.name;
+let ST = null; // factory/electron/startup.js
 let partner = null; // factory/electron/partner.js
 async function startupTick() {
-  const r = await ps(WATCH_PS, 120000);
-  const i = r.out.lastIndexOf("@@TF "); if (i < 0) return;
-  let d; try { d = JSON.parse(r.out.slice(i + 5)); } catch (_) { return; }
-  const arr = (x) => (Array.isArray(x) ? x : x ? [x] : []);
-  S.startupCommands = ["run", "startup", "tasks", "services"].flatMap((k) => arr(d[k]).map((x) => x.cmd)).filter(Boolean).slice(0, 600);
-  const now = { items: {}, hosts: arr(d.hosts), proxy: d.proxy || {}, defender: d.defender || null };
-  for (const kind of ["run", "startup", "tasks", "services"]) for (const x of arr(d[kind])) now.items[itemKey(kind, x)] = { kind, name: x.name, cmd: x.cmd, where: x.key || x.dir || x.path || "" };
+  if (!ST) return;
+  const now = ST.read((await ps(ST.WATCH_PS, 120000)).out); if (!now) return;
+  S.startupCommands = Object.values(now.items).map((x) => x.cmd).filter(Boolean).slice(0, 600);
   const base = S.baseline;
   if (!base) { S.baseline = now; save(); return; } // first look: what's there now is the normal state
-  const fresh = Object.keys(now.items).filter((k) => !base.items[k]);
-  for (const k of fresh.slice(0, 10)) {
-    const it = now.items[k];
+  for (const { key: k, item: it, suspect } of await ST.news(base, now, S.events, ps)) {
     const friend = !!(partner && partner.isPartnerStartup(it.cmd)); // TechFix, word for word: noted, no alarm
-    const level = friend ? "info" : SUSPECT_CMD.test(it.cmd || "") ? "danger" : "warn";
+    const level = friend ? "info" : suspect ? "danger" : "warn";
     event(level, "startup", { item: it, key: k, removable: it.kind === "run" && /^HKCU/.test(it.where) || it.kind === "startup" && !/ProgramData/i.test(it.where) });
     if (!friend) notify(tx("startTitle"), it.name, "st:" + k);
   }
@@ -382,9 +352,9 @@ function start() {
   if (S.layers.programs) startGuard();
 }
 module.exports = {
-  init(state, helpers) { S = state; H = helpers; }, friend(p) { partner = p || null; },
+  init(state, helpers) { S = state; H = helpers; }, friend(p, startup) { partner = p || null; ST = startup || null; },
   start, stop, checkUrl, hostListed, refreshFeed, addAntibody, removeStartup, recopy, inspectFile, guardCheck, startupTick,
   running: () => running, feed: () => (meta ? { count: meta.count, updated: meta.updated, sources: meta.sources } : null),
   layers: WIN ? ["downloads", "clipboard", "usb", "startup", "programs", "trap"] : MAC ? ["downloads", "clipboard"] : [],
-  _test: { hostKeys, clipboardTick, usbTick, WATCH_PS, SUSPECT_CMD, SHARED_HOST, REMOTE }
+  _test: { hostKeys, clipboardTick, usbTick, SHARED_HOST, REMOTE }
 };

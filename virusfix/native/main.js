@@ -192,15 +192,16 @@ async function undo() {
 }
 /** Puts one isolated file back and remembers it is trusted. */
 function release(id) { const e = S.quarantine.find((x) => x.id === id), r = Q.restore(id); if (r.ok) { S.allow = [...new Set([...S.allow, r.hash])]; S.antibodies = S.antibodies.filter((a) => a.key !== r.hash && a.key !== (e && e.code)); } return r; }
-// Versions up to 1.0.433 judged document shortcuts by their name alone. Those already isolated are read again with
-// today's rules; the harmless ones are never destroyed, and can go back without a question about each.
+// Versions up to 1.0.433 judged document shortcuts by their name alone, and later ones could misread a few. Every isolated
+// shortcut is read again with today's rules, whatever the reason given then; the harmless ones are never destroyed, and can go back without a question about each.
 async function recheck() {
+  const only = (x, c) => (x.codes || []).length > 0 && x.codes.every((k) => k === c); // a program under a document's name, and nothing else against it
   // Files a public list named by mistake: harmless, and what was learned from them is forgotten.
   for (const q of S.quarantine.filter((x) => sigs.good.has(x.hash))) { q.harmless = true; q.certain = false; if (q.code) S.antibodies = S.antibodies.filter((a) => a.key !== q.code); }
   S.antibodies = S.antibodies.filter((a) => !(a.kind === "file" && sigs.good.has(a.key)));
-  for (const q of S.quarantine.filter((x) => /\.lnk$/i.test(x.name) && !x.harmless && (x.codes || []).includes("doubleExt") && x.codes.every((c) => /^(doubleExt|shortcut|s[A-Z]\w+)$/.test(c)))) {
-    const b = Q.peek(q.id, 1048576); if (!b) continue;
-    const v = await E.inspect(q.name, b, { hash: q.hash, sig: sigs.db }); if (!v.certain && (v.level === "ok" || v.level === "info")) { q.harmless = true; q.certain = false; }
+  for (const q of S.quarantine.filter((x) => !x.harmless && (/\.lnk$/i.test(x.name) || only(x, "disguised")))) {
+    const b = Q.peek(q.id, 8 * 1048576); if (!b) continue;
+    const v = await E.inspect(q.name, b, { hash: q.hash, sig: sigs.db }); if (!v.certain && (v.level === "ok" || v.level === "info")) { q.harmless = true; q.certain = false; S.antibodies = S.antibodies.filter((a) => a.kind !== "file" || a.key !== q.hash); }
   }
   save(); push();
 }
@@ -299,7 +300,7 @@ async function vpnCall(op, p) {
 
 function init(deps) {
   D = deps; load();
-  shield.friend(D.partner);
+  shield.friend(D.partner, D.startup);
   antivirus.init(S, { save, event, notify });
   const store = { get: () => S.quarantine, set: (v) => { S.quarantine = v; saveNow(); } }; // the key of an isolated file is saved at once
   Q = new Quarantine(path.join(dir(), "quarantine"), store);
