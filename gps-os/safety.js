@@ -193,7 +193,7 @@ function open() {
   render(); drawTrail(); hospitals().then(() => U.open && renderPlaces());
 }
 function close() { U.open = false; panel.hidden = true; fab.classList.remove('active'); document.body.classList.remove('safeOn'); drawTrail(); }
-window.gpsSafety = { open, close, plusCode };
+window.gpsSafety = { open, close, plusCode, aim, hospitals: () => hospitals(), back: takeMeBack, trail: () => (T.pts.length > 1 ? trailLen() : 0) };
 
 function message() {
   const b = P.best; if (!b) return '';

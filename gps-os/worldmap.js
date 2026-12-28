@@ -405,6 +405,12 @@ async function nearest(ll) {
   let best = null, bd = .15; for (const f of await loadNames()) { if (Math.abs(f.y - ll.lat) > .01) continue; const d = km([ll.lng, ll.lat], [f.x, f.y]); if (d < bd) { bd = d; best = f; } } return best;
 }
 
+// the closest place of one kind (police, hospital, hotel) on the saved maps, however far the map on screen reaches
+async function closest(ok, ll, max) {
+  let best = null, bd = max; for (const f of await loadNames()) { if (f.l !== 'poi' || !ok(f.c) || Math.abs(f.y - ll[1]) > max / 110) continue; const d = km(ll, [f.x, f.y]); if (d < bd) { bd = d; best = f; } }
+  return best && { n: best.n, c: best.c, at: [best.x, best.y] };
+}
+
 /* ---- the panel ---- */
 box.innerHTML = `
   <p id="wmHead"></p>
@@ -492,6 +498,6 @@ conn?.addEventListener?.('change', () => { nudge = false; if (blocked() === 'cel
 setInterval(() => { if ((S.nav || S.free) && !tripGo) { halt(); $('wmAsk')?.remove(); } else work(); }, 60e3);
 Promise.all(['countries', 'streets'].map(f => fetch(`world/${f}.json`).then(r => r.json()))).then(([a, b]) => { lands = a; small = b; names = null; labels(); if (landStreets().some(i => reg[i])) setTimeout(() => { if (!S.nav) loadNames(); }, 12000); }).catch(() => {}).finally(() => setTimeout(async () => { try { await navigator.storage?.persist?.(); } catch {} work(); }, store.get('packs', null) ? 8000 : 4000));
 labels();
-Object.assign(window.gpsWorld, { saved: streetsAt, gapWarn, tripLine, tripShown, search, nearest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
+Object.assign(window.gpsWorld, { saved: streetsAt, gapWarn, tripLine, tripShown, search, nearest, closest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
 }
 })();
