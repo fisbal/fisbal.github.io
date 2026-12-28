@@ -931,27 +931,58 @@ function laneGeom() { // the route moved sideways into its lane, point by point 
   R.arc = null; if (R.bends && R.raw && R.cum && window.gpsLanes?.ready && window.gpsRoads3d?.on) for (const b of R.bends) try { bendArc(R, b); } catch (e) { console.warn('turn', e); }
 }
 /* Through a junction the line is one clean curve from the lane you leave to the lane you enter (it used to follow the
-   middle of the roads and swing out sideways). Only where the real lanes are known. */
-function bendArc(R, b) {
+   middle of the roads and swing out sideways). Only where the real lanes are known. A short road between two bends (a
+   driveway, a split entrance) is looked at in smaller and smaller pieces: one curve never skips a piece of road, and a
+   curve that leaves the road is not used (it cut across the grass between two entrances). */
+function bendArc(R, b) { for (const s of [14, 8, 5]) if (bendTry(R, b, s)) return; soften(R, b); }
+// no such curve fits: the line keeps to its lane, with the corner itself rounded a little
+function soften(R, b) {
+  const l = R.lane, cum = R.cum, n = l.length, out = [];
+  let i0 = b.i, i1 = b.i; while (i0 > 1 && b.at - cum[i0] < 12) i0--; while (i1 < n - 2 && cum[i1] - b.at < 30) i1++;
+  const at = (i, d) => { const x = Math.max(cum[0], Math.min(cum[n - 1], cum[i] + d)); let j = i; if (d < 0) while (j > 0 && cum[j] > x) j--; else while (j < n - 2 && cum[j + 1] < x) j++;
+    const f = Math.min(1, (x - cum[j]) / ((cum[j + 1] - cum[j]) || 1)); return [l[j][0] + (l[j + 1][0] - l[j][0]) * f, l[j][1] + (l[j + 1][1] - l[j][1]) * f]; };
+  for (let i = i0; i <= i1 && i < n - 1; i++) { if (R.arc && (R.arc[i] || R.arc[i - 1])) { out.push(l[i]); continue; }
+    const w = Math.min(3, cum[i] - cum[i0], cum[i1] - cum[i]), P = [-w, -w / 2, 0, w / 2, w].map(d => at(i, d)); out.push([0, 1].map(q => P.reduce((s, p) => s + p[q], 0) / 5)); }
+  out.forEach((p, j) => { l[i0 + j] = p; });
+}
+function bendTry(R, b, st) { // st: how many metres of straight road it takes to say that the bend is over
   const c = R.geometry.coordinates, cum = R.cum, n = c.length, k = Math.cos(c[b.i][1] * Math.PI / 180) * 111320, ky = 110540, o = c[b.i];
   const M = p => [(p[0] - o[0]) * k, (p[1] - o[1]) * ky], turn = (a, z) => Math.abs(((z - a + 540) % 360) - 180);
   const back = (i, d) => { let j = i; while (j > 0 && cum[i] - cum[j] < d) j--; return j; }, on = (i, d) => { let j = i; while (j < n - 1 && cum[j] - cum[i] < d) j++; return j; };
   const s0 = back(b.i, 14), way = gBrg(c[back(s0, 10)], c[s0]); if (s0 < 2) return;
   let a = s0; while (a < n - 2 && cum[a] < b.at + 45 && turn(way, gBrg(c[a], c[on(a, 3)])) < 12) a++; if (cum[a] >= b.at + 45) return; // the bend starts
-  let z = a; while (z < n - 2 && cum[z] - cum[a] < 60 && !(turn(way, gBrg(c[z], c[on(z, 4)])) > 35 && turn(gBrg(c[z], c[on(z, 4)]), gBrg(c[on(z, 4)], c[on(z, 14)])) < 8)) z++; if (cum[z] - cum[a] >= 60) return; // and ends
-  const out = gBrg(c[z], c[on(z, 10)]), T = turn(way, out); if (T < 35 || T > 150) return;
+  let z = a; while (z < n - 2 && cum[z] - cum[a] < 60 && !(turn(way, gBrg(c[z], c[on(z, 4)])) > 35 && turn(gBrg(c[z], c[on(z, st < 8 ? 2 : 4)]), gBrg(c[on(z, st < 8 ? 2 : 4)], c[on(z, st)])) < 8)) z++; if (cum[z] - cum[a] >= 60) return; // and ends
+  const out = gBrg(c[z], c[on(z, Math.min(10, st))]), T = turn(way, out); if (T < 35 || T > 150) return;
   const offAt = (i, st) => { for (let j = i, q = 0; j > 0 && j < n && q < 12; j += st, q++) if (R.raw[j] != null) return R.raw[j]; return null; };
   const oa = offAt(back(a, 3), -1), oz = offAt(on(z, 3), 1); if (oa == null || oz == null) return;
   const dir = h => [Math.sin(h * Math.PI / 180), Math.cos(h * Math.PI / 180)], u = dir(way), v = dir(out), A = M(keepRight(c[back(a, 1)], way, oa)), B = M(keepRight(c[on(z, 1)], out, oz));
   const den = u[0] * v[1] - u[1] * v[0], t = ((B[0] - A[0]) * v[1] - (B[1] - A[1]) * v[0]) / den, X = [A[0] + u[0] * t, A[1] + u[1] * t]; if (Math.hypot(X[0], X[1]) > 45) return; // where the two lanes cross
   const r = b.left ? 10 : 6, dot = (p, w) => (p[0] - X[0]) * w[0] + (p[1] - X[1]) * w[1];
-  let i0 = back(a, 13), i1 = on(z, 13); while (i0 > 0 && b.at - cum[i0] < 60 && dot(M(R.lane[i0]), u) > -r - 1) i0--; while (i1 < n - 1 && cum[i1] - b.at < 90 && dot(M(R.lane[i1]), v) < r + 1) i1++;
+  let i0 = back(a, 13), i1 = on(z, Math.min(13, st)); while (i0 > 0 && b.at - cum[i0] < 60 && dot(M(R.lane[i0]), u) > -r - 1) i0--; while (i1 < n - 1 && cum[i1] - b.at < 90 && dot(M(R.lane[i1]), v) < r + 1) i1++;
   if (dot(M(R.lane[i0]), u) > -r || dot(M(R.lane[i1]), v) < r || (R.arc && R.arc[i0])) return;
   const Q = [M(R.lane[i0])]; for (let j = 0; j <= 14; j++) { const f = j / 14, g = 1 - f; Q.push([0, 1].map(d => g * g * (X[d] - u[d] * r) + 2 * f * g * X[d] + f * f * (X[d] + v[d] * r))); } Q.push(M(R.lane[i1]));
+  // the curve stays on the road: never farther from the planned way than the lane itself plus the corner a car cuts, and
+  // before and after the corner it keeps to its own lane (it does not run straight on through the next bend)
+  const P = []; for (let i = Math.max(0, i0 - 3); i <= Math.min(n - 1, i1 + 3); i++) P.push(M(c[i]));
+  const lo = Math.min(oa, oz) - 1.4, hi = Math.max(oa, oz) + 1.4, max = Math.max(Math.abs(oa), Math.abs(oz)) + 2.5;
+  for (let j = 1; j < Q.length; j++) for (let f = 0, leg = j === 1 || j === Q.length - 1; f < 1; f += leg ? .1 : .5) {
+    const x = beside([Q[j - 1][0] + (Q[j][0] - Q[j - 1][0]) * f, Q[j - 1][1] + (Q[j][1] - Q[j - 1][1]) * f], P);
+    if (Math.abs(x) > max || (leg && (x < lo || x > hi))) return;
+  }
   const L = [0]; for (let j = 1; j < Q.length; j++) L.push(L[j - 1] + Math.hypot(Q[j][0] - Q[j - 1][0], Q[j][1] - Q[j - 1][1]));
   R.arc = R.arc || new Uint8Array(n);
   for (let i = i0, j = 0; i <= i1; i++) { const d = (cum[i] - cum[i0]) / (cum[i1] - cum[i0]) * L[L.length - 1]; while (j < Q.length - 2 && L[j + 1] < d) j++; const f = (d - L[j]) / ((L[j + 1] - L[j]) || 1);
     R.lane[i] = [o[0] + (Q[j][0] + (Q[j + 1][0] - Q[j][0]) * f) / k, o[1] + (Q[j][1] + (Q[j + 1][1] - Q[j][1]) * f) / ky]; if (i < i1) R.arc[i] = 1; }
+  return true;
+}
+// how many metres p is to the right of the line l (left: below zero), both already in metres
+function beside(p, l) {
+  let m = Infinity, side = 1;
+  for (let i = 1; i < l.length; i++) {
+    const a = l[i - 1], x = l[i][0] - a[0], y = l[i][1] - a[1], q = x * x + y * y, px = p[0] - a[0], py = p[1] - a[1], t = q ? Math.max(0, Math.min(1, (px * x + py * y) / q)) : 0, d = Math.hypot(x * t - px, y * t - py);
+    if (d < m) { m = d; side = px * y - py * x < 0 ? -1 : 1; }
+  }
+  return m * side;
 }
 // where the car drives when it is at `on` between route points i and i+1: on that curve, else in its lane beside the route
 function inLane(on, brg, i) {
