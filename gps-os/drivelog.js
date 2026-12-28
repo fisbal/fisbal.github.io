@@ -48,7 +48,7 @@
     persist();
     const d = new Date(), pad = n => String(n).padStart(2, '0');
     const name = `gps-os-drive-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(LOG)], { type: 'application/json' })); a.download = name;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...LOG, laneTest: window.gpsLaneCam?.log() })], { type: 'application/json' })); a.download = name;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
     const st = document.getElementById('driveLogStatus');
     if (st) st.textContent = gpsL(`Saved ${name} (${LOG.fixes.length} GPS points) to your Downloads. Send it in the chat.`, `${name} (${LOG.fixes.length} points GPS) est dans vos Téléchargements. Envoyez-le dans la conversation.`);
