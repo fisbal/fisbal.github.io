@@ -236,7 +236,7 @@ const EV = () => window.gpsEV;
 async function searchEv(origin) {
   const E = EV(), pts = T.ctx === 'route' ? routeAhead(4000) : null, f = await E?.find(pts, origin);
   if (!f) { const near = T.ctx === 'route' ? routeAhead() : null; return { items: await searchOsm('ev', near, origin), info: '' }; } // rest of the world
-  return { items: f.items, info: '' };
+  return { items: f.items, info: f.items.length || !pts ? '' : L('No station right on this route. Try Around me or At destination.', 'Aucune borne sur ce trajet. Essayez Autour de moi ou À destination.') };
 }
 async function liveEv(gen) { // which ones are available now: asked after the list is on the screen
   const E = EV(); if (!E || E.state() !== 'on' || !T.items.every(it => it.ev)) return;
@@ -249,27 +249,28 @@ async function liveEv(gen) { // which ones are available now: asked after the li
   render(); draw(); if (E.cfg.free) frame();
 }
 const EVS = { free: ['Available', 'Disponible', 'ok'], busy: ['All in use', 'Tout occupé', 'no'], down: ['Out of service', 'Hors service', 'no'], unknown: ['Not known now', 'Inconnu en ce moment', 'muted'] };
-const evKw = it => Math.max(0, ...it.plugs.filter(p => EV().cfg.plug === 'any' || p.k === EV().cfg.plug).map(p => p.kw));
-const evFast = it => it.plugs.some(p => EV().isFast(p) && (EV().cfg.plug === 'any' || p.k === EV().cfg.plug));
+const evKw = it => Math.max(0, ...Object.values(EV().live(it)?.by || {}).map(b => b.kw), ...it.plugs.filter(EV().mine).map(p => p.kw));
+const evFast = it => it.plugs.some(p => EV().isFast(p) && EV().mine(p));
 function evLine(it) {
   const E = EV(), v = E.live(it), bits = [], n = k => E.PLUG[k] || L('Ordinary outlet', 'Prise ordinaire');
   let first = '';
-  if (v) { const s = EVS[v.s]; first = `<em class="${s[2]}">${L(s[0], s[1])}</em>` + (v.s === 'unknown' ? '' : ' · ' + Object.entries(v.by).map(([k, b]) => { const all = b.free + b.busy + b.down + b.unk; return all ? `${esc(n(k))} ${b.free}/${all}` : ''; }).filter(Boolean).join(' · ')) + '<br>'; }
+  if (v) { const s = EVS[v.s]; first = `<em class="${s[2]}">${L(s[0], s[1])}</em>` + (v.s === 'unknown' ? '' : ' · ' + Object.entries(v.by).map(([k, b]) => { const all = b.free + b.busy + b.down + b.unk; return all ? `${b.free} ${L('of', 'sur')} ${all} ${esc(n(k))}` : ''; }).filter(Boolean).join(' · ')) + '<br>'; }
   else if (E.state() === 'on' && !it.down && !T.live && T.asking !== it.id) first = `<em class="muted">${it.asked ? L('Not known now', 'Inconnu en ce moment') : L('Tap to check if it is available', 'Touchez pour vérifier si elle est disponible')}</em><br>`;
   else if (it.down) first = `<em class="no">${L('Reported not working', 'Signalée en panne')}</em><br>`;
   const by = {}; for (const p of it.plugs) { const b = by[p.k] ??= { q: 0, kw: 0 }; b.q += p.q; b.kw = Math.max(b.kw, p.kw); }
-  for (const k in by) bits.push(`${by[k].q ? by[k].q + ' × ' : ''}${esc(n(k))}${by[k].kw ? ` ${by[k].kw} kW` : ''}`);
-  if (it.cost) bits.push(it.cost === 'Free' ? `<em class="ok">${L('No charge', 'Gratuit')}</em>` : esc(it.id === T.sel ? it.cost : it.cost.split(';')[0].slice(0, 36)));
+  // TomTom's count and power are fresher than the list's: where it answers, only its numbers are shown
+  for (const k in by) { const b = v?.s !== 'unknown' && v?.by[k === 't' ? 'n' : k], kw = b?.kw || by[k].kw; if (b && !kw) continue; bits.push(`${!b && by[k].q ? by[k].q + ' × ' : ''}${esc(n(k))}${kw ? ` ${kw} kW` : ''}`); }
+  const pr = E.price(it), cost = `<br><b class="evPrice${pr?.free ? ' ok' : pr ? '' : ' no'}">${pr ? esc(pr.t) : L('Price not known', 'Prix inconnu')}</b>`;
   if (it.net && !it.name.toLowerCase().includes(it.net.toLowerCase())) bits.push(esc(it.net));
   let more = '';
   if (it.id === T.sel) {
-    const m = []; if (it.addr) m.push(esc(it.addr)); if (it.hours) m.push(it.hours === '24' ? L('Open 24 hours', 'Ouvert 24 h') : esc(it.hours));
+    const m = []; if (pr?.more) m.push(esc(pr.more)); else if (!pr) m.push(L('the price is on the station or in the network\'s app', 'le prix est sur la borne ou dans l’appli du réseau')); if (it.addr) m.push(esc(it.addr)); if (it.hours) m.push(it.hours === '24' ? L('Open 24 hours', 'Ouvert 24 h') : esc(it.hours));
     if (it.card) m.push(L('Needs the network\'s app or card', 'Appli ou carte du réseau nécessaire'));
     m.push(v ? L('Checked at ', 'Vérifié à ') + new Date(v.t).toLocaleTimeString(L([], 'fr-CA'), { hour: '2-digit', minute: '2-digit' }) + ' (TomTom)' : E.state() === 'on' && T.asking !== it.id ? L('This station does not share if it is available', 'Cette station ne dit pas si elle est disponible') : '');
     if (it.seen) m.push(L('Last confirmed ', 'Confirmée en ') + new Date(2000 + Math.floor(it.seen / 12), it.seen % 12, 1).toLocaleDateString(L('en-CA', 'fr-CA'), { month: 'long', year: 'numeric' }));
     more = '<br>' + m.filter(Boolean).join(' · ');
   }
-  return first + bits.join(' · ') + more;
+  return first + bits.join(' · ') + cost + more;
 }
 function evInfo() { // the line above the list: what is known about "available now", and why not
   const E = EV(); if (!E || !T.items.length || !T.items[0].ev) return '';
@@ -444,6 +445,7 @@ function open(cat) {
   $('layerMenu').hidden = true;
   if (cat) T.cat = cat;
   T.ctx = S.route && (S.nav || cat === 'ev') ? 'route' : 'here';
+  if (T.cat === 'ev' && T.ctx === 'route' && (routeAhead()?.at(-1).cum || 0) < 10000) T.ctx = 'here'; // a short trip: the stations around are what helps
   if (T.cat === 'park' && S.route && !S.nav) T.ctx = 'dest';
   setCat(T.cat);
 }
@@ -512,7 +514,7 @@ function renderOpts() {
     for (const b of o.querySelectorAll('.npSubs [data-v]')) b.addEventListener('click', () => { T.sub = b.dataset.v; renderOpts(); render(); draw(); frame(); });
   } else if (T.cat === 'ev' && EV()) {
     const E = EV(), c = E.cfg; c.fast = T.evFast ?? T.ctx === 'route'; // on a trip, slow plugs are of little use unless asked for
-    o.innerHTML = `<div class="npSubs"><button class="chip ${c.free ? 'on' : ''}" data-e="free">${L('Available now', 'Disponible')}</button><button class="chip ${c.fast ? 'on' : ''}" data-e="fast">${L('Fast only', 'Rapide seulement')}</button>${Object.entries(E.PLUG).filter(([k]) => k !== 'w').map(([k, t]) => `<button class="chip ${c.plug === k ? 'on' : ''}" data-p="${k}">${esc(t)}</button>`).join('')}</div>`;
+    o.innerHTML = `<div class="npSubs"><button class="chip ${c.free ? 'on' : ''}" data-e="free">${L('Available now', 'Disponible')}</button><button class="chip ${c.fast ? 'on' : ''}" data-e="fast">${L('Fast only', 'Rapide seulement')}</button>${Object.entries(E.PLUG).filter(([k]) => !/[tw]/.test(k)).map(([k, t]) => `<button class="chip ${c.plug === k ? 'on' : ''}" data-p="${k}">${esc(t)}</button>`).join('')}</div>`;
     for (const b of o.querySelectorAll('[data-p]')) b.addEventListener('click', () => { E.setPlug(c.plug === b.dataset.p ? 'any' : b.dataset.p); renderOpts(); search(); });
     o.querySelector('[data-e=fast]').addEventListener('click', () => { c.fast = !c.fast; T.evFast = c.fast; renderOpts(); search(); });
     o.querySelector('[data-e=free]').addEventListener('click', () => { c.free = !c.free; if (c.free && E.state() === 'nokey') { c.free = false; toast(L('Add the free TomTom key first: it tells which stations are available.', 'Ajoutez d\'abord la clé TomTom gratuite : elle dit quelles stations sont disponibles.'), 6000); } renderOpts(); search(); });
@@ -562,6 +564,7 @@ function detailLine(it) {
   return bits.join(' · ');
 }
 function where(it) {
+  if (T.ctx === 'route' && it.along != null && it.off > it.along) return `${fmtD(it.off)} ${L('off route', 'du trajet')}`;
   if (T.ctx === 'route' && it.along != null) return `${fmtD(it.along)} ${L('ahead', 'devant')}${it.off > 150 ? ` · ${fmtD(it.off)} ${L('off route', 'du trajet')}` : ''}`;
   return fmtD(it.dist) + (T.ctx === 'dest' ? L(' from destination', ' de la destination') : '');
 }
@@ -587,6 +590,7 @@ function actions(it) {
   const t = it.tags || {}, nav = S.nav && S.route?.dest;
   return `<div class="btnrow npAct">${nav ? `<button class="primary" data-a="stop">${L('Add as a stop', 'Ajouter un arrêt')}</button>` : `<button class="primary" data-a="go">${L('Go', 'Y aller')}</button>`}
     ${t.phone || t['contact:phone'] ? `<a class="ghost btnlike" href="tel:${esc((t.phone || t['contact:phone']).split(';')[0].replace(/\s/g, ''))}">${L('Call', 'Appeler')}</a>` : ''}
+    ${it.ev && EV().price(it)?.url ? `<a class="ghost btnlike" target="_blank" rel="noopener" href="${esc(EV().price(it).url)}">${L('Price list', 'Tarifs')}</a>` : ''}
     ${/^https?:\/\//i.test(t.website || t['contact:website'] || '') ? `<a class="ghost btnlike" target="_blank" rel="noopener" href="${esc(t.website || t['contact:website'])}">${L('Website', 'Site web')}</a>` : ''}</div>`;
 }
 function bindActions() {

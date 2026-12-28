@@ -9,9 +9,16 @@ const IN = process.argv[2], OUT = process.argv[3] || new URL('../../gps-os/world
 const ref = JSON.parse(fs.readFileSync(path.join(IN, 'data/referencedata.json')));
 const NET = { 90: 'Circuit électrique', 89: 'FLO', 23: 'Tesla', 3534: 'Tesla', 1: '', 45: '' };
 const ops = Object.fromEntries(ref.Operators.map(o => [o.ID, NET[o.ID] ?? (/unknown|business owner/i.test(o.Title) ? '' : o.Title.replace(/ \((US|CA|Canada|USA)\)$/i, ''))]));
-// j = J1772, c = CCS, n = Tesla / NACS, m = CHAdeMO, w = ordinary outlet (slow)
+// j = J1772, c = CCS, n = Tesla / NACS, m = CHAdeMO, t = Tesla wall charger of a hotel or shop (slow), w = ordinary outlet (slow)
 const KIND = { 1: 'j', 32: 'c', 33: 'c', 27: 'n', 30: 'n', 8: 'n', 2: 'm', 9: 'w', 22: 'w', 11: 'w', 10: 'w', 14: 'w', 15: 'w', 1042: 'w' };
-const cut = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
+// some French names were saved with broken accents ("H‚àö¬•tel" = "Hôtel"): old Mac letters read as UTF-8, once or twice
+const mac = new TextDecoder('macintosh'), back = new Map(Array.from({ length: 256 }, (_, i) => [mac.decode(new Uint8Array([i])), i]));
+function mend(s) {
+  for (let i = 0; i < 3 && /[√‚]/.test(s); i++) { const b = [...s].map(c => back.get(c)); if (b.includes(undefined)) break; try { s = new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(b)); } catch { break; } }
+  if (/Ã./.test(s)) { const t = Buffer.from(s, 'latin1').toString(); if (!t.includes('\uFFFD')) s = t; }
+  return s;
+}
+const cut = (s, n) => mend(String(s || '')).replace(/\s+/g, ' ').trim().slice(0, n);
 const hav = (a, b) => Math.hypot((b.x - a.x) * Math.cos(a.y * Math.PI / 180) * 111320, (b.y - a.y) * 110540);
 const month = d => d ? (+d.slice(0, 4) - 2000) * 12 + +d.slice(5, 7) - 1 : 0;
 for (const cc of ['CA', 'US']) {
@@ -29,7 +36,8 @@ for (const cc of ['CA', 'US']) {
     if (p.DataProviderID === 2 && t < last - 24) { no('gone from the official list'); continue; }
     const plugs = {};
     for (const c of p.Connections || []) {
-      const k = KIND[c.ConnectionTypeID]; if (!k) continue;
+      let k = KIND[c.ConnectionTypeID]; if (!k) continue;
+      if (k === 'n' && (/destination/i.test(a.Title || '') || (c.PowerKW > 0 && c.PowerKW <= 25))) k = 't';
       const kw = /estimate/i.test(c.Comments || '') || !(c.PowerKW > 0) || c.PowerKW > 1200 ? 0 : Math.round(c.PowerKW);
       const key = k + ':' + kw; plugs[key] = (plugs[key] || 0) + Math.max(1, Math.min(200, c.Quantity || 1));
     }

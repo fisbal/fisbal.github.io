@@ -845,3 +845,9 @@ body.nearOn #scout,body.safeOn #scout,body.plOn #scout,body.wxOn #scout,body.nea
 .bsRow.wait{opacity:.6}
 @media (max-width:379px){.scFoot{gap:6px}.scPad button{width:42px}.scFoot .scGo,.scFoot .scMe{font-size:13px;padding:0 5px}}
 @media (max-width:349px){.scFoot{flex-wrap:wrap}.scPad{flex:1 1 100%}.scPad button{flex:1}.scRow{min-height:52px}.scRow button{min-height:50px}}
+
+/* panels lie over the map's buttons: solid, so nothing shows through the text */
+#nearPanel,#plPanel,#plSet,#safePanel,#wxPanel,#layerMenu{background:light-dark(#fff,#14181f)}
+body.neon #nearPanel,body.neon #plPanel,body.neon #plSet,body.neon #safePanel,body.neon #wxPanel,body.neon #layerMenu{background:#080c1a}
+.npMain b.evPrice{display:inline;font-size:15px;font-weight:800}
+.npMain b.evPrice.ok{color:var(--green)}.npMain b.evPrice.no{font-size:13px;font-weight:600;color:var(--muted)}
