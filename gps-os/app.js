@@ -152,7 +152,7 @@ function decorate() {
   if (S.route) { if (!S.route.lane) laneGeom(); setRouteData(S.route.trip ? { type: 'LineString', coordinates: [] } : { type: 'LineString', coordinates: S.route.lane }); }
 }
 
-/* Close-to-reality roads for the driving view: asphalt at its real width (metres, not pixels), white edge lines,
+/* Close-to-reality roads for the driving view: asphalt at its real width (metres, not pixels),
    dashed lane lines and a yellow centre line on two-way roads, the way roads really look from a car. */
 // road widths in metres per class: [two-way road, one carriageway of a divided road]. Each class gets its own
 // layers so widths stay zoom-only (exact on the GPU), and divided roads are drawn as two narrower carriageways.
@@ -160,7 +160,7 @@ const ROAD_W = [[['motorway', 'trunk'], 14, 11.5], [['primary'], 13, 7.5], [['se
 const RAMP_W = 6; // a one-way ramp or slip road: one lane with narrow shoulders, whatever the class of the road it serves (same in roads3d.js)
 const metres = m => ['interpolate', ['exponential', 2], ['zoom'], 14, m * 0.28, 22, m * 0.28 * 256]; // ground metres → pixels (512 px tiles, ~43° lat)
 const mark = m => ['interpolate', ['exponential', 2], ['zoom'], 14, 0.7, 22, m * 0.28 * 256]; // painted lines: never thinner than ~1 px
-/* Close-to-reality roads for the driving view: asphalt at its real width, kerbs, white edge lines,
+/* Close-to-reality roads for the driving view: asphalt at its real width, kerbs,
    dashed lane lines and a yellow centre line on two-way roads, the way roads really look from a car. */
 function ensureDriveRoads() {
   if (S.style === 'satellite' || S.style === 'hybrid' || map.getLayer('drv-asphalt-0-1')) return;
@@ -181,8 +181,8 @@ function ensureDriveRoads() {
   const V = [{ i: 4, cls: ROAD_W.flatMap(r => r[0]), w: RAMP_W, dir: RAMP, two: false, ramp: true }]; ROAD_W.forEach(([cls, w2, w1], i) => { V.push({ i, cls, w: w2, dir: TWO, two: true }); V.push({ i, cls, w: w1, dir: ONE, two: false }); });
   const key = v => v.ramp ? 'ramp' : `${v.i}-${v.two ? 2 : 1}`;
   const cap = v => (!v.two || v.w <= 8 ? 'round' : 'butt'); // round ends close the hairline cracks where two pieces of road meet in a bend; wide two-way roads keep flat ends, a round one would poke out past the street they end on
-  // Painted like a real road and drawn in passes, so crossings stay clean: soft kerb → white edge band → asphalt on top.
-  // Because every road's asphalt covers every road's edge band, edge lines stop at junctions instead of cutting across them.
+  // Painted like a real road and drawn in passes, so crossings stay clean: soft kerb, then asphalt on top.
+  // No lines along the edges: Martin found them extra lines that make the map heavy (2026-12-28).
   // Roadside, under everything: concrete sidewalks and footpaths, then a grass verge and gravel edge along highways.
   const walk = (id, w, col) => add({ id, type: 'line', source: src, 'source-layer': 'transportation', minzoom: 12,
     filter: ['all', ['==', ['get', 'class'], 'path'], ['!=', ['get', 'brunnel'], 'tunnel'], ['match', ['get', 'subclass'], ['footway', 'sidewalk', 'pedestrian', 'path', 'steps', 'crossing'], true, false]],
@@ -192,13 +192,11 @@ function ensureDriveRoads() {
     L('drv-verge-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0b1a1a' : '#c9dcae', 'line-opacity': fade(0.9), 'line-width': metres(v.w + 9) });
     L('drv-gravel-' + key(v), v.cls, v.dir, { 'line-color': N ? '#101626' : '#b9b3a6', 'line-opacity': fade(1), 'line-width': metres(v.w + 3.4) });
   });
-  // kerb / paved shoulder: highways keep 1 m of asphalt outside the white edge line, like real paved shoulders
+  // kerb / paved shoulder: highways keep 1 m of asphalt outside the lanes, like real paved shoulders
   V.forEach(v => L('drv-kerb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : v.i === 0 ? '#3f434a' : '#d5d1c8', 'line-opacity': fade(1), 'line-width': metres(v.w + (v.i === 0 ? 2 : 1.2)) }, cap(v)));
-  const band = w => ['interpolate', ['exponential', 2], ['zoom'], 14, w * 0.28 + 1.1, 22, (w + 0.5) * 0.28 * 256];
   // curb face: a thin shadow line where the kerb drops to the road, so curbs read as raised
   V.filter(v => v.i > 0).forEach(v => L('drv-curb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : '#9c978c', 'line-opacity': fade(1), 'line-width': metres(v.w + 0.35) }, cap(v)));
-  V.forEach(v => L('drv-edge-' + key(v), v.cls, v.dir, { 'line-color': N ? '#4fd8ff' : '#f7f7f3', 'line-opacity': fade(N ? 0.8 : 1), 'line-width': band(v.w - 0.9) }, cap(v)));
-  V.forEach(v => L('drv-asphalt-' + key(v), v.cls, v.dir, { 'line-color': N ? '#161d2e' : v.i === 0 ? '#3f434a' : '#474c54', 'line-opacity': fade(1), 'line-width': metres(v.w - 0.9) }, cap(v)));
+  V.forEach(v => L('drv-asphalt-' + key(v), v.cls, v.dir, { 'line-color': N ? '#161d2e' : v.i === 0 ? '#3f434a' : '#474c54', 'line-opacity': fade(1), 'line-width': metres(v.w) }, cap(v)));
   // divided highways: concrete median barrier along the left edge (light top, shadowed side)
   V.filter(v => v.i === 0 && !v.two).forEach(v => {
     L('drv-barrier-s-' + key(v), v.cls, v.dir, { 'line-color': N ? '#22304f' : '#8e8b85', 'line-opacity': fade(1), 'line-width': metres(0.7), 'line-offset': metres(-(v.w / 2 + 0.75)) });
@@ -366,6 +364,8 @@ const DASH = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.
 let dashStep = -1;
 function flow(ts) {
   // each step makes the map redraw, so slower devices get still dashes and the loop only runs while a route is up
+  // stopping for the drive: back to the plain dashes, some of the steps leave a dot between two dashes
+  if (S.nav && dashStep > 0 && map.getLayer('route-flow')) { dashStep = 0; map.setPaintProperty('route-flow', 'line-dasharray', DASH[0]); }
   if (!S.route || lite() || S.nav) return void setTimeout(() => requestAnimationFrame(flow), 500);
   const n = Math.floor(ts / 60) % DASH.length;
   if (n !== dashStep && S.route && map.getLayer('route-flow') && !matchMedia('(prefers-reduced-motion: reduce)').matches) { dashStep = n; map.setPaintProperty('route-flow', 'line-dasharray', DASH[n]); }
