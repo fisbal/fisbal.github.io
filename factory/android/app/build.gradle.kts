@@ -34,7 +34,7 @@ android {
         manifestPlaceholders["mbFgEnabled"] = prop("mbFgEnabled", "false")
     }
 
-    // Family key kept with the template so every new APK installs over the previous one and keeps the app's data.
+    // First family key. It is public: factory/sign_apk.py signs the finished APK again with the private one (secret FAMILY_KEY).
     signingConfigs {
         create("family") {
             storeFile = file(prop("mbStoreFile", "../keys/martinb.jks"))

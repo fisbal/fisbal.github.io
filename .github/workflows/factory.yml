@@ -136,6 +136,15 @@ jobs:
             echo "::error title=Android build (${{ matrix.app }})::$MSG"
             exit 1
           fi
+      # Every app without a key of its own (VirusFix has one) gets the private family key; see factory/sign_apk.py.
+      - name: Sign with the private family key
+        env:
+          FAMILY_KEY: ${{ matrix.app != 'virusfix' && secrets.FAMILY_KEY || '' }}
+        run: |
+          if python3 -c "import json,sys;sys.exit(any(a['id']=='${{ matrix.app }}' and a.get('signSecret') for a in json.load(open('apps.json'))['apps']))"; then
+            APK=build-android/app/build/outputs/apk/release/app-release.apk
+            python3 factory/sign_apk.py $APK signed.apk && mv signed.apk $APK
+          fi
       - name: Name the APK
         run: |
           FILE=$(python3 -c "import json;print(json.load(open('src/meta.json'))['file'])")

@@ -26,18 +26,16 @@ jobs:
         run: |
           curl -sSfL -o old.apk "https://github.com/${{ github.repository }}/releases/download/gps-os-latest/GPSOS.apk"
           python3 - <<'PY'
-          import sys, os, subprocess, base64
+          import sys, os, subprocess, base64, hashlib
           sys.path.insert(0, "factory")
           import sign_apk as s
           env = dict(os.environ, OLD=s.old_password())
-          # "old" as published today; once the apps have moved, the same test starts from the old key again
-          for n in ("new", "fake"):
-              subprocess.run(["keytool", "-genkeypair", "-keystore", n + ".p12", "-storetype", "PKCS12", "-storepass", "throwaway", "-alias", "family", "-keyalg", "RSA", "-keysize", "4096", "-validity", "100", "-dname", "CN=" + n], check=True)
-              subprocess.run([s.tool(), "rotate", "--out", n + ".lineage", "--old-signer", "--ks", "factory/android/keys/martinb.jks", "--ks-key-alias", "martinb", "--ks-pass", "env:OLD",
-                              "--new-signer", "--ks", n + ".p12", "--ks-key-alias", "family", "--ks-pass", "pass:throwaway"], check=True, env=env)
+          # the published app may already have moved: the test always starts from the old key
           subprocess.run([s.tool(), "sign", "--ks", "factory/android/keys/martinb.jks", "--ks-key-alias", "martinb", "--ks-pass", "env:OLD", "old.apk"], check=True, env=env)
           for n in ("new", "fake"):
-              s.sign("old.apk", n + ".apk", "throwaway:" + base64.b64encode(open(n + ".p12", "rb").read()).decode(), n + ".lineage")
+              subprocess.run(["keytool", "-genkeypair", "-keystore", n + ".p12", "-storetype", "PKCS12", "-storepass", "throwaway", "-alias", "family", "-keyalg", "RSA", "-keysize", "4096", "-validity", "100", "-dname", "CN=" + n], check=True)
+              cert = subprocess.run(["keytool", "-exportcert", "-keystore", n + ".p12", "-storepass", "throwaway", "-alias", "family"], check=True, capture_output=True).stdout
+              s.sign("old.apk", n + ".apk", "throwaway:" + base64.b64encode(open(n + ".p12", "rb").read()).decode(), hashlib.sha256(cert).hexdigest())
           PY
           ls -la *.apk
       - name: Allow the emulator to use hardware acceleration
@@ -52,3 +50,15 @@ jobs:
           profile: pixel_2
           disable-animations: true
           script: bash .github/scripts/key-change-test.sh $(python3 -c "import json;print([a for a in json.load(open('apps.json'))['apps'] if a['id']=='gps-os'][0]['pkg'])")
+
+  real:
+    # The real private key, from the repository secret: does it match the fingerprint in the repository? Nothing is published.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          FAMILY_KEY: ${{ secrets.FAMILY_KEY }}
+        run: |
+          if [ -z "$FAMILY_KEY" ] || [ ! -s factory/android/keys/family.sha256 ]; then echo "::error::FAMILY_KEY or family.sha256 is missing: do not merge yet"; exit 1; fi
+          curl -sSfL -o old.apk "https://github.com/${{ github.repository }}/releases/download/hub-latest/$(python3 -c "import json;print([a for a in json.load(open('apps.json'))['apps'] if a['id']=='hub'][0]['file'])").apk"
+          python3 factory/sign_apk.py old.apk new.apk && echo "::notice::the real key fits"
