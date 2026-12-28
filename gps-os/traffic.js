@@ -169,15 +169,24 @@ setInterval(() => {
   if (keys.length > 40000) for (const k of keys) if (learn[k][1] < 2) delete learn[k];
   store.set('learn', learn);
 }, 30000);
-/* The route server counts every road at 80% of its speed limit (its "speed_reduction"). Right in town, too slow in the open:
-   100 km/h highways are counted at 80, so Québec to Rimouski came out 40 minutes too long. Open-road steps get the limit back. */
+/* The route server counts every road at 80% of its speed limit (its "speed_reduction"). Too slow in the open:
+   100 km/h highways are counted at 80, so Québec to Rimouski came out 40 minutes too long. Open-road steps get the limit back.
+   Too fast in town: it counts almost no red lights, stop signs or slow corners. Two real drives (2026-12) took 1.26 and 1.36
+   times its town time, so town steps get 30% more, fading out between 50 and 61 km/h. */
+const paceFix = (v, town = 1.3) => v >= 17 ? 0.8 : v <= 14 ? town : town - (town - 1) * (v - 14) / 3;
+// routes planned on the device already count about 10% more than the server in town, and open roads right
+function townTime(r) {
+  if (!r || r._open || !r.legs) return r; r._open = true; let more = 0;
+  for (const l of r.legs) { let c = 0; for (const s of l.steps || []) { const v = s.duration > 0 ? s.distance / s.duration : 99; if (v < 17) { const x = s.duration * (paceFix(v, 1.18) - 1); s.duration += x; c += x; } } l.duration += c; more += c; }
+  r.duration += more; return r;
+}
 function openRoad(r) {
   if (!r || r._open || !r.legs) return r; r._open = true;
   let cut = 0;
   for (const l of r.legs) {
     let c = 0;
-    for (const s of l.steps || []) if (s.duration > 0 && s.distance / s.duration >= 17) { c += s.duration * 0.2; s.duration *= 0.8; }
-    const a = l.annotation; if (a?.duration) a.duration = a.duration.map((t, i) => t > 0 && a.distance[i] / t >= 17 ? t * 0.8 : t);
+    for (const s of l.steps || []) if (s.duration > 0) { const x = s.duration * (1 - paceFix(s.distance / s.duration)); c += x; s.duration -= x; }
+    const a = l.annotation; if (a?.duration) a.duration = a.duration.map((t, i) => t > 0 ? t * paceFix(a.distance[i] / t) : t);
     l.duration -= c; cut += c;
   }
   r.duration -= cut; return r;
@@ -197,7 +206,7 @@ function keylessTime(r) { // OSRM time, with your learned speeds where you have 
     for (let i = 0; i < a.distance.length; i++, j++) { // annotation i spans overview points j..j+1
       const dist = a.distance[i], base = a.duration[i], sp = dist / Math.max(base, 0.1), p = pts[Math.min(j, pts.length - 1)];
       const ls = p ? learned(p[0], p[1], d) : null;
-      if (ls) { any++; t += dist / Math.max(1.5, Math.min(ls, sp * 1.3)) - base; }
+      if (ls) { any++; t += dist / Math.max(1.5, Math.min(ls, sp * (sp < 15 ? 1.7 : 1.3))) - base; }
     }
   }
   return { time: t, learned: any };
@@ -249,8 +258,15 @@ async function osrm(pts, extra = '', via = null) { // via: direction and radius 
   const close = b != null && window.gpsStartNear, near = rads(close ? '30' : '');
   const ask = async q => (await fetch(`${OSRM}${pts.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(';')}?${OSRM_Q}${hav(pts[0], pts[pts.length - 1]) > FAR ? '' : EACH}${extra}${q}`, { signal: AbortSignal.timeout(12000) })).json();
   let j = await ask(brg + near); if (j.code !== 'Ok' && close) j = await ask(brgs('') + rads(''));
+  window.gpsTraffic.heard = Date.now();
   if (j.code !== 'Ok') throw new Error(j.message || j.code);
   return j;
+}
+// a route from the second server (places.js), given the same closures, road works and later checks as the others
+function dress(j) {
+  const routes = j.routes.map(r => { const h = hits(r.geometry.coordinates, qc.feats || []), block = h.filter(x => x.kind === 'closed').length * 3600;
+    return finish({ r, src: 'valhalla', hits: h, block, time: r.duration + block + h.reduce((s, x) => s + (x.kind === 'closed' ? 0 : x.pen), 0) }); });
+  return { code: 'Ok', routes, traffic: { live: false } };
 }
 // TomTom's traffic-optimal path, rebuilt on OSRM through 3 via points so turn-by-turn works the same
 async function guided(tb, n = 3) {
@@ -278,7 +294,7 @@ function trafficFeatures(c) {
   return f;
 }
 function finish(c) { // traffic time into the route itself, so every ETA in the app includes traffic
-  const r = c.r, base = r.duration, eta = Math.max(c.time - c.block, base * 0.6);
+  const r = c.r, base = r.duration, eta = Math.max(c.time - c.block, base * 0.45);
   const k = eta / (base || 1);
   if (!r._base) { r._base = base; for (const l of r.legs) for (const s of l.steps) s.duration *= k; r.duration = eta; }
   r.traffic = { delay: Math.max(0, Math.round(eta - (c.tt ? c.tt.base : base))), live: !!c.tt, works: c.hits.filter(h => h.kind !== 'closed').length, closedAvoided: c.avoided, closed: c.block > 0, src: c.src, features: trafficFeatures(c), learned: c.learned || 0 };
@@ -655,5 +671,5 @@ css.textContent = `#altBox{display:flex;flex-direction:column;gap:6px;margin:8px
 .tqPop b{display:block;margin-bottom:4px}.tqPop p{margin:0 0 6px;white-space:pre-line;font-size:13px}.tqPop small{color:#667}`;
 document.head.appendChild(css);
 
-window.gpsTraffic = { plan, openRoad, show, loadQC, _ask: ask, get live() { return !!cfg.key && cfg.keyOk !== false; } };
+window.gpsTraffic = { plan, openRoad, townTime, dress, heard: 0, show, loadQC, _ask: ask, get live() { return !!cfg.key && cfg.keyOk !== false; } };
 })();

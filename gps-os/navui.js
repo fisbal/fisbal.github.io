@@ -11,7 +11,7 @@ const fmtDist = m => m >= 1000 ? gpsDec((m / 1000).toFixed(m >= 10000 ? 0 : 1)) 
 const night = () => document.body.classList.contains('neon');
 const tr = (k, en) => (window.gpsI18n ? gpsI18n.t(k) : en);
 // OpenStreetMap Overpass: the main server first, then free public mirrors when it is busy (it often answers 429/504 at rush hour)
-const OVP = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const OVP = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 let ovpFirst = 0;
 async function ovp(q) {
   for (let n = 0; n < OVP.length; n++) {
@@ -304,10 +304,10 @@ async function lookupLimit(lat, lng) {
 function drawSpeed() {
   const S = window.gpsS; if (!S) return;
   const mph = SPD.limit?.mph, v = Math.max(0, (S.pos?.spd || 0) * (mph ? 2.23694 : 3.6));
-  $('hudSpdV').textContent = Math.round(v); $('hudSpdU').textContent = mph ? 'mph' : 'km/h';
+  $('hudSpdV').textContent = S.gpsLost ? '–' : Math.round(v); $('hudSpdU').textContent = mph ? 'mph' : 'km/h';
   const lim = SPD.limit?.n;
   $('hudLimit').hidden = !lim; if (lim) $('hudLimitV').textContent = lim;
-  const over = !!lim && v > lim + 4; $('hudSpd').classList.toggle('over', over);
+  const over = !!lim && !S.gpsLost && v > lim + 4; $('hudSpd').classList.toggle('over', over);
   if (over && Date.now() - AL.beepT > 30000) { AL.beepT = Date.now(); beep(false); }
 }
 function hav(a, b) { const R = 6371000, t = Math.PI / 180, dLa = (b[1] - a[1]) * t, dLo = (b[0] - a[0]) * t; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a[1] * t) * Math.cos(b[1] * t) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }

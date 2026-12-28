@@ -851,3 +851,9 @@ body.nearOn #scout,body.safeOn #scout,body.plOn #scout,body.wxOn #scout,body.nea
 body.neon #nearPanel,body.neon #plPanel,body.neon #plSet,body.neon #safePanel,body.neon #wxPanel,body.neon #layerMenu{background:#080c1a}
 .npMain b.evPrice{display:inline;font-size:15px;font-weight:800}
 .npMain b.evPrice.ok{color:var(--green)}.npMain b.evPrice.no{font-size:13px;font-weight:600;color:var(--muted)}
+/* no GPS signal: said plainly, in the place of the street name */
+#gpsLost{position:absolute;z-index:3;left:12px;bottom:calc(94px + var(--safe-b));display:flex;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 88px);background:#ffb400;color:#231700;font-weight:800;font-size:14px;line-height:1.2;padding:9px 14px 9px 11px;border-radius:999px;box-shadow:var(--shadow)}
+#gpsLost[hidden]{display:none}#gpsLost svg{width:22px;height:22px;flex:none}
+body.gpsLost #hudRoadChip{visibility:hidden}#hud.looking #gpsLost{bottom:calc(150px + var(--safe-b))}
+@media (min-width:760px){#gpsLost{left:50%;transform:translateX(-50%)}}
+@media (orientation:landscape) and (max-height:500px) and (min-width:560px){#gpsLost{left:calc((100vw + var(--lw) + 100px)/2);transform:translateX(-50%);bottom:calc(8px + var(--safe-b));font-size:13px;padding:7px 12px;max-width:calc(100vw - var(--lw) - 170px)}#hud.looking #gpsLost{bottom:calc(58px + var(--safe-b))}}
