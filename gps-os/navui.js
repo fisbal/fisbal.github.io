@@ -455,48 +455,33 @@ function setLayerData(id, feats, layers) {
   if (!feats.length) return;
   map.addSource(id, { type: 'geojson', data });
   layers().forEach(([l, before]) => { try { map.addLayer(l, before); } catch (e) { console.warn(e); } });
-  if (id === 'trees') window.gpsPerf?.dress();
 }
 function drawArrows() {
   setLayerData('lanearrows', laneArrows(), () => [[{ id: 'lanearrows', type: 'fill', source: 'lanearrows', minzoom: 14,
     paint: { 'fill-color': '#ffffff', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.95] } }]]);
 }
-// Real trees from OpenStreetMap (natural=tree, tree rows) along the route, drawn as 3D trunk + crown.
+// Real trees from OpenStreetMap (natural=tree, tree rows) along the route; nature.js draws them.
 async function loadTrees(L, req) {
-  const S = window.gpsS; if (!S?.route) return;
+  const S = window.gpsS; if (!S?.route || !window.gpsNature) return;
+  // Canada and Costa Rica are in the app already: ask the server only when the trip leaves them
+  if (S.route.geometry.coordinates.every((p, i) => i % 20 || gpsNature.covered(p[0], p[1]))) return;
   const q = `[out:json][timeout:25];(node(around:35,${L})[natural=tree];way(around:35,${L})[natural=tree_row];);out geom 6000;`;
   try {
     const j = await (await ovp(q)).json();
     if (req !== AL.req) return;
-    const pts = [];
+    const out = [];
     for (const e of j.elements || []) {
-      if (e.type === 'node') pts.push([e.lon, e.lat, e.id]);
+      if (e.type === 'node') out.push({ lng: e.lon, lat: e.lat, tags: e.tags });
       else if (e.geometry) { // a tree every 9 m along a tree row
         const g = e.geometry; let carry = 0;
         for (let i = 0; i < g.length - 1; i++) {
           const a = [g[i].lon, g[i].lat], b = [g[i + 1].lon, g[i + 1].lat], d = hav(a, b);
-          for (let x = carry; x < d; x += 9) pts.push([a[0] + (b[0] - a[0]) * x / d, a[1] + (b[1] - a[1]) * x / d, e.id * 31 + i * 7 + x]);
+          for (let x = carry; x < d; x += 9) out.push({ lng: a[0] + (b[0] - a[0]) * x / d, lat: a[1] + (b[1] - a[1]) * x / d, tags: e.tags, row: e.id });
           carry = (carry - d) % 9; if (carry < 0) carry += 9;
         }
       }
     }
-    const oct = (p, r) => { const k = Math.cos(p[1] * Math.PI / 180) * 111320, ring = []; for (let i = 0; i <= 8; i++) { const a = i * Math.PI / 4 + Math.PI / 8; ring.push([p[0] + Math.cos(a) * r / k, p[1] + Math.sin(a) * r / 110540]); } return [ring]; };
-    const feats = [];
-    for (const p of pts.slice(0, 4000)) {
-      const h = 6 + (Math.abs(Math.sin(p[2])) * 4), w = 1.8 + Math.abs(Math.cos(p[2])) * 1.2, shade = Math.abs(Math.sin(p[2] * 3.1));
-      feats.push({ type: 'Feature', properties: { part: 't', h: 2.6, b: 0 }, geometry: { type: 'Polygon', coordinates: oct(p, 0.22) } });
-      // rounded crown from three stacked tiers (wide, middle, top), like a low-poly tree
-      feats.push({ type: 'Feature', properties: { part: 'c', h: 2.2 + (h - 2.2) * 0.5, b: 2.2, s: shade }, geometry: { type: 'Polygon', coordinates: oct(p, w * 0.82) } });
-      feats.push({ type: 'Feature', properties: { part: 'c', h: 2.2 + (h - 2.2) * 0.82, b: 2.2 + (h - 2.2) * 0.25, s: shade * 0.8 + 0.1 }, geometry: { type: 'Polygon', coordinates: oct(p, w) } });
-      feats.push({ type: 'Feature', properties: { part: 'c', h, b: 2.2 + (h - 2.2) * 0.7, s: Math.min(1, shade + 0.25) }, geometry: { type: 'Polygon', coordinates: oct(p, w * 0.55) } });
-    }
-    const map = window.gpsMap, L0 = map.getStyle().layers;
-    // above the roads: the first symbol layer of the map style (one-way arrows) sits UNDER the road layers, and trees put
-    // there had the flat road painted across them
-    const before = (L0.find(l => l.type === 'fill-extrusion' && l['source-layer'] === 'building') || L0.find((l, i) => l.type === 'symbol' && !L0.slice(i).some(m => m['source-layer'] === 'transportation' && m.type === 'line')))?.id;
-    setLayerData('trees', feats, () => [[{ id: 'trees', type: 'fill-extrusion', source: 'trees', minzoom: 14,
-      paint: { 'fill-extrusion-color': ['case', ['==', ['get', 'part'], 't'], '#6b4f3a', ['interpolate', ['linear'], ['get', 's'], 0, '#4f7d3a', 1, '#7aa35a']],
-        'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 0.95 } }, before]]);
+    gpsNature.trees(out.slice(0, 6000));
   } catch { /* trees are a bonus */ }
 }
 async function loadAlerts() {
@@ -533,7 +518,7 @@ async function loadAlerts() {
     if (n && window.gpsToast) window.gpsToast(gpsL(`${n} camera${n > 1 ? 's' : ''} on this route`, `${n} ${n > 1 ? 'caméras' : 'caméra'} sur ce trajet`));
   } catch { /* alerts are a bonus: no network, no alerts */ }
 }
-function clearAlerts() { PAINT.length = 0; SIG.length = 0; LIGHT.length = 0; flushPaint(); setLayerData('lights', [], () => []); setLayerData('trees', [], () => []); setLayerData('lanearrows', [], () => []); AL.markers.forEach(m => m.remove()); AL.markers = []; AL.list = []; AL.said = {}; $('hudAlert').hidden = true; }
+function clearAlerts() { PAINT.length = 0; SIG.length = 0; LIGHT.length = 0; flushPaint(); setLayerData('lights', [], () => []); window.gpsNature?.trees([]); setLayerData('lanearrows', [], () => []); AL.markers.forEach(m => m.remove()); AL.markers = []; AL.list = []; AL.said = {}; $('hudAlert').hidden = true; }
 function beep(hi) {
   try {
     const ac = AL.ac || (AL.ac = new (window.AudioContext || window.webkitAudioContext)()), t = ac.currentTime;
