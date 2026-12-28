@@ -79,7 +79,7 @@ try {
   await phone.tap('tv-start');
   await wait(4000);
   photo('2-android-list');
-  say('Android opened: ' + adb('shell', 'dumpsys', 'window').match(/mCurrentFocus.*/)?.[0]);
+  say('Android opened: ' + adb('shell', 'dumpsys', 'activity', 'activities').match(/(topResumedActivity|mResumedActivity).*/)?.[0] + ' · ' + adb('logcat', '-d', '-s', 'MBTv:*').split('\n').filter((l) => /way|list/.test(l)).map((l) => l.replace(/.*MBTv *: */, '')).join(', '));
   adb('shell', 'am', 'start', '-n', `${PKG}/com.martinb.shell.MainActivity`);
   await wait(1500);
 
