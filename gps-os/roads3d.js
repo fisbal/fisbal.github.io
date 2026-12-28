@@ -3,7 +3,7 @@
    Why: the map tiles store roads as simplified centre lines, so drawing them as wide lines melts junctions into blobs
    and lets dashes and yellow lines run through crossings. Here the roads become a small road network instead:
    tile copies are clipped and de-duplicated, roads are split at their junctions, curves are smoothed, and every
-   kerb, edge line and lane line is cut where it enters another road's asphalt, so markings stop at junctions like real paint. */
+   kerb and lane line is cut where it enters another road's asphalt, so markings stop at junctions like real paint. */
 (function () {
   'use strict';
   const map = window.gpsMap; if (!map) return;
@@ -223,7 +223,7 @@ function ENGINE() {
     return out ? (back ? flip(out) : out) : null;
   }
   const same = (a, b) => a === b || (a && b && a.n === b.n && a.f === b.f && a.b === b.b && a.m === b.m && a.lw === b.lw && !!a.odd === !!b.odd && !!a.unknown === !!b.unknown && String(a.tf) === String(b.tf) && String(a.tb) === String(b.tb));
-  const EDGE = 0.3; // asphalt outside the edge line
+  const EDGE = 0.3; // asphalt outside the lanes
   const hwAt = (s, i) => s.hw + (s.ex ? s.ex[i] || 0 : 0);
   // the lanes along one road: stretches with the same lanes, the half width at every metre and where the middle line runs
   function profile(s) {
@@ -514,8 +514,7 @@ function ENGINE() {
         if (!o.length) push(pt(Math.max(x0, a0))); push(pt(Math.min(x1, a1))); } return o; }; // no zero-length steps: they bend the offset strips
       const band = (line, r0, r1) => { const X = offset(line, r1), Y = offset(line, r0).reverse(), ring = X.concat(Y).map(toLL); ring.push(ring[0]); return [ring]; };
       // the paint matches the road it carries on from (see paint() below), so the lines run on across the join:
-      // the same edge lines (yellow on the median side of a divided highway), and the same dashed lane lines
-      const dsg = keys[0] === s.ka ? -1 : 1; // which side is the median (left of the traffic) of a one-way road
+      // the same centre line and the same dashed lane lines
       const lanes = Math.max(1, Math.round(2 * rw / 3.5)), divs = [];
       const cen = []; // middle lines, metres right of the centre
       if (lay) { const L0 = lay.W / 2;
@@ -523,9 +522,7 @@ function ENGINE() {
         if (!lay.unknown && !lay.odd && !lay.single) { for (let k = 1; k < lay.b; k++) divs.push(k * lay.lw - L0); for (let k = 1; k < lay.f; k++) divs.push((lay.b + lay.m + k) * lay.lw - L0); } }
       else if (two) { cen.push(0); const per = Math.max(1, Math.floor(lanes / 2)), lw = rw / per; for (let k = 1; k < per; k++) divs.push(k * lw, -k * lw); }
       else for (let j = 1; j < lanes; j++) divs.push((j / lanes - 0.5) * 2 * rw);
-      const paintAt = (mk, b) => { // edge lines, and the centre line of a two-way road (double yellow on big roads)
-        const e = rw - 0.3;
-        mk(!two && rank <= 2 ? 'by' : 'bw', dsg * e - 0.075, dsg * e + 0.075, b); mk('bw', -dsg * e - 0.075, -dsg * e + 0.075, b);
+      const paintAt = (mk, b) => { // the centre line of a two-way road (double yellow on big roads); no edge lines, like every road
         for (const c of cen) { if (rank <= 3) { mk('by', c + 0.04, c + 0.16, b); mk('by', c - 0.16, c - 0.04, b); } else mk('by', c - 0.07, c + 0.07, b); } };
       const dashAt = (mk, b) => { for (const r of divs) mk('bw', r - 0.075, r + 0.075, b); };
       const dashOn = d => (d % 12) < 3; // 3 m dash, 9 m gap, like the lane lines on the road
@@ -867,9 +864,9 @@ function ENGINE() {
     S.forEach(s => {
       if (s.rank >= 5) return; // service lanes: no paint
       const ac = arcs(s);
-      const Y = [], Ye = [], Wd = [], We = [];
+      const Y = [], Wd = []; // no lines along the edges: Martin found them extra lines that make the map heavy (2026-12-28)
       if (s.runs) { // the real lanes
-        const l = s.s, edge = sg => along(l, l.map((_, i) => sg * (hwAt(s, i) - EDGE)));
+        const l = s.s;
         s.runs.forEach((r, ri) => { const q = r.sp, a = r.i0, b = r.i1, T = 6, i0 = ri ? a + T : a, i1 = ri < s.runs.length - 1 ? b - T : b; // lane lines leave the taper free
           if (!q.one && !q.single) {
             const two = d => along(l, l.map((_, i) => d + (d >= 0 ? s.mid[i] : s.mid2[i])), a, b);
@@ -885,24 +882,18 @@ function ENGINE() {
             if (x1 - x0 > 2) Wd.push(...dashes(along(l, d, x0, x1), ac.slice(x0), 3, 9)); if (solid > 2) Wd.push(dir > 0 ? along(l, d, x1, i1) : along(l, d, i0, x0)); }
           if (q.tf) lanePaint(s, q, r, 1); if (q.tb) lanePaint(s, q, r, -1);
         });
-        if (s.one && s.rank <= 2) Ye.push(edge(1)); else We.push(edge(1)); We.push(edge(-1));
       }
       const lanes = Math.max(1, Math.round(s.w / 3.5));
       if (s.runs) { /* done above */ } else if (!s.one) {
         if (s.rank <= 3) Y.push(shift(s, 0.1), shift(s, -0.1)); else Y.push(...dashes(s.s, ac, 3, 6));
         const per = Math.max(1, Math.floor(lanes / 2)), lw = s.hw / per;
         for (let k = 1; k < per; k++) for (const sg of [1, -1]) Wd.push(...dashes(shift(s, sg * k * lw), ac, 3, 9));
-        We.push(shift(s, s.hw - 0.3), shift(s, -(s.hw - 0.3)));
       } else {
-        if (s.rank <= 2) Ye.push(shift(s, s.hw - 0.3)); else We.push(shift(s, s.hw - 0.3));
-        We.push(shift(s, -(s.hw - 0.3)));
         for (let j = 1; j < lanes; j++) Wd.push(...dashes(shift(s, (j / lanes - 0.5) * s.w), ac, 3, 9));
       }
       // centre lines stop 1 m before a road of the same or higher class; lane lines also before the next class down
-      // (so two roads' dashes never cross in an X where they merge); edge lines, white or yellow, break across any road
+      // (so two roads' dashes never cross in an X where they merge)
       yellow.push(...keep(Y, s, 1.0, s.rank)); white.push(...keep(Wd, s, 1.0, s.rank + 1));
-      // edge lines end where the kerb starts to round into the corner (closing radius 1.5 m + paint inset), no loose stubs
-      yellow.push(...keep(Ye, s, 2.6, 9, [1])); white.push(...keep(We, s, 2.6, 9, We.length > 1 ? [1, -1] : [-1]));
     });
     // a big street whose two directions touch (no room left for a median) keeps a double yellow line between them
     S.forEach((s, si) => {
@@ -1018,8 +1009,7 @@ function ENGINE() {
       bex('r3d-bridge-white', 'bw', N ? '#a0dcff' : '#f4f3ee', false);
       bex('r3d-bridge-yellow', 'by', N ? '#ff9a2e' : '#f2c230', false);
       if (!map.getSource('route-top')) map.addSource('route-top', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      const rc = (() => { try { const c = map.getPaintProperty('route-line', 'line-color'); return typeof c === 'string' ? c : '#ff8a1f'; } catch { return '#ff8a1f'; } })();
-      map.addLayer({ id: 'route-top', type: 'fill-extrusion', source: 'route-top', minzoom: 15, paint: { 'fill-extrusion-color': rc, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': false } }, symBefore());
+      map.addLayer({ id: 'route-top', type: 'fill-extrusion', source: 'route-top', minzoom: 15, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': false } }, symBefore());
       ex('r3d-yellow', 'y', N ? '#ff9a2e' : '#f2c230', H + 0.005, H + PAINT, false);
     } catch (e) { console.warn(e); return false; }
     return true;
@@ -1176,7 +1166,7 @@ function ENGINE() {
   map.on('style.load', () => { origin = null; on = false; busy = false; pending = null; lastRun = 0; window.gpsRoadLift = 0; schedule(400); });
   // the driving camera changes zoom a little all the time with the speed: only crossing street level (15) needs a rebuild
   map.on('zoomend', () => { if (wanted() !== !!on || (wanted() && !origin)) schedule(200); });
-  let topSrc = null, topFull = false, topKey = '', cuts = [], cutLane = null, cutKey = ''; // nothing on a bridge and nothing drawn: leave the map alone
+  let topSrc = null, topFull = false, topKey = '', cuts = [], cutLane = null, cutKey = '', waitKey = '', cutNo = 0, topLane = null; // nothing on a bridge and nothing drawn: leave the map alone
   /* Which bridges does the route run over? The ones it follows along (nearly) their whole span, in the same direction. One
      that only crosses above the route is touched for a few metres, so it never counts. */
   let rbKey = null, rbSet = new Set();
@@ -1196,45 +1186,89 @@ function ENGINE() {
     rbSet = new Set([...hit].filter(([b, s]) => ends.has(b) || s.size >= all.get(b) * 0.7).map(e => e[0])); rbKey = [DECKS, c, me.lng, me.lat];
     return rbSet;
   }
+  const LIFT = H + 0.07; // height of the route line on flat road: just above the asphalt and the lowest end of the ramps
+  /* Half widths (metres) and colours of the route line as it is drawn on the ground at this zoom. */
+  function ribbonLook(lat) {
+    const z = map.getZoom(), px = 512 * 2 ** z / (40075016.7 * Math.cos(lat * Math.PI / 180));
+    const half = (id, d) => { try { const e = map.getPaintProperty(id, 'line-width'), s = e.slice(3); let i = 0; while (i + 4 < s.length && z > s[i + 2]) i += 2;
+      const t = (2 ** (Math.max(s[i], Math.min(z, s[i + 2])) - s[i]) - 1) / (2 ** (s[i + 2] - s[i]) - 1), w = (s[i + 1] + (s[i + 3] - s[i + 1]) * t) / px / 2; return w > 0 ? Math.round(w * 20) / 20 : d; } catch { return d; } };
+    const col = (id, d) => { try { const c = map.getPaintProperty(id, 'line-color'); return typeof c === 'string' ? c : d; } catch { return d; } };
+    const cLine = col('route-line', '#ff8a1f'), cEdge = col('route-casing', '#7a2c00'), line = half('route-line', 1.1), edge = Math.max(line + 0.1, half('route-casing', 1.4)), dash = Math.min(line - 0.1, half('route-flow', 0.3));
+    const mix = '#' + [1, 3, 5].map(i => Math.round(255 * 0.85 + parseInt(cLine.slice(i, i + 2), 16) * 0.15).toString(16).padStart(2, '0')).join('');
+    return { line, edge, dash, cLine, cEdge, cDash: /^#[0-9a-f]{6}$/i.test(cLine) ? mix : '#ffffff', key: [line, edge, dash, cLine, cEdge].join() + '|' };
+  }
+  /* The route line lies at height 0, the 3D road is a slab: seen from the side the line sat a little too low, and jumped where a
+     ramp starts. Moving it up the screen by the height of the slab puts it on the road. Only set when it is off by some cm. */
+  let lifted = 0;
+  function liftRoute() {
+    const flat = !on || !!map.getTerrain?.(), z = map.getZoom(), c = map.getCenter(), px = 512 * 2 ** z / (40075016.7 * Math.cos(c.lat * Math.PI / 180));
+    const want = flat ? 0 : LIFT * Math.tan(Math.min(80, map.getPitch()) * Math.PI / 180) * px, have = map.getLayer('route-line') && map.getPaintProperty('route-line', 'line-translate') ? lifted : 0;
+    if (Math.abs(want - have) < Math.max(0.5, 0.04 * px) && (want || !have)) return;
+    lifted = want; for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flow']) if (map.getLayer(id)) { map.setPaintProperty(id, 'line-translate-anchor', 'viewport'); map.setPaintProperty(id, 'line-translate', [0, -want]); }
+  }
   // the stretches of the route that run on a bridge, redrawn above the bridge deck (once a second while a route is up)
   const routeTop = () => {
-    const src = map.getSource('route-top'), R = window.gpsS && window.gpsS.route; if (!src) return;
+    const src = map.getSource('route-top'), R = window.gpsS && window.gpsS.route; if (!src) return; if (R) liftRoute();
     // keep the bridges (and the route on them) above the 3D car, which can be re-added after a style change
     try { const ids = map.getLayersOrder(), car = ids.findIndex(id => /car/i.test(id) && map.getLayer(id).type === 'custom');
       if (car > ids.indexOf('r3d-bridge')) for (const id of BRIDGE_IDS) if (map.getLayer(id)) map.moveLayer(id); } catch {}
     const feats = [], runs = []; let run = null; // runs: where the route is up on a bridge, as places along the lane line (point number + part of the way to the next)
+    let look = '';
     if (on && R && R.lane && DECKS.length) {
       const c = R.lane, me = map.getCenter(), i0 = Math.max(0, (window.gpsS.routeIdx || 0) - 2);
       MINE = routeBridges(c, me); mineOf = DECKS;
-      const deck = (x, y, brg) => MINE.size ? window.gpsDeckAt(x, y, brg, MINE) : 0;
+      const deck = (x, y, brg) => MINE.size ? window.gpsDeckAt(x, y, brg, MINE) : 0, T = MINE.size ? ribbonLook(me.lat) : null, kx = Math.cos(me.lat * Math.PI / 180) * 111320, ky = 110540;
+      look = T ? T.key : '';
+      // 1. the route near the middle of the map, wherever that is (the map may have been moved far ahead of the car), cut into
+      // short slices with the height of the deck under each. Neighbours share their cut line, also in curves
+      const sl = []; let walked = 0;
+      const dirOf = i => { let q = i, w = i + 1; while (q > 0 && Math.hypot((c[i][0] - c[q][0]) * kx, (c[i][1] - c[q][1]) * ky) < 0.3) q--; while (w < c.length - 1 && Math.hypot((c[w][0] - c[i][0]) * kx, (c[w][1] - c[i][1]) * ky) < 0.3) w++;
+        w = Math.min(w, c.length - 1); const u = (p, s) => { const x = (s[0] - p[0]) * kx, y = (s[1] - p[1]) * ky, l = Math.hypot(x, y); return l > 0.01 ? [x / l, y / l] : [0, 0]; }, a = u(c[q], c[i]), b = u(c[i], c[w]), x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
       if (MINE.size)
       for (let i = i0; i < c.length - 1; i++) {
-        const a = c[i], b = c[i + 1], kx = Math.cos(a[1] * Math.PI / 180) * 111320;
-        // only the part near the middle of the map, wherever that is: the map may have been moved far ahead of the car, and a
-        // straight stretch of road can be longer than the view
-        const X = (a[0] - me.lng) * kx, Y = (a[1] - me.lat) * 110540, X2 = (b[0] - me.lng) * kx, Y2 = (b[1] - me.lat) * 110540;
+        const a = c[i], b = c[i + 1], X = (a[0] - me.lng) * kx, Y = (a[1] - me.lat) * ky, X2 = (b[0] - me.lng) * kx, Y2 = (b[1] - me.lat) * ky, len = Math.hypot(X2 - X, Y2 - Y), s0 = walked; walked += len;
         if ((X > 900 && X2 > 900) || (X < -900 && X2 < -900) || (Y > 900 && Y2 > 900) || (Y < -900 && Y2 < -900)) continue;
-        const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * 110540, len = Math.hypot(dx, dy); if (len < 0.05) { if (run && run[1] === i) run[1] = i + 1; continue; }
-        const brg = Math.atan2(dx, dy) * 180 / Math.PI, ux = dx / len, uy = dy / len, n = Math.ceil(len / 0.6);
-        for (let j = 0; j < n; j++) { // a route ribbon lying on the deck, piece by piece at the deck's own height
-          const f0 = j / n, f1 = (j + 1) / n, m = [a[0] + (b[0] - a[0]) * (f0 + f1) / 2, a[1] + (b[1] - a[1]) * (f0 + f1) / 2];
-          if (Math.abs(m[0] - me.lng) * kx > 900 || Math.abs(m[1] - me.lat) * 110540 > 900) continue;
-          const h = deck(m[0], m[1], brg); if (h > 0.3) { if (run && i + f0 - run[1] < 0.01) run[1] = i + f1; else runs.push(run = [i + f0, i + f1]); }
-          if (h <= 0.002) continue;
-          // like the asphalt of the ramps: a sheet without walls that runs on under the next, higher piece, so no stripes show
-          const sx = ux / kx, sy = uy / 110540, up = deck(m[0] + sx, m[1] + sy, brg) - deck(m[0] - sx, m[1] - sy, brg), e0 = (up < -0.001 ? 0.6 : 0.03) / len, e1 = (up > 0.001 ? 0.6 : 0.03) / len;
-          const P = (f, r) => [a[0] + (b[0] - a[0]) * f + uy * r / kx, a[1] + (b[1] - a[1]) * f - ux * r / 110540];
-          const q = [P(f0 - e0, -1.1), P(f1 + e1, -1.1), P(f1 + e1, 1.1), P(f0 - e0, 1.1)], z = +(H + h + 0.2).toFixed(3); q.push(q[0]);
-          feats.push({ type: 'Feature', properties: { b: z, h: z }, geometry: { type: 'Polygon', coordinates: [q] } });
+        if (len < 0.05) { if (run && run[1] === i) run[1] = i + 1; continue; }
+        const ux = (X2 - X) / len, uy = (Y2 - Y) / len, brg = Math.atan2(ux, uy) * 180 / Math.PI, n = Math.ceil(len / 0.6), ua = dirOf(i), ub = dirOf(i + 1);
+        for (let j = 0; j < n; j++) {
+          const f0 = j / n, f1 = (j + 1) / n, fm = (f0 + f1) / 2, mx = X + (X2 - X) * fm, my = Y + (Y2 - Y) * fm; if (Math.abs(mx) > 900 || Math.abs(my) > 900) continue;
+          const lng = me.lng + mx / kx, lat = me.lat + my / ky, h = deck(lng, lat, brg);
+          if (h > 0.3) { if (run && i + f0 - run[1] < 0.01) run[1] = i + f1; else runs.push(run = [i + f0, i + f1]); }
+          const up = h > 0.002 ? deck(lng + ux / kx, lat + uy / ky, brg) - deck(lng - ux / kx, lat - uy / ky, brg) : 0;
+          sl.push({ X, Y, ux, uy, len, ua, ub, f0, f1, h, up, s: s0 + len * f0, e: s0 + len * f1 });
         }
       }
+      // 2. the ribbon: the same dark edge, colour, width and white dashes as the line on the ground. It starts 3 m before the ramp,
+      // exactly at the height the ground line is shown at (lift), and rises to 0.2 m above the deck, so the two join without a step
+      const near = (k, d) => { for (let q = k; q >= 0 && q < sl.length && Math.abs(sl[q].s - sl[k].s) < 3; q += d) if (sl[q].h > 0.002) return true; return false; };
+      const P = (o, f, r) => { const w = Math.max(0, Math.min(1, f)), nx = o.ua[0] + (o.ub[0] - o.ua[0]) * w, ny = o.ua[1] + (o.ub[1] - o.ua[1]) * w, l = Math.hypot(nx, ny) || 1; return [me.lng + (o.X + o.ux * o.len * f + ny / l * r) / kx, me.lat + (o.Y + o.uy * o.len * f - nx / l * r) / ky]; };
+      const strip = (o, f0, f1, r0, r1, z, col) => { const q = [P(o, f0, r0), P(o, f1, r0), P(o, f1, r1), P(o, f0, r1)]; q.push(q[0]); feats.push({ type: 'Feature', properties: { b: z, h: z, c: col }, geometry: { type: 'Polygon', coordinates: [q] } }); };
+      const dashed = s => (s % 4.4) < 2.4;
+      for (let k = 0; k < sl.length; k++) {
+        const o = sl[k]; if (!(o.h > 0.002 || near(k, 1) || near(k, -1))) continue;
+        // like the asphalt of the ramps: a sheet without walls that runs on under the next, higher piece, so no stripes show
+        const z = +(LIFT + Math.max(0, o.h - 0.03) + 0.13 * Math.min(1, o.h / 0.5)).toFixed(3), e0 = (o.up < -0.001 ? 0.6 : 0.03) / o.len, e1 = (o.up > 0.001 ? 0.6 : 0.03) / o.len;
+        let last = k; const d = dashed((o.s + o.e) / 2); // on the level a piece runs on until the road bends or a dash ends
+        while (Math.abs(o.up) < 0.001 && last + 1 < sl.length) { const q = sl[last + 1]; if (q.X !== o.X || q.Y !== o.Y || q.s - sl[last].e > 0.01 || Math.abs(q.up) >= 0.001 || Math.abs(q.h - o.h) > 0.002 || q.h <= 0.002 || dashed((q.s + q.e) / 2) !== d) break; last++; }
+        const f0 = o.f0 - e0, f1 = sl[last].f1 + e1, { edge, line, dash } = T;
+        strip(o, f0, f1, -edge, -line, z, T.cEdge); strip(o, f0, f1, line, edge, z, T.cEdge);
+        if (d) { strip(o, f0, f1, -line, -dash, z, T.cLine); strip(o, f0, f1, -dash, dash, z, T.cDash); strip(o, f0, f1, dash, line, z, T.cLine); }
+        else strip(o, f0, f1, -line, line, z, T.cLine);
+        k = last;
+      }
     }
-    const at = f => f ? f.geometry.coordinates[0][0].join() + ',' + f.properties.b : '', key = feats.length + '|' + at(feats[0]) + '|' + at(feats[feats.length >> 1]) + '|' + at(feats[feats.length - 1]);
-    if (src !== topSrc || (feats.length || topFull) && (key !== topKey || cutLane !== R?.lane)) src.setData({ type: 'FeatureCollection', features: feats });
-    topSrc = src; topFull = feats.length > 0; topKey = key;
+    const at = f => f ? f.geometry.coordinates[0][0].join() + ',' + f.properties.b : '', key = look + feats.length + '|' + at(feats[0]) + '|' + at(feats[feats.length >> 1]) + '|' + at(feats[feats.length - 1]);
+    if (src !== topSrc || (feats.length || topFull) && (key !== topKey || topLane !== R?.lane)) src.setData({ type: 'FeatureCollection', features: feats });
+    topSrc = src; topFull = feats.length > 0; topKey = key; topLane = R?.lane;
     // the line on the ground stops where the one on the bridge takes over, or the route would show twice: on the deck and under it
     const ck = runs.map(r => r.map(v => v.toFixed(2)).join()).join(';');
-    const same = ck === cutKey; cuts = runs; cutKey = ck; cutLane = R?.lane; if (!same) window.gpsRouteRedraw?.();
+    // ... but only once the line on the bridge is really on the screen, so on a slow phone it is never missing on both
+    const lane = R?.lane, t0 = Date.now(); let my = 0; const swap = () => {
+      if (my !== cutNo) return; let wait = false; try { wait = runs.length > 0 && !map.isSourceLoaded('route-top') && Date.now() - t0 < 6000; } catch {}
+      if (wait) return void setTimeout(swap, 120);
+      const same = ck === cutKey; waitKey = ''; cuts = runs; cutKey = ck; cutLane = lane; if (!same) window.gpsRouteRedraw?.();
+    };
+    if (ck === cutKey) { cutNo++; waitKey = ''; cuts = runs; cutLane = lane; } else if (ck !== waitKey) { waitKey = ck; my = ++cutNo; swap(); }
   };
   setInterval(routeTop, 1000);
   /* The route line on the ground, without its stretches on 3D bridges. `ix`: the place of every point along the lane line. */
