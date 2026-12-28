@@ -724,6 +724,7 @@ $('btnSpot').addEventListener('click', pickSpot);
 $('btnSpotOff').addEventListener('click', () => saveSpot(null));
 function onPos(p) {
   const c = p.coords;
+  if (S.gpsLost) gpsFound();
   const first = !S.pos, spot = spotFor(c), at = spot || { lng: c.longitude, lat: c.latitude };
   S.fix = p;
   S.raw = { lng: at.lng, lat: at.lat };
@@ -746,6 +747,48 @@ function onPos(p) {
   else if (S.follow) followCam();
   $('btnLocate').classList.toggle('follow', S.follow);
   if (S.nav) navTick(); else if (S.free) window.gpsFree?.tick();
+}
+/* No GPS (a tunnel, a parking garage, tall buildings): say so instead of showing old numbers as if they were live.
+   Checked every second on the road. On a trip by car, the car keeps rolling along the route at its last speed for up to
+   30 s, never into the next turn; then it waits. Its accuracy is shown as poor, and nothing guessed is learned or saved. */
+const LOST = { tick: 0, from: 0, said: 0 };
+setInterval(() => {
+  const now = performance.now(), gap = now - LOST.tick; LOST.tick = now;
+  if (gap > 3000 || document.hidden) LOST.from = now; // the phone was asleep or busy, not the GPS
+  if (!S.pos || !onRoad()) { if (S.gpsLost) { gpsFound(); showStats(); } return; }
+  const car = S.mode === 'car', quiet = (now - Math.max(S.fixAt || now, LOST.from)) / 1000;
+  if (!S.gpsLost) {
+    if (quiet < (car ? 5 : 10) || !((S.pos.spd || 0) > (S.mode === 'foot' ? 0.5 : 1.5))) return; // standing still: nothing to warn about
+    S.gpsLost = { at: S.fixAt, spd: S.pos.spd, run: car && S.nav && S.route && !S.route.trip && S.snapped && S.snapPt && S.routeIdx != null && !S.wrong && !S.aside && !S.offCount };
+    S.pos = { ...S.pos, est: true, acc: Math.max(40, S.pos.acc || 0) };
+    document.body.classList.add('gpsLost');
+    if (S.mode !== 'transit' && S.mode !== 'plane' && Date.now() - LOST.said > 60000) { LOST.said = Date.now(); say(gpsL('GPS signal lost', 'Signal GPS perdu')); }
+  }
+  const G = S.gpsLost, age = (now - G.at) / 1000;
+  if (G.run && (age > 30 || !rollOn(G, age))) { G.run = false; S.pos = { ...S.pos, spd: 0 }; }
+  $('gpsLost').hidden = false; $('gpsLostT').textContent = G.run ? gpsL('GPS signal lost · position estimated', 'Signal GPS perdu · position estimée') : gpsL('GPS signal lost', 'Signal GPS perdu');
+  $('gpsDot').className = 'wait'; $('gpsTitle').textContent = gpsL('GPS signal lost', 'Signal GPS perdu');
+  $('gpsAcc').textContent = gpsL(`last signal ${Math.round(age)} s ago`, `dernier signal il y a ${Math.round(age)} s`); $('sSpd').textContent = '–';
+  window.gpsHud?.drawSpeed();
+}, 1000);
+function gpsFound() { S.gpsLost = null; $('gpsLost').hidden = true; document.body.classList.remove('gpsLost'); }
+// moves the car along the route to where its last speed would have brought it; false = stop guessing
+function rollOn(G, age) {
+  const r = S.route; if (!r || !S.nav || !S.snapPt || S.routeIdx == null) return false;
+  const c = r.geometry.coordinates, turns = r.turnAt || (r.turnAt = turnsAt(r)), here = r.cum[S.routeIdx] + gDist(c[S.routeIdx], S.snapPt);
+  G.start ??= here;
+  let k = Math.max(1, S.stepIdx || 1); // the next real turn: a road that only changes its name is not one
+  while (k < r.steps.length - 1 && /new name|notification/.test(r.steps[k].maneuver?.type)) k++;
+  if (turns[k] == null) return false;
+  const want = G.start + G.spd * age, end = turns[k] - 70, to = Math.min(want, end);
+  if (to > here) {
+    let i = S.routeIdx; while (i < c.length - 2 && r.cum[i + 1] <= to) i++;
+    const f = Math.min(1, (to - r.cum[i]) / Math.max(0.01, r.cum[i + 1] - r.cum[i])), pt = [c[i][0] + (c[i + 1][0] - c[i][0]) * f, c[i][1] + (c[i + 1][1] - c[i][1]) * f];
+    S.routeIdx = i; S.snapPt = pt; S.heading = gBrg(c[i], c[i + 1]); S.fixAt = performance.now();
+    S.pos = { ...S.pos, lng: pt[0], lat: pt[1], hdg: S.heading, spd: G.spd, acc: Math.max(40, G.spd * age * 0.3) };
+    navTick();
+  }
+  return want < end;
 }
 /* Map matching: keep the car on the road. While navigating it locks onto the route line (and the
    route is drawn from the car onward); when driving without a route it locks onto the nearest road. */
@@ -1141,14 +1184,16 @@ function followCam() {
   map.easeTo(opts);
 }
 /* Smooth driving: GPS gives about one fix a second, so between fixes the car keeps rolling along the route at its
-   measured speed (dead reckoning, at most 1.5 s ahead) and the car, its marker and the camera are moved every
+   measured speed (dead reckoning, 1.5 s ahead, 6 s when a fix is late) and the car, its marker and the camera are moved every
    frame, easing out small corrections from each new fix, like the car glides in Google Maps or Waze. */
 var GL = { disp: null, hdg: 0, zoom: 18, z: null, last: 0 };
 function gliding() { return !!(onRoad() && S.mode === "car" && S.pos && GL && GL.disp); }
 function gDist(a, b) { const k = Math.cos(a[1] * Math.PI / 180) * 111320; return Math.hypot((b[0] - a[0]) * k, (b[1] - a[1]) * 110540); }
 function gBrg(a, b) { const k = Math.cos(a[1] * Math.PI / 180); return (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180 / Math.PI + 360) % 360; }
 function predicted(now) {
-  const v = S.pos.spd || 0, dt = Math.min(1.5, Math.max(0, (now - (S.fixAt || now)) / 1000));
+  const v = S.pos.spd || 0, late = Math.max(0, (now - (S.fixAt || now)) / 1000);
+  // a fix that is late: keep rolling up to 6 s, but never near a turn (after that the signal counts as lost, see LOST)
+  const dt = Math.min(late > 1.5 && S.nav && S.snapped && S.route && !S.offCount && S.stepIdx < S.route.steps.length && gpsToTurn(S.route, S.stepIdx) > v * 6 + 70 ? 6 : 1.5, late);
   if (S.free && !S.nav) return window.gpsFree?.ahead(v, dt, (pt, brg, off) => keepRight(pt, brg, off)) || { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: null };
   if (!S.snapped || !S.snapPt || !S.route || v < 0.7) return { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: S.snapped && S.snapPt ? S.snapPt : null, i: S.routeIdx };
   if (S.wrong || S.aside) { // against or past the route: roll on the way the car faces, not along the route
@@ -1195,7 +1240,7 @@ function glide(now) {
   let want = null;
   if (v >= 1.5 && pr.brg != null) { want = pr.look ?? pr.brg; GL.hdgOk = true;
     // never turned more than 45° away from the way the GPS says you move: driving past a turn must not swing the car into it
-    const cs = v > 3 ? course() : null, e = cs == null ? 0 : ((want - cs + 540) % 360) - 180; if (Math.abs(e) > 45) want = (cs + Math.sign(e) * 45 + 360) % 360; }
+    const cs = v > 3 && !S.pos.est ? course() : null, e = cs == null ? 0 : ((want - cs + 540) % 360) - 180; if (Math.abs(e) > 45) want = (cs + Math.sign(e) * 45 + 360) % 360; }
   else if (!GL.hdgOk) want = routeBrg(now); // not moved yet: face the way the route goes
   if (want != null) { const d = ((want - GL.hdg + 540) % 360) - 180, step = d * (1 - Math.exp(-dt / 0.35)), lim = 90 * dt;
     GL.hdg = (GL.hdg + Math.max(-lim, Math.min(lim, step)) + 360) % 360; }
@@ -1549,7 +1594,7 @@ async function routeTo(dest, quiet, via) {
     let j = null, asked = null, tag = '';
     const saved = !!window.gpsOffline && !!(gpsOffline.areas().length || window.gpsWorld?.hasStreets?.());
     if (navigator.onLine) {
-      asked = (async () => {
+      const t0 = Date.now(), main = (async () => {
         let j = null;
         // cars: up to 3 routes timed with live traffic, closures and road works; the fastest wins (traffic.js)
         // your preferences (My places → Preferences): avoid tolls, highways or ferries (places.js, Valhalla)
@@ -1558,6 +1603,8 @@ async function routeTo(dest, quiet, via) {
         if (!j || j.code !== 'Ok') try { j = await (await fetch(url, { signal: AbortSignal.timeout(10000) })).json(); const m = j.code === 'Ok' && await stayOnMain(j.routes[0]); if (m) j.routes[0] = m; if (j.code === 'Ok' && S.mode === 'car') j.routes.forEach(r => window.gpsTraffic?.openRoad(r)); } catch {}
         return j;
       })();
+      // the first server says no, or nothing for 5 s (2.5 s while driving): ask the second one too, the first good answer wins
+      asked = firstGood(main, S.nav && quiet ? 2500 : 5000, () => (window.gpsTraffic?.heard || 0) < t0, async () => { const k = await gpsPlaces.planAvoid(from, dest, stop, S.mode); return S.mode === 'car' && !stop && window.gpsTraffic ? gpsTraffic.dress(k) : k; });
       // bars on the phone but nothing coming through: with saved streets, stop waiting after 9 s (3 s while driving) and plan on the device
       j = await (saved ? Promise.race([asked, new Promise(r => setTimeout(r, S.nav && quiet ? 3000 : 9000))]) : asked) || null;
       if (j) fromLabel += tag;
@@ -1566,7 +1613,7 @@ async function routeTo(dest, quiet, via) {
       // no connection (or the route server is down): plan the trip on this device from the saved maps
       if (!saved) throw new Error(navigator.onLine ? (j?.message || 'route server unreachable') : gpsL('Directions without internet need saved streets. Open Layers → Offline maps on Wi-Fi first.', 'Un itinéraire sans Internet demande des rues enregistrées. Ouvrez d’abord Couches → Cartes hors ligne en Wi-Fi.'));
       const h0 = S.mode === 'car' && S.pos && (S.pos.spd || 0) > 2 && S.pos.hdg != null && !isNaN(S.pos.hdg) ? S.pos.hdg : S.mode === 'car' ? course() : null, A = [from.lng, from.lat], B = [dest.lng, dest.lat], C = stop && [stop.lng, stop.lat];
-      try { j = stop ? joinRoutes(await gpsOffline.route(A, C, S.mode, h0), await gpsOffline.route(C, B, S.mode, null)) : await gpsOffline.route(A, B, S.mode, h0, { quick: S.nav && quiet, back: refusing(dest) }); fromLabel += gpsL(' · planned offline', ' · planifié hors ligne'); j.routes[0].offline = true; }
+      try { j = stop ? joinRoutes(await gpsOffline.route(A, C, S.mode, h0), await gpsOffline.route(C, B, S.mode, null)) : await gpsOffline.route(A, B, S.mode, h0, { quick: S.nav && quiet, back: refusing(dest) }); fromLabel += gpsL(' · planned offline', ' · planifié hors ligne'); j.routes[0].offline = true; if (S.mode === 'car') window.gpsTraffic?.townTime?.(j.routes[0]); }
       catch (e) { j = asked && await asked; if (j?.code !== 'Ok') throw new Error(e.message); fromLabel += tag; } // not on the saved map: a late answer is still welcome
     }
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route');
@@ -1655,6 +1702,17 @@ function enrichSteps(steps) {
   return steps;
 }
 // tolls or highways avoided, on both halves of the trip (only the first one starts the way the car faces)
+/* Two directions servers: `main` is asked first; `spare` when main fails, or when nothing was heard from it after ms. */
+function firstGood(main, ms, silent, spare) {
+  const ok = j => j?.code === 'Ok' && j.routes?.length;
+  return new Promise(res => {
+    let left = 2, went = false, said = null;
+    const end = j => { said = j || said; if (ok(j) || !--left) res(said); };
+    const go = () => { if (went) return; went = true; Promise.resolve().then(spare).then(end, () => end(null)); };
+    const t = setTimeout(() => { if (silent()) go(); }, ms);
+    main.then(j => { clearTimeout(t); if (!ok(j)) go(); end(j); }, () => { clearTimeout(t); go(); end(null); });
+  });
+}
 async function avoidVia(from, stop, dest) {
   const a = gpsPlaces.planAvoid(from, stop), h = window.gpsStartBrg; window.gpsStartBrg = null;
   const b = gpsPlaces.planAvoid(stop, dest); window.gpsStartBrg = h;
@@ -1892,7 +1950,7 @@ async function planMissed() {
       let j;
       if (navigator.onLine) j = await (await fetch(`${ROUTER(S.mode)}${P[0]},${P[1]};${r.dest.lng},${r.dest.lat}?overview=full&geometries=geojson&steps=true&bearings=${Math.round(brg)},60;`)).json();
       else if (window.gpsOffline) j = await gpsOffline.route(P, [r.dest.lng, r.dest.lat], S.mode, brg, { quick: true });
-      if (S.route === r && j?.code === 'Ok' && j.routes?.[0]) { const m = j.routes[0]; m.geometry.coordinates.unshift(L); B.list = B.list.filter(x => x.step !== k).concat({ r: m, why: 'missed', step: k }); }
+      if (S.route === r && j?.code === 'Ok' && j.routes?.[0]) { const m = j.routes[0]; if (S.mode === 'car') window.gpsTraffic?.[navigator.onLine ? 'openRoad' : 'townTime']?.(m); m.geometry.coordinates.unshift(L); B.list = B.list.filter(x => x.step !== k).concat({ r: m, why: 'missed', step: k }); }
     } catch {} finally { B.busy = false; }
     return; // one request per tick
   }
@@ -1965,8 +2023,8 @@ function navTick() {
   const r = S.route; if (!r) return;
   const me = [S.pos.lng, S.pos.lat];
   const MD = { car: [60, 400, 35], bike: [30, 160, 35], foot: [15, 70, 30], transit: [40, 300, 150], plane: [3000, 30000, 1e9] }[S.mode] || [60, 400, 35];
-  if (!r.stop && arrivedCheck(me, r)) return;
-  if (r.stop) { if (!(S.parkAt && hav(me, S.parkAt) < 12 && !(S.pos.spd > 1.5))) { S.parkAt = me; S.parkT = Date.now(); } stopTick(me, r); }
+  if (!S.pos.est && !r.stop && arrivedCheck(me, r)) return;
+  if (r.stop && !S.pos.est) { if (!(S.parkAt && hav(me, S.parkAt) < 12 && !(S.pos.spd > 1.5))) { S.parkAt = me; S.parkT = Date.now(); } stopTick(me, r); }
   const step = r.steps[S.stepIdx];
   if (step) {
     const d = hav(me, step.maneuver.location);
@@ -1995,6 +2053,7 @@ function navTick() {
     else if (secs <= 65) tell('1min', d => inTxt(I ? I.t('min')(1) : 'one minute', stepText(step)) + ` (${fmtDist(d)})` + sx);
     else if (secs <= 125 && d > 1500) tell('2min', () => inTxt(I ? I.t('min')(2) : '2 minutes', stepText(step)));
   }
+  if (S.pos.est) return; // a guessed position says nothing about leaving the route
   const off = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates);
   // react fast: 2 fixes off the route (about 2 s) trigger a new route. Driving away from the route (another street,
   // a missed turn) counts double as soon as the car is 15 m off and its heading leaves the route's direction.

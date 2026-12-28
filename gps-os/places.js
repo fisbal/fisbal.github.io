@@ -108,15 +108,16 @@ function avoidText() {
   const w = [P.prefs.avoidTolls && L('tolls', 'péages'), P.prefs.avoidHighways && L('highways', 'autoroutes'), P.prefs.avoidFerries && L('ferries', 'traversiers')].filter(Boolean);
   return L('Avoiding ', 'Évite ') + w.join(', ');
 }
-async function planAvoid(from, dest) {
-  const o = {};
-  if (P.prefs.avoidTolls) { o.use_tolls = 0; o.exclude_tolls = true; }
-  if (P.prefs.avoidHighways) o.use_highways = 0;
-  if (P.prefs.avoidFerries) { o.use_ferry = 0; o.exclude_ferries = true; }
+// also the second directions server for every mode, when the first one is down (app.js); stop: a place to pass by
+async function planAvoid(from, dest, stop = null, mode = 'car') {
+  const o = {}, kind = mode === 'foot' ? 'pedestrian' : mode === 'bike' ? 'bicycle' : 'auto';
+  if (kind === 'auto' && P.prefs.avoidTolls) { o.use_tolls = 0; o.exclude_tolls = true; }
+  if (kind === 'auto' && P.prefs.avoidHighways) o.use_highways = 0;
+  if (kind === 'auto' && P.prefs.avoidFerries) { o.use_ferry = 0; o.exclude_ferries = true; }
   const h = window.gpsStartBrg, way = h != null ? { heading: Math.round(h) % 360, heading_tolerance: 60 } : {}; // start the way you drive
-  const body = { locations: [{ lon: from.lng, lat: from.lat, ...way }, { lon: dest.lng, lat: dest.lat }], costing: 'auto', costing_options: { auto: o }, format: 'osrm', shape_format: 'geojson',
+  const body = { locations: [{ lon: from.lng, lat: from.lat, ...way }, ...(stop ? [{ lon: stop.lng, lat: stop.lat }] : []), { lon: dest.lng, lat: dest.lat }], costing: kind, costing_options: { [kind]: o }, format: 'osrm', shape_format: 'geojson',
     directions_options: { units: 'kilometers', language: fr() ? 'fr-FR' : 'en-US' } };
-  const j = await (await fetch(VALHALLA + '?json=' + encodeURIComponent(JSON.stringify(body)))).json();
+  const j = await (await fetch(VALHALLA + '?json=' + encodeURIComponent(JSON.stringify(body)), { signal: AbortSignal.timeout(10000) })).json();
   if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'no route');
   return j;
 }
@@ -453,7 +454,7 @@ seatSmart(); addEventListener('resize', seatSmart);
 const parked = () => (S.pos?.spd || 0) < 1 && !S.nav && !S.free && !S.route && !S.place && !document.getElementById('wmAsk');
 // the time the trip itself will show: same planner, live traffic and preferences as "Go"
 async function tripTime(from, t, how) {
-  const plain = async () => { const m = how === 'foot' || how === 'bike' ? how : 'car', j = await (await fetch(`${OSRM(m)}${from.lng},${from.lat};${t.lng},${t.lat}?overview=false&steps=true`)).json();
+  const plain = async () => { const m = how === 'foot' || how === 'bike' ? how : 'car', j = await (await fetch(`${OSRM(m)}${from.lng},${from.lat};${t.lng},${t.lat}?overview=false&steps=true`, { signal: AbortSignal.timeout(10000) })).json();
     return j.code !== 'Ok' ? null : m === 'car' ? window.gpsTraffic?.openRoad(j.routes[0]) || j.routes[0] : j.routes[0]; };
   if (how === 'foot' || how === 'bike') return plain();
   const best = (P.prefs.avoidTolls || P.prefs.avoidHighways || P.prefs.avoidFerries ? planAvoid(from, t) : window.gpsTraffic.plan(from, t)).then(j => j.routes[0]);

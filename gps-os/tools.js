@@ -52,7 +52,7 @@ const T = {
 /* ---------------- Overpass (shared with navui.js, with mirrors) ---------------- */
 // Overpass is free but often busy (429 "too many requests" / 504): own list of public servers, a time limit per try,
 // two rounds with a pause, and results kept 15 min per area. If all are busy, Nominatim (OpenStreetMap search) answers instead.
-const OVPS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const OVPS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 let ovpBest = 0; const ovpCache = new Map();
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function ovpTry(url, q, ms) {
@@ -614,9 +614,8 @@ function select(id, fromMap) {
 async function addStop(it) {
   const d = S.route?.dest, p = S.pos; if (!d || !p) return;
   try {
-    const j = await (await fetch(`${ROUTER}${p.lng},${p.lat};${it.lng},${it.lat};${d.lng},${d.lat}?overview=full&geometries=geojson&steps=true`)).json();
-    if (j.code !== 'Ok') throw 0;
-    window.gpsTraffic?.openRoad(j.routes[0]);
+    let j = await fetch(`${ROUTER}${p.lng},${p.lat};${it.lng},${it.lat};${d.lng},${d.lat}?overview=full&geometries=geojson&steps=true`, { signal: AbortSignal.timeout(8000) }).then(r => r.json()).catch(() => null);
+    if (j?.code === 'Ok') window.gpsTraffic?.openRoad(j.routes[0]); else j = await window.gpsPlaces.planAvoid(p, d, it); // the second server
     window.gpsMarkStop?.(j.routes[0], { lng: it.lng, lat: it.lat, name: it.name }); S.backup = null; window.gpsTraffic?.show(null); // kept when the route is made again (app.js)
     window.gpsUseRoute?.(j.routes[0], true); close();
     const extra = Math.max(0, Math.round((j.routes[0].duration - (S.route?.duration || 0)) / 60));
