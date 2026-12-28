@@ -1,0 +1,54 @@
+name: Key change test
+
+# The first signing key of the family is public. Before the apps move to a private one, this proves on emulators that the
+# published app takes the new version without being reinstalled and that a fake signed with the public key is then refused.
+# Throwaway keys only: nothing here is published.
+
+on:
+  pull_request:
+    paths: [factory/sign_apk.py, factory/android/keys/**, .github/scripts/key-change-test.sh, .github/workflows/key-change-test.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 28, 30, 33, 35, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sign the published GPS OS with throwaway keys
+        run: |
+          curl -sSfL -o old.apk "https://github.com/${{ github.repository }}/releases/download/gps-os-latest/GPSOS.apk"
+          python3 - <<'PY'
+          import sys, os, subprocess, base64
+          sys.path.insert(0, "factory")
+          import sign_apk as s
+          env = dict(os.environ, OLD=s.old_password())
+          # "old" as published today; once the apps have moved, the same test starts from the old key again
+          for n in ("new", "fake"):
+              subprocess.run(["keytool", "-genkeypair", "-keystore", n + ".p12", "-storetype", "PKCS12", "-storepass", "throwaway", "-alias", "family", "-keyalg", "RSA", "-keysize", "4096", "-validity", "100", "-dname", "CN=" + n], check=True)
+              subprocess.run([s.tool(), "rotate", "--out", n + ".lineage", "--old-signer", "--ks", "factory/android/keys/martinb.jks", "--ks-key-alias", "martinb", "--ks-pass", "env:OLD",
+                              "--new-signer", "--ks", n + ".p12", "--ks-key-alias", "family", "--ks-pass", "pass:throwaway"], check=True, env=env)
+          subprocess.run([s.tool(), "sign", "--ks", "factory/android/keys/martinb.jks", "--ks-key-alias", "martinb", "--ks-pass", "env:OLD", "old.apk"], check=True, env=env)
+          for n in ("new", "fake"):
+              s.sign("old.apk", n + ".apk", "throwaway:" + base64.b64encode(open(n + ".p12", "rb").read()).decode(), n + ".lineage")
+          PY
+          ls -la *.apk
+      - name: Allow the emulator to use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: ${{ matrix.api < 28 && 'x86' || 'x86_64' }}
+          profile: pixel_2
+          disable-animations: true
+          script: bash .github/scripts/key-change-test.sh $(python3 -c "import json;print([a for a in json.load(open('apps.json'))['apps'] if a['id']=='gps-os'][0]['pkg'])")
