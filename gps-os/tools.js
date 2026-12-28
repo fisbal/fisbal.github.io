@@ -219,7 +219,7 @@ function pad() {
   if (window.gpsSide?.()) return { top: 50, bottom: 30, left: r.right + 30, right: 120 };
   return wide ? { top: 90, bottom: 60, left: r.right + 30, right: 80 } : { top: 100, bottom: innerHeight - r.top + 30, left: 40, right: 76 };
 }
-function unfollow() { S.follow = false; $('btnLocate')?.classList.remove('follow'); }
+function unfollow() { if (S.free) { window.gpsFollow(false); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); return; } S.follow = false; $('btnLocate')?.classList.remove('follow'); }
 function frame(list) {
   if (S.nav || !T.open) return;
   const I = (list || visible()).slice(0, 8); if (!I.length) return;
@@ -391,7 +391,7 @@ function open(cat) {
   if (T.cat === 'park' && S.route && !S.nav) T.ctx = 'dest';
   setCat(T.cat);
 }
-function close() { if (!S.nav) try { map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); } catch {} T.open = false; panel.hidden = true; fab.classList.remove('active'); document.body.classList.remove('nearOn'); T.gen++; draw(); }
+function close() { if (S.free) window.gpsFollow(true); else if (!S.nav) try { map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); } catch {} T.open = false; panel.hidden = true; fab.classList.remove('active'); document.body.classList.remove('nearOn'); T.gen++; draw(); }
 window.gpsNearby = { open, close };
 
 function setCat(k) {

@@ -289,7 +289,7 @@ async function lookupLimit(lat, lng) {
   if (window.gpsS?.mode !== 'car') { SPD.limit = null; return; } // speed limits are for drivers (not walkers, riders or planes)
   if (SPD.limit && SPD.okAt && hav([lng, lat], SPD.okAt) > 600) SPD.limit = null; // no signal or a slow server: an old limit goes away
   if (SPD.busy || !navigator.onLine) return;
-  const S = window.gpsS, st = S.route?.steps?.[(S.stepIdx || 1) - 1] || {}, road = (st.name || '') + '|' + (st.ref || '');
+  const S = window.gpsS, st = (S.free ? window.gpsFree?.road() : S.route?.steps?.[(S.stepIdx || 1) - 1]) || {}, road = (st.name || '') + '|' + (st.ref || '');
   const age = Date.now() - SPD.t;
   if (SPD.at && age < (road !== SPD.road ? 3000 : 20000) && hav([lng, lat], SPD.at) < 250) return; // a new road is asked at once
   SPD.busy = true; SPD.t = Date.now(); SPD.at = [lng, lat]; SPD.road = road;
@@ -632,7 +632,7 @@ $('hudOverview').addEventListener('click', () => {
   }
 });
 $('hudMute').addEventListener('click', () => { const S = window.gpsS; if (!S) return; S.voice = !S.voice; $('hudMute').classList.toggle('off', !S.voice); const o = $('optVoice'); if (o) o.checked = S.voice; try { localStorage.setItem('gpsos.voice', JSON.stringify(S.voice)); } catch {} window.gpsVoice?.stop(); });
-$('hudEnd').addEventListener('click', () => window.gpsEndRoute?.());
+$('hudEnd').addEventListener('click', () => (window.gpsS?.free ? window.gpsFree.stop(true) : window.gpsEndRoute?.()));
 $('hudTop').addEventListener('click', () => { if (overview) window.gpsFollow(true); });
 // the map was moved by hand (or the whole route is shown): offer the way back to the car, in place of the street name
 const RECENTER = { en: 'Re-center', fr: 'Recentrer', es: 'Centrar', pt: 'Centralizar', it: 'Ricentra', de: 'Zentrieren', zh: '回到车辆', ar: 'توسيط' };
@@ -643,7 +643,7 @@ addEventListener('gps-follow', e => {
   $('hud').classList.toggle('looking', !e.detail);
 });
 
-window.gpsHud = { limitOf, lookupLimit, SPD, start, stop, update, alerts: () => AL.list, paint: () => PAINT, topPad: () => ($('hud').hidden ? 260 : $('hudTop').offsetHeight + 60), arrowSVG, maneuverSVG };
+window.gpsHud = { limitOf, lookupLimit, drawSpeed, SPD, start, stop, update, alerts: () => AL.list, paint: () => PAINT, topPad: () => ($('hud').hidden ? 260 : $('hudTop').offsetHeight + 60), arrowSVG, maneuverSVG };
 }
 
 /* Every real traffic light on the map (OpenStreetMap highway=traffic_signals), not only along a route:

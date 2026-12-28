@@ -232,7 +232,7 @@ function renderDrop() {
   drop.innerHTML = h; void m;
 }
 const q = $('q');
-function syncDrop() { const show = document.activeElement === q && !q.value.trim() && !S.nav; if (show) renderDrop(); drop.hidden = !show; }
+function syncDrop() { const show = document.activeElement === q && !q.value.trim() && !S.nav && !S.free; if (show) renderDrop(); drop.hidden = !show; }
 q.addEventListener('focus', syncDrop); q.addEventListener('input', syncDrop);
 q.addEventListener('blur', () => setTimeout(syncDrop, 180));
 drop.addEventListener('pointerdown', e => e.preventDefault()); // keep focus so the tap lands
@@ -450,7 +450,7 @@ const smart = document.createElement('div'); smart.id = 'plSmart'; smart.hidden 
 const seatSmart = () => { const p = innerWidth < 760 ? document.body : top; if (smart.parentNode !== p) p.appendChild(smart); };
 seatSmart(); addEventListener('resize', seatSmart);
 // only when parked: a car still rolling, a trip or a place on screen, or another question on the map all wait
-const parked = () => (S.pos?.spd || 0) < 1 && !S.nav && !S.route && !S.place && !document.getElementById('wmAsk');
+const parked = () => (S.pos?.spd || 0) < 1 && !S.nav && !S.free && !S.route && !S.place && !document.getElementById('wmAsk');
 // the time the trip itself will show: same planner, live traffic and preferences as "Go"
 async function tripTime(from, t, how) {
   const plain = async () => { const m = how === 'foot' || how === 'bike' ? how : 'car', j = await (await fetch(`${OSRM(m)}${from.lng},${from.lat};${t.lng},${t.lat}?overview=false&steps=true`)).json();
