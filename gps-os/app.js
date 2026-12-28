@@ -730,7 +730,7 @@ function onPos(p) {
   S.raw = { lng: at.lng, lat: at.lat };
   trackCourse(c);
   S.pos = { lng: at.lng, lat: at.lat, acc: spot ? SPOT_ACC : c.accuracy, pinned: !!spot, alt: c.altitude, altAcc: c.altitudeAccuracy, spd: c.speed, hdg: c.heading, t: p.timestamp };
-  S.fixAt = performance.now();
+  S.fixAt = performance.now(); hereTick();
   if (c.heading != null && !Number.isNaN(c.heading) && (c.speed || 0) > 1) { S.heading = c.heading; S.movedOnce = true; }
   snapPos();
   meMarker.setLngLat(gliding() ? GL.disp : [S.pos.lng, S.pos.lat]).addTo(map);
@@ -762,7 +762,7 @@ setInterval(() => {
     S.gpsLost = { at: S.fixAt, spd: S.pos.spd, run: car && S.nav && S.route && !S.route.trip && S.snapped && S.snapPt && S.routeIdx != null && !S.wrong && !S.aside && !S.offCount };
     S.pos = { ...S.pos, est: true, acc: Math.max(40, S.pos.acc || 0) };
     document.body.classList.add('gpsLost');
-    if (S.mode !== 'transit' && S.mode !== 'plane' && Date.now() - LOST.said > 60000) { LOST.said = Date.now(); say(gpsL('GPS signal lost', 'Signal GPS perdu')); }
+    if (S.mode !== 'transit' && S.mode !== 'plane' && Date.now() - LOST.said > 60000) { LOST.said = Date.now(); say(gpsL('GPS signal lost', 'Signal GPS perdu'), false, { far: 300 }); }
   }
   const G = S.gpsLost, age = (now - G.at) / 1000;
   if (G.run && (age > 30 || !rollOn(G, age))) { G.run = false; S.pos = { ...S.pos, spd: 0 }; }
@@ -1822,7 +1822,7 @@ $('steps').addEventListener('click', e => {
   const s = S.route.steps[+li.dataset.i]; map.flyTo({ center: s.maneuver.location, zoom: 17.5, pitch: 60, bearing: s.maneuver.bearing_after || 0 });
 });
 $('btnEnd').addEventListener('click', endRoute);
-window.gpsEndRoute = () => endRoute(); window.gpsSay = (t, force) => say(t, force); window.gpsToast = (m, ms) => toast(m, ms); window.gpsRouteTo = (d, q) => routeTo(d, q); window.gpsShowPlace = r => pick(r);
+window.gpsEndRoute = () => endRoute(); window.gpsSay = (t, force, how) => say(t, force, how); window.gpsToast = (m, ms) => toast(m, ms); window.gpsRouteTo = (d, q) => routeTo(d, q); window.gpsShowPlace = r => pick(r);
 let langDirty = false; // the language was changed during a trip
 const gpsRelabel = t => [['From your location', 'Depuis votre position'], ['From the map centre (turn on location to route from you)', 'Depuis le centre de la carte (activez la position pour partir de chez vous)'], [' · planned offline', ' · planifié hors ligne']].reduce((s, [e, f]) => s.replace(gpsL(f, e), () => gpsL(e, f)), t);
 function endRoute() {
@@ -1837,6 +1837,7 @@ async function startNav() {
   window.gpsScout?.forget(); window.gpsFree?.trip();
   if (!S.pos) { startLocation(); toast(gpsL('Waiting for your position to start…', 'En attente de votre position pour partir…')); }
   keepRoute(S.route?.src, S.route?.dest);
+  HERE.length = 0; S.rrFail = 0;
   S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; S.routeIdx = null; S.parkAt = null; S.parkT = Date.now();
   saveTrip();
   document.body.classList.add('nav'); $('banner').hidden = !!window.gpsHud; $('btnGo').textContent = gpsL('Stop', 'Arrêter');
@@ -2041,8 +2042,11 @@ function navTick() {
     // Spoken reminders: about 2 minutes before, about 1 minute before, then close (400 m) and at the turn.
     const I = window.gpsI18n, inTxt = (w, t) => I ? I.t('in')(w, t) : `In ${w}, ${t}`;
     // said by voice.js, maybe a few seconds later: the words are made again then, with the distance left, or dropped if this turn is behind
-    const at = S.stepIdx, tell = (key, make) => { if (S.spoken[at + key]) return; S.spoken[at + key] = 1;
-      say(() => { if (S.route !== r || S.stepIdx !== at) return ''; const left = hav([S.pos.lng, S.pos.lat], step.maneuver.location); return key !== 'now' && left < MD[0] ? '' : make(left); }, false, { turn: true, now: key === 'now' }, make(d)); };
+    const at = S.stepIdx, tell = (key, make) => { if (S.spoken[at + key]) return;
+      const how = { turn: true, now: key === 'now', id: (key === 'now' ? 'now ' : 'soon ') + stepText(step), loc: step.maneuver.location };
+      if (wasHere(how.id, how.loc)) return; // a new route from the same spot, the same turn: already said
+      S.spoken[at + key] = 1;
+      say(() => { if (S.route !== r || S.stepIdx !== at) return ''; const left = hav([S.pos.lng, S.pos.lat], step.maneuver.location); return key !== 'now' && left < MD[0] ? '' : make(left); }, false, how, make(d)); };
     const sx = skip ? '. ' + skip : '';
     // at the end: which side of the street the house is on, and its number (houses.js)
     const door = step.maneuver.type === 'arrive' && !step.stop && !r.trip && window.gpsHouses?.arriveText() || '', dx = door ? '. ' + door : '';
@@ -2069,20 +2073,48 @@ function navTick() {
   const nearEnd = hav(me, [r.dest.lng, r.dest.lat]) < 200 && !((S.pos.spd || 0) > 3); // looking for a spot by the destination: no new route
   const atStop = r.stop && hav(me, [r.stop.lng, r.stop.lat]) < 200 && !((S.pos.spd || 0) > 3); // looking for a spot or a pump
   planMissed();
-  if (S.offCount >= 2 && !nearEnd && S.mode === 'car') leftRoute(r);
-  if (S.offCount >= 2 && !nearEnd && !r.stop && useBackup(me)) return;
-  if (S.offCount >= 2 && !nearEnd && !atStop && Date.now() - S.lastReroute > wait) {
+  // Standing still, the GPS wanders by itself: the same place needs one new route, not one every 3 s. The next one is for a
+  // car that has really gone somewhere. A plan that failed (no signal) is tried again, less and less often.
+  const slow = !((S.pos.spd || 0) > 3); if (slow && wasHere('reroute')) return;
+  if (S.offCount >= 2 && !nearEnd && S.mode === 'car' && !(slow && S.rrFail)) leftRoute(r); // trying again is not leaving again
+  if (S.offCount >= 2 && !nearEnd && !r.stop && useBackup(me)) { markHere('reroute'); return; }
+  if (S.offCount >= 2 && !nearEnd && !atStop && Date.now() - S.lastReroute > (slow ? Math.min(60000, wait * 2 ** (S.rrFail || 0)) : wait)) {
     if (against) S.wrongTry = (S.wrongTry || 0) + 1;
     S.lastReroute = Date.now(); S.offCount = 0; { const t = (refusing(r.dest)?.n || 0) > 1 ? gpsL('OK, going your way', 'D’accord, on suit votre chemin') : window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t); }
     if (r.stop) r.stop.miss = (r.stop.miss || 0) + 1;
-    routeTo(r.dest, true).then(ok => { if (S.route && ok !== false) { S.stepIdx = 1; S.spoken = {}; showStep(); } });
+    markHere('reroute');
+    routeTo(r.dest, true).then(ok => {
+      if (ok === false || !S.route) return;
+      if (S.route === r) { S.rrFail = (S.rrFail || 0) + 1; leaveHere('reroute'); return; } // no new route came: the old one goes on where it was
+      S.rrFail = 0; S.stepIdx = 1; S.spoken = {}; showStep();
+    });
   }
 }
+/* What was already said or done at this very place. Stuck in traffic, at a light or parked, nothing is said twice, whatever
+   asks for it. An entry is forgotten once the car is really away from there: two fixes in a row farther than `far` metres
+   (or twice the GPS error, when that is more) with a measured speed to match, so a position that wanders does not count as driving. */
+const HERE = [];
+function wasHere(id, loc, by) { return HERE.some(h => h.id === id && !(by && h.by === by) && (!loc || !h.loc || hav(h.loc, loc) < 30)); }
+function markHere(id, { loc = null, far = S.mode === 'foot' ? 30 : 60, by = null } = {}) {
+  if (S.pos && !(by && HERE.some(h => h.by === by))) HERE.push({ id, loc, far, by, at: [S.pos.lng, S.pos.lat], out: 0, run: 0 });
+}
+function leaveHere(id) { for (let i = HERE.length - 1; i >= 0; i--) if (HERE[i].id === id) HERE.splice(i, 1); }
+function hereTick() {
+  const me = [S.pos.lng, S.pos.lat], now = Date.now(), v = S.pos.spd, dt = Math.min(10, (now - (hereTick.t || now)) / 1000); hereTick.t = now;
+  const go = v == null ? 1e9 : v > (S.mode === 'foot' ? 0.6 : 1) ? v * dt : 0; // no speed from this device: the distance alone decides
+  for (let i = HERE.length - 1; i >= 0; i--) { const h = HERE[i]; h.run += go; h.out = h.run > h.far / 2 && hav(me, h.at) > Math.max(h.far, 2 * (S.pos.acc || 0)) ? h.out + 1 : 0; if (h.out >= 2) HERE.splice(i, 1); }
+}
+// the same news with another distance, time or speed is the same news
+const sameWords = t => String(t).replace(/\d[\d.,\s]*(km\/h|mph|km|mi|min\w*|m|ft|h|kilom[a-zè]+|miles?)(?!\w)/gi, '#');
 /* Everything spoken goes through here, then waits its turn in voice.js. text may be a function (see tell); shown = the same words as of now */
 function say(text, force, how, shown) {
-  if (!force) window.gpsWatch?.alert(shown || text); // the same words on your watch, with a buzz
-  if (!S.voice && !force) return;
-  gpsVoice.say(text, { ...how, force: !!force });
+  if (force) return gpsVoice.say(text, { ...how, force: true });
+  const id = how?.id || sameWords(shown || text), loc = how?.loc, mark = { loc, far: how?.far, by: {} };
+  if (wasHere(id, loc)) return;
+  window.gpsWatch?.alert(shown || text); // the same words on your watch, with a buzz
+  if (!S.voice) return markHere(id, mark);
+  // marked when it is really said: a sentence dropped while waiting its turn was not heard
+  gpsVoice.say(() => { if (wasHere(id, loc, mark.by)) return ''; const t = typeof text === 'function' ? text() : text; if (t) markHere(id, mark); return t; }, how);
 }
 gpsVoice.use({
   speak(text, done) {

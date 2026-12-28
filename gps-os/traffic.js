@@ -521,7 +521,7 @@ function pick(i) {
 for (const id of ['route-alts', 'route-alts-casing']) map.on('click', id, e => { const i = e.features?.[0]?.properties?.i; if (i == null) return; if (askOpen) choose(askOpen.opts[+i], askOpen.res); else pick(+i); });
 
 /* ---------- while driving: watch traffic ahead, switch to a faster route ---------- */
-let lastCheck = 0, checking = false, sawClosed = new Set(), sawJam = new Set();
+let lastCheck = 0, checking = false, sawClosed = new Set(), sawJam = [];
 function nearestIdx(c, p) { let bi = 0, bd = Infinity; for (let i = 0; i < c.length; i++) { const d = hav(c[i], p); if (d < bd) { bd = d; bi = i; } } return bi; }
 async function recheck() {
   const r = S.route, pos = S.pos; if (!r || !pos || !navigator.onLine || r.traffic == null) return;
@@ -539,9 +539,13 @@ async function recheck() {
     // measured any other way it is applied again at every check and the arrival time runs away (45 min for 24 km, 2026-12-23)
     if (curTT && restBase > 0 && S.route === r) { const k = cur / restBase; for (const s of r.steps.slice(Math.max(0, (S.stepIdx || 1) - 1))) s.duration *= k; r.duration += cur - restBase; }
     // heavy traffic ahead (live): say it once
-    if (curTT) for (const s of curTT.secs) if ((s.cat === 'jam' || s.cat === 'closed') && s.delay >= 120 && !sawJam.has(s.a + ':' + Math.round(s.delay / 60))) {
+    if (curTT) for (const s of curTT.secs) if ((s.cat === 'jam' || s.cat === 'closed') && s.delay >= 120) {
       const ahead = lineLen(curTT.pts.slice(0, s.a + 1)); if (ahead > 4000) continue;
-      sawJam.add(s.a + ':' + Math.round(s.delay / 60)); say(w('jam')(Math.round(s.delay / 60))); break;
+      // one jam is said once, by where it ends (its start moves with the car); again only if it got 10 minutes worse
+      const end = curTT.pts[Math.min(s.b ?? s.a, curTT.pts.length - 1)], old = sawJam.find(j => hav(j.end, end) < 1000);
+      if (old && s.delay < old.delay + 600) { old.end = end; continue; }
+      if (old) Object.assign(old, { end, delay: s.delay }); else sawJam.push({ end, delay: s.delay });
+      say(w('jam')(Math.round(s.delay / 60))); break;
     }
     window.gpsSetStart?.(); // the way you drive now, not when the trip was planned
     const res = await plan({ lng: me[0], lat: me[1] }, r.dest);
@@ -610,7 +614,7 @@ function closeAsk() {
 setInterval(() => {
   vis();
   if (!S.route && shown) show(null);
-  if (!S.nav) { sawClosed.clear(); sawJam.clear(); declined = 0; if (askOpen) closeAsk(); return; }
+  if (!S.nav) { sawClosed.clear(); sawJam = []; declined = 0; if (askOpen) closeAsk(); return; }
   const every = cfg.key && cfg.keyOk !== false ? 3 * 60e3 : 4 * 60e3;
   if (!checking && !askOpen && Date.now() - lastCheck > every) { lastCheck = Date.now(); if (Date.now() - (S.lastReroute || 0) > 20000) recheck(); }
 }, 2000);
