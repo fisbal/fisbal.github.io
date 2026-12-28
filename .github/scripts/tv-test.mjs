@@ -30,6 +30,13 @@ async function pages() {
 }
 /** One page of the app: run code in it, take its picture. */
 async function open(find) {
+  // a page that is still opening may move to another process and leave the line dead: then take a new line
+  return until('a page that answers', async () => {
+    const p = await line(find);
+    return (await p.run('document.readyState')) === 'complete' && p;
+  }, 180);
+}
+async function line(find) {
   const page = await until('page', async () => (await pages()).find(find));
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = () => no(new Error('no debugging line')))));
@@ -66,7 +73,7 @@ try {
   adb('shell', 'settings', 'put', 'global', 'overlay_display_devices', 'none');
   adb('logcat', '-c');
   adb('shell', 'am', 'start', '-n', `${PKG}/com.martinb.shell.MainActivity`);
-  const phone = await open((p) => !p.url.includes('tv='));
+  const phone = await open((p) => p.url.includes('/www/') && !p.url.includes('tv='));
   await phone.see('name', 120);
   await phone.run(`{const i=document.querySelector('[data-testid=name]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'Martin');i.dispatchEvent(new Event('input',{bubbles:true}))}`);
   await phone.tap('create-finalo');
