@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -178,7 +179,7 @@ def cmd_source(app_id, out):
     label = app.get("label") or app["name"]
     meta = {"id": app["id"], "name": app["name"], "label": label, "file": app["file"], "pkg": app["pkg"], "desc": app.get("desc", "")}
     cfg = {"name": label, "entry": app.get("entry", "index.html"), "bg": app.get("bg", "#0B0A08")}
-    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch", "background", "antivirus", "vpn", "microphone", "camera")})
+    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch", "background", "antivirus", "vpn", "microphone", "camera", "tv")})
     # Opt-in native bridge for the Electron build only (main.js requires ./diagnostics when this
     # is true). Absent for every app except the ones that declare `electron.diagnostics` in
     # apps.json, so this changes nothing for any other app's mb-config.json.
@@ -196,7 +197,9 @@ def cmd_source(app_id, out):
     else:
         if "repo" in src:
             repo_dir = os.path.join(out, "_repo")
-            sh(f"git clone -q --depth 1 {git_url(src['repo'])} {repo_dir}")
+            # MB_REF: a branch of the app's repo, to try a change before it goes in the app (never set by factory.yml)
+            ref = os.environ.get("MB_REF", "").strip()
+            sh(f"git clone -q --depth 1 {'-b ' + shlex.quote(ref) + ' ' if ref else ''}{git_url(src['repo'])} {repo_dir}")
             if src.get("build"):
                 sh(src["build"], cwd=repo_dir)
             base = os.path.join(repo_dir, src.get("path", ""))
@@ -231,6 +234,11 @@ def cmd_source(app_id, out):
     # Where the installed app looks for its own new versions (written by the release job of factory.yml).
     cfg["id"] = app_id
     cfg["update"] = f"https://github.com/fisbal/fisbal.github.io/releases/download/{app_id}-latest/update.json"
+    # MB_TEST=1: a trial copy that is installed beside the real app and never updates itself.
+    if os.environ.get("MB_TEST") == "1":
+        meta["pkg"] += ".test"
+        meta["label"] = cfg["name"] = label + " Test"
+        cfg["update"] = ""
     # An app with its own private key installs only updates signed with it (factory/sign_update.py).
     if app.get("signSecret"):
         with open(os.path.join(ROOT, src["local"], "update-key.pem"), encoding="utf-8") as f:
