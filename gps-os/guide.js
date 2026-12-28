@@ -156,9 +156,9 @@ setInterval(() => {
   if (!foot && now - parkT < 45e3) { if (G.card && !G.card.asked && !parkT) hide(); return; } // never while driving, nor at a red light
   if (!foot && !parkT) return;
   askWiki(p);
-  if (G.card || now < G.next || !S.follow || ['nearOn', 'safeOn', 'plOn', 'wxOn'].some(c => document.body.classList.contains(c))) return;
+  if (G.card || now < G.next || !S.follow || ['nearOn', 'safeOn', 'plOn', 'wxOn', 'backOn'].some(c => document.body.classList.contains(c))) return;
   // sights first; a meal or a coffee takes its turn after two of them, at the right hour
   for (const make of G.row >= 2 ? [wayBack, timely, landmark, sight] : [wayBack, landmark, sight, timely]) { const c = make(p); if (!c || G.told.has(c.key) || (G.quiet[c.kind] || 0) > now) continue; tell(c.key); G.row = c.kind === 'place' ? 0 : (G.row || 0) + 1; G.next = now + PACE.gap; show(c); return; }
 }, 1000);
-window.gpsGuide = { state: G, hide, find, need: NEED };
+window.gpsGuide = { base, baseName, state: G, hide, find, need: NEED };
 })();

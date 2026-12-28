@@ -1416,7 +1416,7 @@ function pick(r) {
   else map.flyTo({ center: [r.lng, r.lat], zoom: 16.5, pitch: 55, duration: 1500 });
 }
 function showPlace(r) {
-  window.gpsFree?.pause(); // a place was chosen: free mode makes way, and comes back when the card is closed
+  window.gpsScout?.hold(); window.gpsFree?.pause(); // a place was chosen: free mode makes way, and comes back when the card is closed
   $('wmAsk')?.remove(); // the Wi-Fi question sat on top of Directions; it comes back later by itself
   S.place = r; S.follow = false; $('btnLocate').classList.remove('follow');
   pin.setLngLat([r.lng, r.lat]).addTo(map);
@@ -1425,7 +1425,7 @@ function showPlace(r) {
   $('sheet').classList.remove('min');
 }
 $('btnClosePlace').addEventListener('click', closePlace);
-function closePlace() { S.place = null; pin.remove(); $('placeCard').hidden = true; $('gpsCard').hidden = false; window.gpsFree?.resume(); }
+function closePlace() { S.place = null; pin.remove(); $('placeCard').hidden = true; $('gpsCard').hidden = false; window.gpsScout?.again() || window.gpsFree?.resume(); }
 
 /* pick any point: right-click on PC, long-press on touch */
 async function pointPicked(lngLat) {
@@ -1644,7 +1644,7 @@ function stopTick(me, r) {
 function useRoute(r, from, dest) {
   // draw the route from the car itself, even when the GPS puts you a few metres off the road
   if (from && !r.trip && hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
-  window.gpsFree?.pause(); // a route was asked for: free mode makes way
+  window.gpsScout?.hold(); window.gpsFree?.pause(); // a route was asked for: free mode makes way
   S.routeIdx = null; S.wrong = S.aside = false; S.wrongN = S.asideN = 0;
   if (!r.trip && !r.geometry.smooth) { r.geometry = { type: 'LineString', coordinates: smoothRoute(r.geometry.coordinates), smooth: true }; }
   S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: enrichSteps(r.legs.flatMap(l => l.steps)), dest, traffic: r.traffic, stop: r.stop || null, src: r };
@@ -1729,7 +1729,7 @@ function endRoute() {
 /* ---------- turn-by-turn navigation ---------- */
 $('btnGo').addEventListener('click', () => (S.nav ? stopNav() : startNav()));
 async function startNav() {
-  window.gpsFree?.trip();
+  window.gpsScout?.forget(); window.gpsFree?.trip();
   if (!S.pos) { startLocation(); toast(gpsL('Waiting for your position to start…', 'En attente de votre position pour partir…')); }
   keepRoute(S.route?.src, S.route?.dest);
   S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; S.routeIdx = null; S.parkAt = null; S.parkT = Date.now();
