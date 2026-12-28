@@ -65,6 +65,8 @@ const map = new maplibregl.Map({
   // so stop where the drawing still matches the real road (Google stops at a similar real-world scale)
   maxZoom: 19.2,
   attributionControl: false,
+  // smooth edges on lines, kerbs and buildings (thin lines looked stitched, like dots); the lighter picture levels go without
+  canvasContextAttributes: { antialias: !(window.gpsPerf?.level > 1) },
   locale: gpsL({}, { 'Map.Title': 'Carte', 'Marker.Title': 'Repère', 'Popup.Close': 'Fermer' }),
   // saved maps first when they are fresh or there is no signal (worldmap.js)
   transformRequest: window.gpsWorld?.transform,
@@ -122,7 +124,8 @@ function decorate() {
   if (!map.getLayer('hillshade')) {
     const before = map.getStyle().layers.find(l => l.type === 'line' || l.type === 'symbol' || l.type === 'fill-extrusion');
     map.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem-hs',
-      paint: { 'hillshade-exaggeration': S.style === 'streets' ? 0.35 : 0.15, 'hillshade-shadow-color': '#3d3d3d' } }, before && before.id);
+      paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 13.5, S.style === 'streets' ? 0.35 : 0.15, 15.5, 0], // up close it is only grey smudges
+         'hillshade-shadow-color': '#3d3d3d' } }, before && before.id);
   }
   applyTerrain();
 
@@ -170,7 +173,7 @@ function ensureDriveRoads() {
   const st = map.getStyle(), src = Object.keys(st.sources).find(k => st.sources[k].type === 'vector' && k !== 'route');
   if (!src) return;
   // the map style hatches square areas in white; the outline of a bridge is one of those, and showed as a striped band on the river beside the bridge
-  const area = st.layers.find(l => l.id === 'road_area_pattern'); if (area) try { map.setFilter(area.id, ['all', area.filter, ['!=', ['get', 'class'], 'bridge']]); } catch (e) { console.warn(e); }
+  const area = st.layers.find(l => l.id === 'road_area_pattern'); if (area) try { map.setFilter(area.id, ['all', area.filter, ['!=', ['get', 'class'], 'bridge']]); map.setPaintProperty(area.id, 'fill-pattern', null); map.setPaintProperty(area.id, 'fill-color', S.style === 'neon' ? '#10182a' : '#e9e5dc'); } catch (e) { console.warn(e); } // squares: plain paving
   const N = S.style === 'neon';
   const before = (st.layers.find(l => l.type === 'fill-extrusion') || st.layers.find(l => l.type === 'symbol') || {}).id;
   const fade = v => ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, v];
@@ -191,9 +194,13 @@ function ensureDriveRoads() {
     filter: ['all', ['==', ['get', 'class'], 'path'], ['!=', ['get', 'brunnel'], 'tunnel'], ['match', ['get', 'subclass'], ['footway', 'sidewalk', 'pedestrian', 'path', 'steps', 'crossing'], true, false]],
     layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': col, 'line-opacity': fade(1), 'line-width': metres(w) } });
   walk('drv-walk-edge', 2.4, N ? '#0d1526' : '#cbc6bc'); walk('drv-walk', 1.9, N ? '#141c30' : '#e6e3dc');
+  // the map's own footpaths and cycle paths are fat white dashes: solid pavement instead
+  for (const l of st.layers) if (/^(road|bridge)_path_pedestrian$/.test(l.id)) try { map.setPaintProperty(l.id, 'line-dasharray', null); map.setPaintProperty(l.id, 'line-color', N ? '#141c30' : '#e6e3dc'); map.setPaintProperty(l.id, 'line-width', metres(1.9)); } catch (e) { console.warn(e); }
+    else if (l.id === 'bridge_path_pedestrian_casing') try { map.setPaintProperty(l.id, 'line-color', N ? '#0d1526' : '#cbc6bc'); map.setPaintProperty(l.id, 'line-width', metres(2.6)); } catch (e) { console.warn(e); }
   V.filter(v => v.i === 0).forEach(v => {
     L('drv-verge-' + key(v), v.cls, v.dir, { 'line-color': N ? '#15291c' : '#8fae62', 'line-opacity': fade(0.9), 'line-width': metres(v.w + 9) });
     L('drv-gravel-' + key(v), v.cls, v.dir, { 'line-color': N ? '#101626' : '#b9b3a6', 'line-opacity': fade(1), 'line-width': metres(v.w + 3.4) });
+    for (const id of ['drv-verge-' + key(v), 'drv-gravel-' + key(v)]) if (map.getLayer(id)) map.setFilter(id, [...map.getFilter(id), ['!=', ['get', 'brunnel'], 'bridge']]); // no grass across a river
   });
   // kerb / paved shoulder: highways keep 1 m of asphalt outside the lanes, like real paved shoulders
   V.forEach(v => L('drv-kerb-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0f1830' : v.i === 0 ? '#3f434a' : '#d5d1c8', 'line-opacity': fade(1), 'line-width': metres(v.w + (v.i === 0 ? 2 : 1.2)) }, cap(v)));
@@ -317,7 +324,7 @@ function neonize() {
   const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch {} };
   const lay = (id, k, v) => { try { map.setLayoutProperty(id, k, v); } catch {} };
   for (const l of map.getStyle().layers) {
-    const id = l.id; if (id.startsWith('drv-')) continue;
+    const id = l.id; if (id.startsWith('drv-') || /^(road|bridge)_path_pedestrian$/.test(id)) continue; // ensureDriveRoads() paints these
     if (l.type === 'background') set(id, 'background-color', '#060a16');
     else if (l.type === 'fill') {
       if (/water/.test(id)) { set(id, 'fill-color', '#0f4a8a'); set(id, 'fill-opacity', 1); }
@@ -388,6 +395,8 @@ function scaleSize(v, k) {
 }
 map.on('style.load', () => {
   const k = innerWidth < 760 ? 1.32 : 1.12;
+  // a sidewalk or cycle path that only repeats the name of its street or bridge wrote that name a second time, pale, beside it
+  try { const n = ['downcase', ['coalesce', ['get', 'name'], '']], old = map.getFilter('highway-name-path'); if (old && !JSON.stringify(old).includes('downcase')) map.setFilter('highway-name-path', ['all', old, ['!', ['any', ['match', ['slice', n, 0, 4], ['rue ', 'pont', 'aven', 'boul', 'chem', 'rout', 'auto', 'call', 'park'], true, false], ['match', ['slice', n, -6], ['street', 'avenue', 'bridge', ' drive', 'levard', 'iveway'], true, false], ['match', ['slice', n, -5], [' road'], true, false], ['in', ' avenue ', n], ['in', ' street ', n], ['in', ' boulevard ', n]]]]); } catch (e) { console.warn(e); }
   for (const l of map.getStyle().layers) {
     if (l.type !== 'symbol') continue;
     const t = map.getLayoutProperty(l.id, 'text-size'); if (t == null) continue;
@@ -1702,7 +1711,12 @@ window.gpsUseRoute = (r, driving) => {
   if (driving && S.nav) { S.stepIdx = 1; S.spoken = {}; S.lastReroute = Date.now(); showStep(); }
 };
 let routeShown = null;
-function setRouteData(g) { routeShown = g; let cut = null; try { cut = window.gpsRouteCut?.(g.coordinates, g.coordinates.ix); } catch (e) { console.warn('route on bridges', e); }
+/* A small chequered disc where the line ends: without it the end of a trip looked like a route with a piece missing. */
+const endMk = (() => { const e = document.createElement('div'); e.style.cssText = 'width:24px;height:24px;border-radius:50%;border:3px solid #fff;box-sizing:border-box;box-shadow:0 1px 5px rgba(0,0,0,.55);background:conic-gradient(#15181e 25%,#fff 0 50%,#15181e 0 75%,#fff 0) 0 0/9px 9px;pointer-events:none'; return new maplibregl.Marker({ element: e }); })();
+let endAt = null;
+function markEnd(c) { const p = c && c.length > 1 && !S.route?.trip ? c[c.length - 1] : null; if (p ? endAt && p[0] === endAt[0] && p[1] === endAt[1] : !endAt) return;
+  endAt = p; if (p) endMk.setLngLat(p).addTo(map); else endMk.remove(); }
+function setRouteData(g) { routeShown = g; markEnd(g.coordinates); let cut = null; try { cut = window.gpsRouteCut?.(g.coordinates, g.coordinates.ix); } catch (e) { console.warn('route on bridges', e); }
   map.getSource('route')?.setData({ type: 'Feature', geometry: cut ? { type: 'MultiLineString', coordinates: cut } : g, properties: {} }); applyLane(); }
 window.gpsRouteRedraw = () => { if (routeShown) setRouteData(routeShown); }; // which stretches run on a 3D bridge has changed (roads3d.js)
 

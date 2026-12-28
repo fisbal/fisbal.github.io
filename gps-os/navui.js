@@ -651,7 +651,7 @@ window.gpsHud = { limitOf, lookupLimit, drawSpeed, SPD, start, stop, update, ale
     if (!map.hasImage('tlight')) map.addImage('tlight', icon(), { pixelRatio: 2 });
     if (!map.getSource('tlights')) map.addSource('tlights', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     if (!map.getLayer('tlights')) map.addLayer({ id: 'tlights', type: 'symbol', source: 'tlights', minzoom: 14.5,
-      layout: { 'icon-image': 'tlight', 'icon-anchor': 'center', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
+      layout: { 'icon-image': 'tlight', 'icon-anchor': 'center', 'icon-allow-overlap': true, 'icon-ignore-placement': false, /* street names keep clear of it */ 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
         'icon-size': ['interpolate', ['linear'], ['zoom'], 14.5, 0.7, 17, 0.9, 19, 1.1] },
       paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15, 1] } });
     flush();

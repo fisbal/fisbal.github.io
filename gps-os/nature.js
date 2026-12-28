@@ -201,7 +201,7 @@ void main() {
 // few: light phones read the picture once instead of three times
 const GFRAG = few => `#version 300 es
 precision mediump float;
-uniform sampler2D u_pic; uniform float u_mix, u_alpha, u_clip, u_wood; uniform vec3 u_light;
+uniform sampler2D u_pic; uniform float u_mix, u_alpha, u_clip, u_wood, u_marsh; uniform vec3 u_light;
 in highp vec2 v_tile; in highp vec2 v_uv[3];
 out vec4 o;
 void main() {
@@ -209,6 +209,8 @@ void main() {
   vec3 c = ${few ? 'texture(u_pic, v_uv[0]).rgb' : 'mix(texture(u_pic, v_uv[0]).rgb, texture(u_pic, v_uv[1]).rgb, u_mix)'};
   // large soft light and dark patches: no lawn is one even green, and the repeating picture does not show
   ${few ? '' : 'c *= mix(0.72 + texture(u_pic, v_uv[2], 3.5).g * 0.55, 1.0, u_wood);'}
+  // a marsh: paler reeds with dark wet hollows between them
+  if (u_marsh > 0.5) { c = c * vec3(1.02, 0.94, 0.86) + vec3(0.05, 0.05, 0.03);${few ? '' : ' c = mix(c, vec3(0.29, 0.38, 0.36), 0.75 * smoothstep(0.40, 0.33, texture(u_pic, v_uv[2] * 2.7, 2.5).g));'} }
   o = vec4(c * u_light * u_alpha, u_alpha);
 }`;
 let G = null;
@@ -219,14 +221,16 @@ const grassLayer = {
     for (const n of ['grass', 'forest']) picture(n, false).then(img => { if (G !== me) return; me.tex[n] = texture(g, img, true); map.triggerRepaint(); }).catch(e => console.warn('grass', e));
   },
   onRemove(m, g) { if (!G) return; for (const n in G.tex) g.deleteTexture(G.tex[n]); for (const n in G.progs) g.deleteProgram(G.progs[n].p); G = null; },
-  render(g, args) { if (!G || G.off || level() > 2) return; try { drawGrass(g, args); } catch (e) { G.off = true; console.warn('grass off', e); } }
+  render(g, args) { if (!G || G.off || level() > 2) return; try { drawGrass(g, args, this.bases); } catch (e) { G.off = true; console.warn('grass off', e); } }
 };
+// the same grass on the road sides that roads3d.js makes
+const vergeLayer = { id: 'gpsos-verge', type: 'custom', renderingMode: '2d', minzoom: 15, bases: ['r3d-verge'], render: grassLayer.render };
 const frac = x => x - Math.floor(x);
-function drawGrass(g, args) {
+function drawGrass(g, args, bases) {
   const painter = map.painter, tr = painter.transform, ctx = painter.context, z = map.getZoom(), ter = map.terrain || null;
   let ready = null;
-  for (const id of grassLayer.bases) {
-    const base = map.style._layers[id], wood = /wood/.test(id), tex = G.tex[wood ? 'forest' : 'grass'], tm = base && map.style.tileManagers[base.source];
+  for (const id of bases) {
+    const base = map.style._layers[id], wood = /wood/.test(id), marsh = /wetland/.test(id), tex = G.tex[wood ? 'forest' : 'grass'], tm = base && map.style.tileManagers[base.source];
     if (!tex || !tm) continue;
     const fade = Math.min(1, (z - (wood ? 14.2 : MINZ)) / 1.1); if (fade <= 0) continue;
     const coords = tm.getVisibleCoordinates(), tiles = [];
@@ -239,7 +243,7 @@ function drawGrass(g, args) {
     ctx.activeTexture.set(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, tex); g.uniform1i(u.u_pic, 0);
     // the blades keep the same size on the screen at every zoom; tree tops stop growing at their real size (a 52 m picture)
     const top = Math.log2(EARTH * Math.cos(map.getCenter().lat * RAD) / 52), zz = Math.min(z + (wood ? 1.6 : 1.15), wood ? top : 99), j = Math.floor(zz), sizes = [j, j + 1, j - 3];
-    if (u.u_mix) g.uniform1f(u.u_mix, zz - j); g.uniform1f(u.u_alpha, 0.94 * fade); g.uniform1f(u.u_clip, ter ? 1 : 0); g.uniform1f(u.u_wood, wood ? 1 : 0);
+    if (u.u_mix) g.uniform1f(u.u_mix, zz - j); g.uniform1f(u.u_alpha, 0.94 * fade); g.uniform1f(u.u_clip, ter ? 1 : 0); g.uniform1f(u.u_wood, wood ? 1 : 0); g.uniform1f(u.u_marsh, marsh ? 1 : 0);
     g.uniform3fv(u.u_light, night() ? (wood ? [0.34, 0.45, 0.44] : [0.34, 0.47, 0.42]) : [1, 1, 1]);
     const t3 = new Float32Array(12);
     for (const [t, b] of tiles) {
@@ -272,12 +276,14 @@ function dress(m, s) {
   if ((S.style !== 'streets' && S.style !== 'neon') || map.getLayer(GRASS)) return; // satellite and hybrid show the photo
   const L = map.getStyle().layers;
   // sports pitches stay plain: the map does not say which ones are grass and which are asphalt
-  const own = L.filter(l => l.type === 'fill' && (l['source-layer'] === 'park' || /^landcover_(wood|grass)$|cemetery/.test(l.id)));
+  const own = L.filter(l => l.type === 'fill' && (l['source-layer'] === 'park' || /^landcover_(wood|grass|wetland)$|cemetery/.test(l.id)));
+  if (own.some(l => l.id === 'landcover_wetland')) try { map.setPaintProperty('landcover_wetland', 'fill-pattern', null); map.setPaintProperty('landcover_wetland', 'fill-color', night() ? '#0c2024' : '#b3c295'); } catch (e) { console.warn(e); } // the drawn pattern of little tufts looked like an old paper map
   if (!own.length) return;
   grassLayer.bases = own.map(l => l.id);
   // under streams, water, paths and roads
   const next = L.slice(L.indexOf(own.at(-1)) + 1).find(l => l['source-layer'] === 'waterway' || l['source-layer'] === 'water' || l['source-layer'] === 'transportation');
   try { map.addLayer(grassLayer, next?.id); } catch (e) { console.warn('grass', e); }
 }
-window.gpsNature = { dress, trees, covered, get info() { return { file: P?.at.size || 0, extra: extra?.kind.length || 0, drawn, pictures: Object.keys(pics), off: [!!T?.off, !!G?.off] }; } };
+const verge = before => { if (map && map.getLayer(GRASS) && !map.getLayer('gpsos-verge')) try { map.addLayer(vergeLayer, before); } catch (e) { console.warn('grass', e); } };
+window.gpsNature = { dress, verge, trees, covered, get info() { return { file: P?.at.size || 0, extra: extra?.kind.length || 0, drawn, pictures: Object.keys(pics), off: [!!T?.off, !!G?.off] }; } };
 })();
