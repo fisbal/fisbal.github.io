@@ -311,18 +311,68 @@ async function work() {
 /* ---- search by name with no connection ---- */
 let names = null;
 const fold = s => /^[\x00-\x7f]*$/.test(s) ? s.toLowerCase() : s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/* A country saved whole: its towns, beaches, parks and volcanoes are found from anywhere in it. Many villages share a
+   name there, and the map gives a famous beach town the same rank as a hamlet, so the one with the most things named
+   after it around it comes first ("Santa Teresa" the beach, not one of the ten others). */
+const SAME = [['playa', 'playas', 'beach', 'plage'], ['parque', 'park', 'parc', 'nacional', 'national'], ['volcan', 'volcano'], ['aeropuerto', 'airport', 'aeroport', 'internacional', 'international'],
+  ['catarata', 'cataratas', 'waterfall', 'waterfalls', 'chute', 'chutes', 'cascada'], ['rio', 'river', 'riviere'], ['laguna', 'lago', 'lake', 'lac'], ['isla', 'island', 'ile'], ['bahia', 'bay', 'baie']];
+const GROUP = new Map(SAME.flatMap((l, i) => l.map(w => [w, i]))), LINK = new Set(['de', 'la', 'del', 'el', 'los', 'las', 'the', 'of', 'du', 'des', 'le', 'les']);
+const core = t => { const w = [], g = new Set(); for (const x of t.split(/[^a-z0-9]+/)) if (GROUP.has(x)) g.add(GROUP.get(x)); else if (x && !LINK.has(x)) w.push(x); return { c: w.join(' '), g }; };
+const SIGHT = new Set(['national_park', 'attraction', 'volcano', 'beach', 'nature_reserve', 'protected_area']);
+const known = f => f.l === 'place' || f.l === 'aerodrome_label' || SIGHT.has(f.c);
+function landMark(list) { // the names of one square: how many others around carry the same name
+  const Q = .045, words = new Map(), cs = list.map(f => core(fold(f.n))); // word -> the names that have it
+  cs.forEach((q, i) => { for (const w of new Set(q.c.split(' '))) if (w.length > 2) words.has(w) ? words.get(w).push(i) : words.set(w, [i]); });
+  list.forEach((f, i) => {
+    if (!known(f) && (f.l === 'transportation_name' || !cs[i].g.size)) return;
+    f.s = [cs[i], ...(f.a || []).map(n => core(fold(n)))]; f.p = 0; const c = cs[i].c, w = ' ' + c + ' '; if (c.length < 3) return;
+    const rare = c.split(' ').map(x => words.get(x) || []).filter(l => l.length).reduce((a, b) => !a || b.length < a.length ? b : a, null) || [];
+    for (const j of rare) if (Math.abs(list[j].y - f.y) < Q && Math.abs(list[j].x - f.x) < Q && (' ' + cs[j].c + ' ').includes(w)) f.p++;
+  });
+}
+const KIND = new Set('hotel hostel hostal cabinas restaurant restaurante soda bar cafe farmacia pharmacy pharmacie gas gasolinera essence super supermercado supermarket epicerie banco bank banque atm cajero hospital hopital clinica clinic parking parqueo'.split(' ')); // a kind of place: the nearest one first, as everywhere
+const TOWN = { city: 40, town: 30, village: 18 };
+function landSearch(list, t, c) {
+  const run = (q, near) => {
+    const hits = []; if (q.c.length < 3 || KIND.has(q.c)) return hits;
+    for (const f of list) { if (!f.s || (!q.g.size && !known(f))) continue; let top = -99;
+      for (const n of f.s) {
+        const whole = n.c === q.c; if (!whole && !(q.c.length > 3 && (n.c.startsWith(q.c) || n.c.endsWith(' ' + q.c)))) continue;
+        let v = whole ? 40 : 5; for (const g of q.g) v += n.g.has(g) || (g === 0 && f.l === 'place' && f.p > 24) ? 25 : -10; // a beach town is often mapped without "Playa"
+        for (const g of n.g) if (!q.g.has(g)) v -= 4; top = Math.max(top, v);
+      }
+      if (top > -99) hits.push([f, top + Math.min(45, 9 * Math.log2(1 + f.p)) + (f.l === 'place' ? TOWN[f.c] || 10 : f.c === 'national_park' && f.p < 3 ? -20 : known(f) ? 12 : -10) - Math.min(20, km([c.lng, c.lat], [f.x, f.y]) / 15) + (near ? near(f) : 0)]);
+    }
+    return hits.sort((a, b) => b[1] - a[1]);
+  };
+  const q = core(t); let hits = run(q); const w = q.c.split(' ');
+  if (!hits.length && w.length > 1) { // "San Gerardo de Dota": the last word is the region
+    const end = w.pop(), has = f => (' ' + f.k + ' ').replace(/[^a-z0-9]+/g, ' ').includes(' ' + end + ' '); let there = list.filter(f => f.s && known(f) && has(f)); if (!there.length) there = list.filter(has);
+    if (there.length) hits = run({ c: w.join(' '), g: q.g }, f => { let d = 99; for (const o of there) d = Math.min(d, km([o.x, o.y], [f.x, f.y])); return d < 25 ? 60 - d : -60; }).filter(h => h[1] > 30);
+  }
+  const out = []; for (const [f] of hits) if (out.length < 5 && !out.some(o => km([o.x, o.y], [f.x, f.y]) < 3)) out.push(f);
+  return out;
+}
+function besideOf(all, f) { // "Santa Teresa, near Cóbano": which one of the villages with the same name
+  let b = null, d = 40; for (const o of all) if (o.l === 'place' && TOWN[o.c] && o.n !== f.n) { const m = km([o.x, o.y], [f.x, f.y]) / (o.c === 'village' ? 1 : 2); if (m < d) { d = m; b = o; } }
+  return b && b.n;
+}
 let namesAt = null; // slower devices keep only the names near you, so they are read again after 40 km
 const loadNames = () => { const here = anchors()[0]; if (names && namesAt && here && km(namesAt, here) > 40) names = null; if (!names) namesAt = window.gpsPerf?.level > 1 && here ? here : null; return names ||= readNames(); };
 const readNames = async () => {
-  const seen = new Set(), out = [];
+  const seen = new Map(), out = [];
   // slower devices have little memory: the names near you, plus the cities of the whole world
   const as = window.gpsPerf?.level > 1 ? anchors() : [], close = id => { const p = parts(id); return p.kind === 'world' || near(mid(p.kind, p.x, p.y), as) < (p.kind === 'streets' ? 80 : 600); };
-  for (const id of Object.keys(reg).filter(id => !as.length || close(id)).sort().reverse()) { // streets, then roads, then world
-    const r = await (await caches.open(PK.CACHE)).match('https://gpsos.local/pack/' + id); if (!r) continue;
+  const own = new Set(landStreets());
+  const ids = Object.keys(reg).filter(id => !as.length || own.has(id) || close(id)).sort().reverse(), box = await caches.open(PK.CACHE); // world, then streets, then roads
+  const read = async id => { try { const r = await box.match('https://gpsos.local/pack/' + id); return r && await (await PK.parse(await r.blob())).get('names'); } catch { return null; } };
+  const ahead = []; for (let i = 0; i < ids.length; i++) { // six files on their way at a time
+    while (ahead.length < 6 && i + ahead.length < ids.length) ahead.push(read(ids[i + ahead.length]));
+    const id = ids[i], b = await ahead.shift(); if (!b) continue;
     try {
-      const b = await (await PK.parse(await r.blob())).get('names'); if (!b) continue;
-      for (const f of JSON.parse(new TextDecoder().decode(b))) {
-        const k = f.n + '|' + Math.round(f.x * 10) + '|' + Math.round(f.y * 10) + '|' + (f.l === 'place' ? '' : f.c); if (seen.has(k)) continue; seen.add(k);
+      let l = JSON.parse(new TextDecoder().decode(b)); if (own.has(id)) { landMark(l); if (as.length && !close(id)) l = l.filter(f => f.s); }
+      for (const f of l) {
+        const k = f.n + '|' + Math.round(f.x * 10) + '|' + Math.round(f.y * 10) + '|' + (f.l === 'place' ? '' : f.c); if (seen.has(k)) { const o = seen.get(k); if (f.s && f.p > (o.p ?? -1)) Object.assign(o, { s: f.s, p: f.p, c: f.c, x: f.x, y: f.y }); continue; } seen.set(k, f); // the world map has the big towns too
         f.k = fold([f.n, ...(f.a || [])].join(' | ')); out.push(f);
       }
     } catch {}
@@ -333,15 +383,23 @@ const BIG = { continent: 0, country: 0, state: 5, province: 5, city: 10, town: 4
 async function search(q, c) {
   // "Jacó Costa Rica": the names on the map do not carry their country
   let t = fold(q).trim(); for (const c of cfg.lands) for (const l of ['en', 'fr']) { const n = fold(new Intl.DisplayNames([l], { type: 'region' }).of(c)); if (t.endsWith(' ' + n) || t.endsWith(',' + n)) t = t.slice(0, -n.length); }
-  const words = t.split(/[\s,-]+/).filter(Boolean), hits = []; if (!words.length) return [];
-  for (const f of await loadNames()) {
+  const words = t.split(/[\s,-]+/).filter(Boolean), hits = []; let here = false; if (!words.length) return [];
+  const all = await loadNames(), best = cfg.lands.some(c => small[c]) ? landSearch(all, t, c) : [];
+  for (const f of all) {
+    if (best.includes(f)) continue;
     if (!words.every(w => f.k.includes(w))) continue;
     const d = km([c.lng, c.lat], [f.x, f.y]), whole = f.k.split(' | ').some(n => n === words.join(' ')), first = f.k.split(' | ').some(n => n.startsWith(words[0]));
+    if (whole && (d < 400 || (!f.s && BIG[f.c] < 50))) here = true;
     // near things by distance; far away only the important places, best known first
     const far = d < 150 ? d / 3 : 50 + Math.log10(d / 150) * 30;
     hits.push([f, far + (whole ? 0 : 25) + (first ? 0 : 50) + (f.l === 'place' ? (whole && d < 200 && f.c in BIG ? BIG[f.c] - 110 : BIG[f.c] ?? 90) + Math.min(20, f.r || 20) : d < 60 ? 20 : 120)]);
   }
-  return hits.sort((a, b) => a[1] - b[1]).slice(0, 7).map(([f]) => ({ name: f.n, addr: `${f.l === 'transportation_name' ? L('Street', 'Rue') : gpsKind(f.c)} · ${L('saved map', 'carte enregistrée')}`, lng: f.x, lat: f.y, offline: true, street: f.l === 'transportation_name' }));
+  const beside = f => { const n = best.includes(f) && f.c !== 'city' && f.c !== 'town' && besideOf(all, f); return n ? L(', near ', ', près de ') + n : ''; };
+  hits.sort((a, b) => a[1] - b[1]);
+  // still at home, before the trip: a name from around you goes first, unless only the country has that very name
+  const away = best.length && km([c.lng, c.lat], [best[0].x, best[0].y]) > 1200, same = away && best[0].s.some(n => n.c === core(t).c) && !here;
+  const at = away && !same ? 4 : 0;
+  return [...hits.slice(0, at), ...best.map(f => [f]), ...hits.slice(at)].slice(0, 7).map(([f]) => ({ name: f.n, addr: `${f.l === 'transportation_name' ? L('Street', 'Rue') : gpsKind(f.c)}${beside(f)} · ${L('saved map', 'carte enregistrée')}`, lng: f.x, lat: f.y, offline: true, street: f.l === 'transportation_name' }));
 }
 async function nearest(ll) {
   let best = null, bd = .15; for (const f of await loadNames()) { if (Math.abs(f.y - ll.lat) > .01) continue; const d = km([ll.lng, ll.lat], [f.x, f.y]); if (d < bd) { bd = d; best = f; } } return best;
@@ -432,7 +490,7 @@ addEventListener('online', () => { again(); setTimeout(work, 4000); });
 addEventListener('offline', () => { halt(); paint(); });
 conn?.addEventListener?.('change', () => { nudge = false; if (blocked() === 'cell') halt(); else setTimeout(work, 3000); });
 setInterval(() => { if ((S.nav || S.free) && !tripGo) { halt(); $('wmAsk')?.remove(); } else work(); }, 60e3);
-Promise.all(['countries', 'streets'].map(f => fetch(`world/${f}.json`).then(r => r.json()))).then(([a, b]) => { lands = a; small = b; labels(); }).catch(() => {}).finally(() => setTimeout(async () => { try { await navigator.storage?.persist?.(); } catch {} work(); }, store.get('packs', null) ? 8000 : 4000));
+Promise.all(['countries', 'streets'].map(f => fetch(`world/${f}.json`).then(r => r.json()))).then(([a, b]) => { lands = a; small = b; names = null; labels(); if (landStreets().some(i => reg[i])) setTimeout(() => { if (!S.nav) loadNames(); }, 12000); }).catch(() => {}).finally(() => setTimeout(async () => { try { await navigator.storage?.persist?.(); } catch {} work(); }, store.get('packs', null) ? 8000 : 4000));
 labels();
 Object.assign(window.gpsWorld, { saved: streetsAt, gapWarn, tripLine, tripShown, search, nearest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
 }
