@@ -2,8 +2,8 @@
    it smooth. Four levels, from everything on (0) to the lightest picture (3):
      0 best      everything, 30 pictures a second while driving
      1 balanced  a little less sharp, 30 pictures a second, no hills in 3D, no moving dashes
-     2 light     less sharp again, no weather animation, relief shading or trees
-     3 fastest   flat roads and flat buildings, 20 pictures a second
+     2 light     less sharp again, no weather animation or relief shading, fewer trees
+     3 fastest   flat roads and flat buildings, no trees or grass, 20 pictures a second
    Automatic (the default) works in three steps:
      - the very first start guesses from the memory and graphics chip,
      - every start then times a few real pictures of the map (the "speed test") and corrects the guess,
@@ -48,14 +48,14 @@ function dress() { // map layers that depend on the level; called again whenever
   if (!map?.style?._loaded) return;
   for (const id of map.getLayersOrder()) {
     const l = map.getLayer(id); if (!l || l.type !== 'fill-extrusion') continue;
-    const house = l.sourceLayer === 'building' || id === 'houses-3d', tree = id === 'trees';
-    if (!house && !tree) continue;
+    const house = l.sourceLayer === 'building' || id === 'houses-3d';
+    if (!house) continue;
     try {
       // see-through walls are drawn twice; solid ones once
       if (!paint0.has(id)) paint0.set(id, map.getPaintProperty(id, 'fill-extrusion-opacity') ?? 1);
       const want = level ? 1 : paint0.get(id);
       if (JSON.stringify(map.getPaintProperty(id, 'fill-extrusion-opacity') ?? 1) !== JSON.stringify(want)) map.setPaintProperty(id, 'fill-extrusion-opacity', want);
-      const vis = (tree || S.buildings) && level < (tree ? 2 : 3) ? 'visible' : 'none';
+      const vis = S.buildings && level < 3 ? 'visible' : 'none';
       if ((map.getLayoutProperty(id, 'visibility') || 'visible') !== vis) map.setLayoutProperty(id, 'visibility', vis);
     } catch {}
   }

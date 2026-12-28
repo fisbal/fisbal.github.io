@@ -132,6 +132,7 @@ function decorate() {
   applyBuildings();
   if (S.style === 'neon') neonize();
   window.gpsWater?.dress(map, S); // real-looking water (water.js)
+  window.gpsNature?.dress(map, S); // real-looking trees, grass and woods (nature.js)
   // French: countries, cities, lakes and airports by their French name when the map has one (street names stay as on the signs)
   if (gpsL(false, true)) for (const l of map.getStyle().layers) if (l.type === 'symbol' && ['place', 'water_name', 'aerodrome_label'].includes(l['source-layer']) && l.layout?.['text-field'])
     try { map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:fr'], l.layout['text-field']]); } catch {}
@@ -191,7 +192,7 @@ function ensureDriveRoads() {
     layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': col, 'line-opacity': fade(1), 'line-width': metres(w) } });
   walk('drv-walk-edge', 2.4, N ? '#0d1526' : '#cbc6bc'); walk('drv-walk', 1.9, N ? '#141c30' : '#e6e3dc');
   V.filter(v => v.i === 0).forEach(v => {
-    L('drv-verge-' + key(v), v.cls, v.dir, { 'line-color': N ? '#0b1a1a' : '#c9dcae', 'line-opacity': fade(0.9), 'line-width': metres(v.w + 9) });
+    L('drv-verge-' + key(v), v.cls, v.dir, { 'line-color': N ? '#15291c' : '#8fae62', 'line-opacity': fade(0.9), 'line-width': metres(v.w + 9) });
     L('drv-gravel-' + key(v), v.cls, v.dir, { 'line-color': N ? '#101626' : '#b9b3a6', 'line-opacity': fade(1), 'line-width': metres(v.w + 3.4) });
   });
   // kerb / paved shoulder: highways keep 1 m of asphalt outside the lanes, like real paved shoulders

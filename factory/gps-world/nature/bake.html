@@ -1,0 +1,39 @@
+<body style="margin:0;background:#8a9"><script type="importmap">{"imports":{"three":"/three/three.module.js"}}</script>
+<script src="/b/species.js"></script><script type="module">
+import * as T from 'three'; import { Tree, TreePreset } from '/ez/ez-tree.es.js';
+window.T=T;window.Tree=Tree;window.TreePreset=TreePreset;
+const r=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;r.toneMapping=T.NoToneMapping;document.body.append(r.domElement);
+window.R=r;
+// press the crown softly into a dome: {y: centre height, r: radius, up, down} in the tree's own units
+const warp=(t,s)=>{const L=t.leavesMesh.geometry,P=L.attributes.position,I=[];
+ for(let i=0;i<P.count;i+=4){let y=0;for(let j=0;j<4;j++)y+=P.getY(i+j)/4;if(y>s.y-s.down*.93)I.push(i,i+1,i+2,i,i+2,i+3)}L.setIndex(I);
+ for(const m of [t.leavesMesh,t.branchesMesh]){const p=m.geometry.attributes.position,k=s.k||.62,g=m===t.leavesMesh?1:.86;for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i);if(g<1&&y<s.y-s.down&&Math.hypot(x,z)<8)continue;const h=y-s.y,H=(h>0?s.up:s.down)*g,q=Math.hypot(x/s.r/g,z/s.r/g,h/H);if(q<=k)continue;const f=(k+(1-k)*(1-Math.exp(-(q-k)/(1-k))))/q;p.setXYZ(i,x*f,s.y+h*f,z*f)}m.geometry.computeBoundingBox();m.geometry.computeBoundingSphere()}};
+// inside of the crown darker than its outside
+const shade=(m,c,s)=>{const p=m.geometry.attributes.position,o=[];for(let i=0;i<p.count;i++){const q=Math.hypot((p.getX(i)-c.x)/s.x,(p.getY(i)-c.y)/s.y,(p.getZ(i)-c.z)/s.z)*2,e=Math.min(1,Math.max(0,(q-.35)/.6)),v=.38+.62*e*e*(3-2*e);o.push(v,v,v)}m.geometry.setAttribute('color',new T.Float32BufferAttribute(o,3))};
+window.make=(name,tweak,shape,bright)=>{const t=new Tree();t.loadPreset(name);if(tweak)tweak(t.options);t.generate();t.leavesMesh.geometry.setIndex(t.leaves.indices);if(t.branches)t.branchesMesh.geometry.setIndex(t.branches.indices);
+ if(shape)warp(t,shape);
+ // normals of the leaves point out of the crown: soft, round light like a real crown
+ const m=t.leavesMesh,p=m.geometry.attributes.position,b=new T.Box3().setFromBufferAttribute(p),c=b.getCenter(new T.Vector3()),n=[];c.y=b.min.y+(b.max.y-b.min.y)*.4;
+ const v=new T.Vector3(),o=m.geometry.attributes.normal,w=new T.Vector3();const s=b.getSize(new T.Vector3());
+ for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).sub(c);v.set(v.x/s.x,v.y/s.y,v.z/s.z).normalize();w.fromBufferAttribute(o,i);if(w.dot(v)<0)w.negate();v.multiplyScalar(1).addScaledVector(w,.35).normalize();n.push(v.x,v.y,v.z)}
+ m.geometry.setAttribute('normal',new T.Float32BufferAttribute(n,3));
+ shade(m,b.getCenter(new T.Vector3()),s);
+ const old=m.material;m.material=new T.MeshStandardMaterial({vertexColors:true,map:old.map,color:bright?new T.Color(...bright):old.color,alphaTest:.5,side:T.DoubleSide,roughness:.85});m.material.map.anisotropy=8;
+ m.material.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_begin>','vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;')};
+ m.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:old.map,alphaTest:.5,side:T.DoubleSide});
+ const k=t.branchesMesh;if(k){k.castShadow=k.receiveShadow=true}
+ const B=new T.Box3().setFromObject(t);t.userData.box=B;return t};
+window.stage=(t)=>{const s=new T.Scene();s.add(t);const B=t.userData.box,h=B.max.y,w=Math.max(-B.min.x,B.max.x,-B.min.z,B.max.z);
+ s.add(new T.HemisphereLight('#dfeaff','#4a5a30',1.5));const d=new T.DirectionalLight('#fff3dc',3.2);d.position.set(-.55*h*2,h*2.2,.75*h*2);d.target.position.set(0,h/2,0);d.castShadow=true;d.shadow.mapSize.set(4096,4096);const c=d.shadow.camera,q=Math.max(h,w)*1.1;c.left=c.bottom=-q;c.right=c.top=q;c.far=h*8;d.shadow.bias=-.0006;d.shadow.normalBias=h*.004;d.shadow.radius=3;s.add(d,d.target);return s};
+window.shot=(s,t,el,az,px,half)=>{const B=t.userData.box,h=B.max.y;r.setPixelRatio(1);r.setSize(px,px);const c=new T.OrthographicCamera(-half,half,half,-half,1,h*20);const e=el*Math.PI/180,a=az*Math.PI/180;const y=h/2;c.position.set(Math.sin(a)*Math.cos(e)*h*6,y+Math.sin(e)*h*6,Math.cos(a)*Math.cos(e)*h*6);if(el>89)c.up.set(-Math.sin(a),0,-Math.cos(a));c.lookAt(0,y,0);r.render(s,c);return r.domElement};
+
+window.half=t=>{let m=0;const v=new T.Vector3(),h=t.userData.box.max.y;for(const o of [t.leavesMesh,t.branchesMesh]){const p=o.geometry.attributes.position;for(let i=0;i<p.count;i+=3){v.fromBufferAttribute(p,i);if(v.y<0)continue;m=Math.max(m,Math.abs(v.x),Math.abs(v.z));for(const e of [0,.314,.628,.942,1.257,1.571])m=Math.max(m,Math.abs((v.y-h/2)*Math.cos(e)-v.z*Math.sin(e)))}}return m*1.05};
+let sd=5;window.rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
+window.grass=px=>{const s=new T.Scene(),P=[],C=[],N=[];const add=(x,y,z,c,k)=>{P.push(x,y,z);C.push(c.r*k,c.g*k,c.b*k);N.push(0,1,0)};
+ for(let i=0;i<15000;i++){const x0=rnd(),z0=rnd(),a=rnd()*6.283,l=.05+rnd()*.075,w=.0022+rnd()*.0024,y0=rnd()*.03,c=new T.Color().setHSL(.215+rnd()*.075,.5+rnd()*.25,rnd()<.06?.5:.2+rnd()*.15),dx=Math.cos(a),dz=Math.sin(a),lean=.35+rnd()*.6;
+  for(let ox=-1;ox<2;ox++)for(let oz=-1;oz<2;oz++){const x=x0+ox,z=z0+oz;if(x<-.15||x>1.15||z<-.15||z>1.15)continue;let q=[];for(let j=0;j<=3;j++){const t=j/3,r=l*lean*t*t*.6+l*lean*t*.4,y=y0+l*t*(1.1-lean*.6*t),ww=w*(1-t*.92);q.push([x+dx*r-dz*ww,y,z+dz*r+dx*ww,x+dx*r+dz*ww,y,z+dz*r-dx*ww,.22+1.0*t])}
+   for(let j=0;j<3;j++){const A=q[j],B=q[j+1];const L=v=>0;for(const [u,o] of [[A,0],[A,3],[B,0],[A,3],[B,3],[B,0]])add(u[o],u[o+1],u[o+2],c,u[6])}}}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('color',new T.Float32BufferAttribute(C,3));s.add(new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})));s.background=new T.Color('#1d2c0c');
+ r.setSize(px,px);const c=new T.OrthographicCamera(0,1,0,-1,.01,5);c.position.set(0,2,0);c.up.set(0,0,-1);c.lookAt(0,0,0);r.render(s,c);return r.domElement};
+window.ready=1;
+</script>
