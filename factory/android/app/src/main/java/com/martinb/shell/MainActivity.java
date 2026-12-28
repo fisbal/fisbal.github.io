@@ -98,7 +98,9 @@ public class MainActivity extends Activity {
     private PermissionRequest micRequest;
     private boolean camera = false; // apps.json android.camera: the page may use the camera, pictures only, no sound (GPS OS lane test)
     private PermissionRequest camRequest;
+    private boolean tvAllowed = false;
     private VoiceBridge voiceBridge;
+    private TvBridge tv; // apps.json android.tv: a second page on the TV the phone is connected to (Table Games OS)
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraPhoto;
     private Updater updater;
@@ -132,6 +134,7 @@ public class MainActivity extends Activity {
         background = cfg.optBoolean("background", false);
         microphone = cfg.optBoolean("microphone", false);
         camera = cfg.optBoolean("camera", false);
+        tvAllowed = cfg.optBoolean("tv", false);
         if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         LinearLayout root = new LinearLayout(this);
@@ -366,6 +369,12 @@ public class MainActivity extends Activity {
         // Apps that talk to a smartwatch only (mb-config.json watch:true): a live card the watch copies (WatchBridge.java).
         if (local && watch) web.addJavascriptInterface(new WatchBridge(this), "MBWatch");
         if (local && background) web.addJavascriptInterface(new KeepAliveBridge(), "MBKeepAlive");
+        // Trial copies only (build.py MB_TEST): .github/scripts/tv-test.mjs drives the pages over USB debugging.
+        if (getPackageName().endsWith(".test")) WebView.setWebContentsDebuggingEnabled(true);
+        if (local && tvAllowed) {
+            tv = new TvBridge(this, web, home, keepOn);
+            web.addJavascriptInterface(tv, "MBTv");
+        }
         if (local && camera) web.addJavascriptInterface(new HeatBridge(), "MBHeat");
         // VirusFix only (mb-config.json vpn:true): its VPN. The class exists only in that app's build, so it is found by name.
         if (local && vpn) {
@@ -810,6 +819,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (updater != null) updater.close();
+        if (tv != null) { tv.close(); tv = null; }
         if (background) KeepAliveService.stop(this);
         if (voiceBridge != null) { voiceBridge.shutdown(); voiceBridge = null; }
         if (web != null) { web.destroy(); web = null; }
