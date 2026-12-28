@@ -247,7 +247,7 @@ async function osrm(pts, extra = '', via = null) { // via: direction and radius 
   const brg = brgs(b != null ? Math.round(b) % 360 + ',60' : '');
   // standing still: the way you were facing, on a road within 30 m; no such road = any direction
   const close = b != null && window.gpsStartNear, near = rads(close ? '30' : '');
-  const ask = async q => (await fetch(`${OSRM}${pts.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(';')}?${OSRM_Q}${hav(pts[0], pts[pts.length - 1]) > FAR ? '' : EACH}${extra}${q}`)).json();
+  const ask = async q => (await fetch(`${OSRM}${pts.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(';')}?${OSRM_Q}${hav(pts[0], pts[pts.length - 1]) > FAR ? '' : EACH}${extra}${q}`, { signal: AbortSignal.timeout(12000) })).json();
   let j = await ask(brg + near); if (j.code !== 'Ok' && close) j = await ask(brgs('') + rads(''));
   if (j.code !== 'Ok') throw new Error(j.message || j.code);
   return j;
@@ -305,8 +305,8 @@ async function plan(from, dest, { quick = false } = {}) {
   const own = S.nav && !quick ? Promise.resolve(null) : ownWay(a, b, quick).catch(() => null), t0 = Date.now();
   const [j, feats, tb] = await Promise.all([
     osrm([a, b], hav(a, b) > FAR ? '' : '&alternatives=3'),
-    !quebec ? [] : quick && Date.now() - qc.t < 18e5 ? (loadQC().catch(() => {}), qc.feats) : quick ? soon(loadQC(), 1200).catch(() => qc.feats) : loadQC().catch(() => []),
-    live ? (quick ? soon(ttBest(a, b), 1200) : ttBest(a, b)).catch(() => null) : null
+    !quebec ? [] : quick && Date.now() - qc.t < 18e5 ? (loadQC().catch(() => {}), qc.feats) : quick ? soon(loadQC(), 1200).catch(() => qc.feats) : soon(loadQC(), 5000).catch(() => qc.feats), // a service that does not answer must not hold the route
+    live ? soon(ttBest(a, b), quick ? 1200 : 8000).catch(() => null) : null
   ]);
   const cands = j.routes.map(r => ({ r, src: 'osrm' }));
   // the best route without exits that only lead back to the same highway, judged on traffic and closures like the others
@@ -327,7 +327,7 @@ async function plan(from, dest, { quick = false } = {}) {
   }
   const score = async c => {
     c.block = c.hits.filter(h => h.kind === 'closed').length * 3600;
-    if (live) { try { c.tt = await (quick ? soon(ttScore(c.r.geometry.coordinates), 1500) : ttScore(c.r.geometry.coordinates)); c.time = c.tt.time + c.block; return; } catch {} }
+    if (live) { try { c.tt = await soon(ttScore(c.r.geometry.coordinates), quick ? 1500 : 8000); c.time = c.tt.time + c.block; return; } catch {} }
     const k = keylessTime(c.r); c.learned = k.learned;
     c.time = k.time + c.block + c.hits.reduce((s, h) => s + (h.kind === 'closed' ? 0 : h.pen), 0);
   };

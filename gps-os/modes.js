@@ -245,7 +245,7 @@ async function drive(a, b) {
   const km = hav(a, b);
   if (km < 300) return { coords: [a, b], distance: km, duration: km / 8 };
   try {
-    const j = await (await fetch(`${OSRM('car')}${a[0]},${a[1]};${b[0]},${b[1]}?overview=simplified&geometries=geojson`)).json();
+    const j = await (await fetch(`${OSRM('car')}${a[0]},${a[1]};${b[0]},${b[1]}?overview=simplified&geometries=geojson`, { signal: AbortSignal.timeout(5000) })).json(); // a silent server must not hold the flight: estimate below
     const r = j.routes?.[0]; if (r) return { coords: r.geometry.coordinates, distance: r.distance, duration: r.duration };
   } catch {}
   return { coords: [a, b], distance: km * 1.3, duration: km * 1.3 / 16 };
@@ -261,7 +261,7 @@ async function planFlight(from, dest, label, quiet, pickA, pickB) {
   const pa = [A.a.lng, A.a.lat], pb = [B.a.lng, B.a.lat], gc = hav(pa, pb);
   if (A.a.iata === B.a.iata || gc < 150e3) { toast(L('Too close to fly: driving, the train or the bus is faster here.', 'Trop proche pour l\u2019avion : l\u2019auto, le train ou le bus sont plus rapides.'), 6000); }
   const [g1, g2] = await Promise.all([drive([from.lng, from.lat], pa), drive(pb, [dest.lng, dest.lat])]);
-  if (gen !== M.gen) return;
+  if (gen !== M.gen || S.mode !== 'plane') return;
   const intl = A.a.cc !== B.a.cc, before = intl ? 3 * 3600 : 1.5 * 3600, after = intl ? 50 * 60 : 25 * 60, fly = flightSecs(gc);
   const path = arc(pa, pb), unwrap = p => { const l0 = path[path.length - 1][0]; let x = p[0]; while (x - l0 > 180) x -= 360; while (x - l0 < -180) x += 360; return [x, p[1]]; };
   const g2c = g2.coords.map(unwrap);

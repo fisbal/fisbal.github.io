@@ -33,7 +33,7 @@
   let lastRoute = null;
   setInterval(() => {
     const r = S()?.route; if (!r || r === lastRoute) return; lastRoute = r;
-    LOG.routes.push({ t: Date.now(), coords: r.geometry.coordinates.map(c => [+c[0].toFixed(6), +c[1].toFixed(6)]), steps: r.steps.map(st => [st.maneuver.type, st.maneuver.modifier || '', st.name || '']) });
+    LOG.routes.push({ t: Date.now(), coords: r.geometry.coordinates.slice(0, 20000).map(c => [+c[0].toFixed(6), +c[1].toFixed(6)]), steps: r.steps.map(st => [st.maneuver.type, st.maneuver.modifier || '', st.name || '']) });
     if (LOG.routes.length > 6) LOG.routes.shift();
   }, 3000);
   const err = m => { LOG.errors.push([Date.now(), String(m).slice(0, 300)]); if (LOG.errors.length > 200) LOG.errors.shift(); };
