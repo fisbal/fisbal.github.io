@@ -46,7 +46,7 @@ function ensure() {
   for (const t of ['ARRÊT', 'STOP', 'ALTO', 'PARE']) if (!map.hasImage('stop-' + t)) map.addImage('stop-' + t, icon(t), { pixelRatio: 2 });
   if (!map.getSource('stopsigns')) map.addSource('stopsigns', { type: 'geojson', data: fc() });
   if (!map.getLayer('stopsigns')) map.addLayer({ id: 'stopsigns', type: 'symbol', source: 'stopsigns', minzoom: 15,
-    layout: { 'icon-image': ['concat', 'stop-', ['get', 'w']], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
+    layout: { 'icon-image': ['concat', 'stop-', ['get', 'w']], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-ignore-placement': false, 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
       'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.45, 17, 0.8, 19, 1.15] },
     paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.5, 1] } }, map.getLayer('tlights') ? 'tlights' : undefined);
 }
