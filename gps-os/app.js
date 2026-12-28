@@ -1473,6 +1473,7 @@ async function routeTo(dest, quiet, via) {
   if (!quiet && !S.nav && S.pos && gpsTripMode(S.pos, dest) !== S.mode) {
     setMode('car'); toast(gpsL('Far away: showing the driving time. Tap the walk or bike button to change.', 'C’est loin : voici le temps en auto. Touchez le bouton marche ou vélo pour changer.'), 5000);
   }
+  if (!quiet && !S.nav && S.pos && S.mode === 'car' && gDist([S.pos.lng, S.pos.lat], [dest.lng, dest.lat]) > 2500e3) toast(gpsL('Very far by road. Tap Plane for the flight.', 'Très loin par la route. Touchez Avion pour le vol.'), 6000);
   const stop = via === false || !quiet || S.mode === 'transit' || S.mode === 'plane' ? null : via || (S.nav && S.route?.stop) || null;
   let from = S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, fromLabel = gpsL('From your location', 'Depuis votre position');
   // a new route while driving starts where the car will be when it arrives (~3 s ahead), facing the way it drives

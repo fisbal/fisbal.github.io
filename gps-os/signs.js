@@ -106,9 +106,9 @@ function crossings(S) { // junctions along the route (online routes list them)
   const o = []; for (const st of S.route.steps || []) for (const x of st.intersections || []) if ((x.bearings || []).length > 2) o.push(x.location); return o;
 }
 let cross = [];
-function facesRoute(s, S) { // is this sign on our road, for our direction?
+function facesRoute(s, S, near) { // is this sign on our road, for our direction?
   const c = S.route.geometry.coordinates, k = kx(s.p[1]); let b = null;
-  for (let i = 0; i < c.length - 1; i++) {
+  for (const i of near) {
     const ax = (c[i][0] - s.p[0]) * k, ay = (c[i][1] - s.p[1]) * KY; if (ax > 3000 || ax < -3000 || ay > 3000 || ay < -3000) continue;
     const dx = (c[i + 1][0] - c[i][0]) * k, dy = (c[i + 1][1] - c[i][1]) * KY, L = dx * dx + dy * dy; if (!L) continue;
     const u = -(ax * dx + ay * dy) / L, t = Math.max(0, Math.min(1, u)), d = Math.hypot(ax + t * dx, ay + t * dy);
@@ -129,11 +129,13 @@ function refresh() {
   const k = nav ? 'n' + (S.pos ? Math.round(S.pos.lng * 100) + ',' + Math.round(S.pos.lat * 100) : '') : free ? 'f' + Math.round(S.heading / 30) % 12 : 'a';
   const now = k + '|' + all.size + '|' + S.mode; if (now === sig && routeRef === refresh.ref) return;
   sig = now; refresh.ref = routeRef;
-  const list = [];
+  const list = []; let part = null; // the pieces of the trip near the car, found once: a long trip has 100,000 of them
+  const near = () => { if (part) return part; const c = S.route.geometry.coordinates, k = S.pos ? kx(S.pos.lat) : 0; part = [];
+    for (let i = 0; i < c.length - 1; i++) if (!S.pos || (Math.abs(c[i][0] - S.pos.lng) * k < 7500 && Math.abs(c[i][1] - S.pos.lat) * KY < 7500)) part.push(i); return part; };
   for (const [id, s] of all) {
     if (nav) {
       if (!car || (S.pos && dist(s.p, [S.pos.lng, S.pos.lat]) > 4000)) continue;
-      if (!onRoute.has(id)) onRoute.set(id, facesRoute(s, S)); if (!onRoute.get(id)) continue;
+      if (!onRoute.has(id)) onRoute.set(id, facesRoute(s, S, near())); if (!onRoute.get(id)) continue;
     } else if (free && (s.dir == null ? s.hidden : diff(s.dir, S.heading) > 60)) continue;
     list.push(s);
   }

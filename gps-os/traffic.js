@@ -57,6 +57,24 @@ function distToLine(p, c) {
   }
   return best;
 }
+/* "Is this point within r metres of that line?" asked thousands of times: the line's pieces are sorted once into small squares,
+   so a trip across a continent (100,000 points) is compared at once instead of freezing the phone. r at most 60 m. */
+const grids = new WeakMap(), CELL = 0.01, SLOT = (x, y) => x * 40000 + y;
+function nearLine(p, c, r) {
+  let g = grids.get(c);
+  if (!g || g.n !== c.length) {
+    g = { n: c.length, m: new Map() };
+    for (let i = 0; i < c.length - 1; i++) {
+      const a = c[i], b = c[i + 1], py = 0.0006, px = py / Math.max(0.05, Math.cos(a[1] * Math.PI / 180));
+      const x0 = Math.floor((Math.min(a[0], b[0]) - px) / CELL), x1 = Math.floor((Math.max(a[0], b[0]) + px) / CELL), y0 = Math.floor((Math.min(a[1], b[1]) - py) / CELL), y1 = Math.floor((Math.max(a[1], b[1]) + py) / CELL);
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 5000) { (g.big ||= []).push(i); continue; } // one very long straight piece (a ferry)
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const k = SLOT(x, y), l = g.m.get(k); if (l) l.push(i); else g.m.set(k, [i]); }
+    }
+    grids.set(c, g);
+  }
+  const hit = i => distToLine(p, [c[i], c[i + 1]]) < r;
+  return !!g.m.get(SLOT(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL)))?.some(hit) || !!g.big?.some(hit);
+}
 const lineLen = c => { let s = 0; for (let i = 1; i < c.length; i++) s += hav(c[i - 1], c[i]); return s; };
 function sample(c, step) { // points every `step` metres along a line
   const out = [c[0]]; let carry = 0;
@@ -74,7 +92,7 @@ const inBox = (p, b) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3]
 const bearing = (a, b) => { const t = Math.PI / 180, y = Math.sin((b[0] - a[0]) * t) * Math.cos(b[1] * t), x = Math.cos(a[1] * t) * Math.sin(b[1] * t) - Math.sin(a[1] * t) * Math.cos(b[1] * t) * Math.cos((b[0] - a[0]) * t); return (Math.atan2(y, x) / t + 360) % 360; };
 function share(a, b) { // how much of route a runs on route b (0..1)
   const pts = sample(a, 150); let n = 0;
-  for (const p of pts) if (distToLine(p, b) < 25) n++;
+  for (const p of pts) if (nearLine(p, b, 25)) n++;
   return n / pts.length;
 }
 
@@ -122,7 +140,7 @@ function hits(coords, feats) {
   for (const f of feats) {
     if (!meet(rb, f.box, 0.002)) continue;
     const len = lineLen(f.coords), pts = sample(f.coords, Math.max(8, Math.min(25, len / 4)));
-    let n = 0; for (const p of pts) if (distToLine(p, coords) < 18) n++;
+    let n = 0; for (const p of pts) if (nearLine(p, coords, 18)) n++;
     if (n >= 2 && (n / pts.length >= 0.5 || n * 25 >= 120)) out.push(f);
   }
   return out;
@@ -214,7 +232,7 @@ function ttScore(coords) { // live travel time of exactly this path
 }
 
 /* ---------- routes ---------- */
-const OSRM_Q = 'overview=full&geometries=geojson&steps=true&annotations=distance,duration,speed';
+const OSRM_Q = 'overview=full&geometries=geojson&steps=true', EACH = '&annotations=distance,duration,speed', FAR = 1000e3; // farther than this (straight line, metres): one route, without the details of every small piece
 function mergeLegs(r) { // one leg, one depart and one arrive, so via points never show up as stops
   if (r.legs.length < 2) return r;
   const steps = r.legs.flatMap((l, i) => l.steps.filter(s => !((s.maneuver.type === 'arrive' && i < r.legs.length - 1) || (s.maneuver.type === 'depart' && i > 0))));
@@ -229,7 +247,7 @@ async function osrm(pts, extra = '', via = null) { // via: direction and radius 
   const brg = brgs(b != null ? Math.round(b) % 360 + ',60' : '');
   // standing still: the way you were facing, on a road within 30 m; no such road = any direction
   const close = b != null && window.gpsStartNear, near = rads(close ? '30' : '');
-  const ask = async q => (await fetch(`${OSRM}${pts.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(';')}?${OSRM_Q}${extra}${q}`)).json();
+  const ask = async q => (await fetch(`${OSRM}${pts.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(';')}?${OSRM_Q}${hav(pts[0], pts[pts.length - 1]) > FAR ? '' : EACH}${extra}${q}`)).json();
   let j = await ask(brg + near); if (j.code !== 'Ok' && close) j = await ask(brgs('') + rads(''));
   if (j.code !== 'Ok') throw new Error(j.message || j.code);
   return j;
@@ -286,13 +304,13 @@ async function plan(from, dest, { quick = false } = {}) {
   const back = r => window.gpsBack?.(r.geometry.coordinates, dest) || 0;
   const own = S.nav && !quick ? Promise.resolve(null) : ownWay(a, b, quick).catch(() => null), t0 = Date.now();
   const [j, feats, tb] = await Promise.all([
-    osrm([a, b], '&alternatives=3'),
+    osrm([a, b], hav(a, b) > FAR ? '' : '&alternatives=3'),
     !quebec ? [] : quick && Date.now() - qc.t < 18e5 ? (loadQC().catch(() => {}), qc.feats) : quick ? soon(loadQC(), 1200).catch(() => qc.feats) : loadQC().catch(() => []),
     live ? (quick ? soon(ttBest(a, b), 1200) : ttBest(a, b)).catch(() => null) : null
   ]);
   const cands = j.routes.map(r => ({ r, src: 'osrm' }));
   // the best route without exits that only lead back to the same highway, judged on traffic and closures like the others
-  try { const m = await window.gpsStayOnMain?.(j.routes[0]); if (m) cands.unshift({ r: m, src: 'osrm', stay: 30 }); } catch {}
+  if (hav(a, b) <= FAR) try { const m = await window.gpsStayOnMain?.(j.routes[0]); if (m) cands.unshift({ r: m, src: 'osrm', stay: 30 }); } catch {}
   // the driver has just refused this way: look for one that goes on ahead
   const stuck = !!window.gpsRefusing?.(dest) && cands.every(c => back(c.r));
   if (stuck) for (const x of await Promise.allSettled(onward(a, b).map(p => soon(p, 1200)))) if (x.status === 'fulfilled') cands.push({ r: x.value, src: 'osrm' });

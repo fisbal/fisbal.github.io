@@ -519,9 +519,10 @@ function describe(g, way, mode) {
 
 /* ---------- entry ---------- */
 const tileCache = new Map();
-async function getTile(x, y) {
+async function getTile(x, y, once) {
   const k = x + '/' + y;
   if (!tileCache.has(k)) {
+    if (once) { const b = await self.GPSPK?.tile(Z, x, y); return b ? decodeTile(b, x, y) : null; } // a very long trip: thousands of squares, not kept in memory
     const b = await self.GPSPK?.tile(Z, x, y) || await caches.match(TILE(x, y)).then(r => r && r.arrayBuffer());
     tileCache.set(k, b ? decodeTile(b, x, y) : null);
   }
@@ -552,7 +553,7 @@ function bandOf(from, to, line) {
 async function readTiles(want) { // want: "x/y" -> every street (true) or only the bigger roads
   const all = [...want], out = []; let missing = 0;
   for (let n = 0; n < all.length; n += 24) await Promise.all(all.slice(n, n + 24).map(async ([k, full]) => {
-    const [x, y] = k.split('/').map(Number), t = await getTile(x, y); if (!t) { missing++; return; }
+    const [x, y] = k.split('/').map(Number), t = await getTile(x, y, !full && all.length > 2500); if (!t) { missing++; return; }
     out.push({ x, y, k: x * 65536 + y, roads: full ? t.roads : t.roads.filter(f => MAJOR.has(f.tags.class)), names: full ? t.names : t.names.filter(f => MAJOR.has(f.tags.class)) });
   }));
   out.sort((a, b) => a.k - b.k); // same order every time, same answer every time
@@ -571,19 +572,32 @@ function oval(from, to, wide, less = 0) {
   }
   return want;
 }
+/* A long trip that was never planned with internet, in a country saved whole (Costa Rica from one end to the other): every
+   street around both ends, the bigger roads in between. */
+const FAR_TILES = 7500;
+function far(from, to) {
+  const D = hav(from, to), all = D * 1.2 + 15000, want = new Map(), a = toWorld(from), b = toWorld(to), U = 40075016.7 * Math.cos((from[1] + to[1]) / 2 * Math.PI / 180) / WORLD, r = all / U;
+  if (Math.PI / 4 * all * Math.sqrt(all * all - D * D) / (EXT * U) ** 2 > FAR_TILES) return null;
+  for (let x = Math.floor((Math.min(a[0], b[0]) - r) / EXT); x <= (Math.max(a[0], b[0]) + r) / EXT; x++) for (let y = Math.floor((Math.min(a[1], b[1]) - r) / EXT); y <= (Math.max(a[1], b[1]) + r) / EXT; y++) {
+    const cx = (x + .5) * EXT, cy = (y + .5) * EXT, d1 = Math.hypot(cx - a[0], cy - a[1]) * U, d2 = Math.hypot(cx - b[0], cy - b[1]) * U;
+    if (d1 + d2 <= all) want.set(x + '/' + y, Math.min(d1, d2) < 12000);
+  }
+  return want;
+}
 /* The last graph is kept: a new way to the same place (a missed turn, another road taken) is found on it at once. */
 let kept = null;
 async function graph(from, to, mode, avoid, wide, line) {
-  const w = wide == null ? null : oval(from, to, wide, 2500), key = mode + (avoid || '');
+  const w = wide == null || wide === 'far' ? null : oval(from, to, wide, 2500), key = mode + (avoid || '');
   if (kept && kept.key === key && w && [...w].every(([k, full]) => kept.want.has(k) && (!full || kept.want.get(k)))) return kept;
   kept = null; // free it before making another
-  const want = wide == null ? bandOf(from, to, line) : oval(from, to, wide), { tiles, missing } = await readTiles(want);
+  const want = wide == null ? bandOf(from, to, line) : wide === 'far' ? far(from, to) : oval(from, to, wide), { tiles, missing } = await readTiles(want);
   if (!tiles.length) throw new Error('This trip is outside your saved offline areas.');
   if (tileCache.size > 700) for (const k of tileCache.keys()) if (!want.has(k)) tileCache.delete(k);
   return kept = { g: build(tiles, mode, avoid), missing, want, key };
 }
 async function plan(from, to, mode, hdg, line, avoid, quick, back) {
   const D = hav(from, to), tries = [false, true].filter(wide => oval(from, to, wide)); if (line?.length > 1) tries.push(null); // too far for an oval, or the next exit is outside it
+  if (!tries.length && far(from, to)) tries.push('far');
   if (!tries.length) throw new Error('That trip is too long to plan offline. Plan it once with internet first.');
   let won = null, err = null;
   for (const wide of tries) {

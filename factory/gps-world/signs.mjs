@@ -1,4 +1,4 @@
-// Builds gps-os/world/signs.pack: every stop sign and traffic light in Canada (OpenStreetMap, through Overture Maps),
+// Builds gps-os/world/signs.pack: every stop sign and traffic light in Canada and Costa Rica (OpenStreetMap, through Overture Maps),
 // so GPS OS shows them on every phone without asking a server. Usage: see signs.py, then
 //   node factory/gps-world/signs.mjs <work folder>
 // File (gzip): 'GSG1', counts n and c, c map squares (zoom 10, x*1024+y) that are complete in this file,
