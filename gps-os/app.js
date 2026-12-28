@@ -1130,9 +1130,19 @@ function snapPos() {
 const SIDE = matchMedia('(orientation:landscape) and (max-height:500px) and (min-width:560px)');
 const sideCol = () => Math.round(Math.max(250, Math.min(320, innerWidth * 0.36))) + 8; // --lw + its margin
 window.gpsSide = () => (SIDE.matches ? sideCol() : 0);
-const drivePad = () => (SIDE.matches ? { top: Math.round(innerHeight * 0.36), bottom: 0, left: sideCol(), right: 50 }
+const drivePad = () => (SIDE.matches ? { top: Math.round(innerHeight * 0.52), bottom: 0, left: sideCol(), right: 50 }
   : { top: Math.round(innerHeight * (innerWidth >= 760 ? 0.36 : 0.32)), bottom: 0, left: 0, right: 0 });
-const sideZoom = () => (SIDE.matches ? 0.9 : 0); // less height: step back so as much road shows ahead as upright
+/* Sideways, the road must look as wide as upright. On a short screen the normal lens sits very close to the ground, so
+   the road shrinks to a thread and shops fill the picture. So the sideways lens is the one of the upright phone (same
+   distance from the car, narrower angle): the picture is the upright one, cut to the short screen, with the same zoom,
+   tilted 3° more to see further ahead. */
+const LENS = map.getVerticalFieldOfView();
+const sideTilt = () => (SIDE.matches ? 3 : 0);
+const sideZoom = () => (SIDE.matches && S.northUp ? 0.5 : 0); // north up: a flatter view, so a little wider to see ahead
+function sideLens() {
+  const want = SIDE.matches && onRoad() && S.mode !== 'plane' ? 2 * Math.atan(innerHeight / 2 / (innerWidth * 1.2)) * 180 / Math.PI : LENS;
+  if (Math.abs(map.getVerticalFieldOfView() - want) > 0.05) { GL.sent = null; map.setVerticalFieldOfView(want); }
+}
 const routePad = () => (SIDE.matches ? { top: 46, bottom: 26, left: sideCol() + 36, right: 128 }
   : innerWidth >= 760 ? { top: 80, bottom: 60, left: 430, right: 80 } : { top: 90, bottom: innerHeight * 0.5, left: 40, right: 40 });
 function fitRoute(o) {
@@ -1142,7 +1152,7 @@ function fitRoute(o) {
 /* The moment the screen changes size, the driving camera gets the spacing of the new size, before anything is drawn.
    With the upright spacing kept on a sideways screen the low camera looked past the horizon and asked for about 2,300
    tiles per layer instead of 17: the map froze when the phone was turned during a trip. */
-addEventListener('resize', () => { GL.sent = null; if (onRoad()) try { fitMap(); map.setPadding(drivePad()); } catch {} });
+addEventListener('resize', () => { GL.sent = null; if (onRoad()) try { fitMap(); map.setPadding(drivePad()); sideLens(); } catch {} });
 /* The same happens the other way (sideways back to upright): the spacing of the tall screen on a map that is still
    short froze the app for 15 s. So the map always takes its new size first, with no spacing, and the spacing after. */
 function fitMap() {
@@ -1176,7 +1186,7 @@ function followCam() {
     const M = { foot: [18.6, 55], bike: [18, 58], transit: [16.4, 50], plane: [8.5, 45] }[S.mode];
     if (M) { opts.zoom = M[0]; opts.pitch = M[1]; if (S.mode === 'transit') opts.zoom = Math.max(15, 17.2 - (S.pos.spd || 0) / 12); }
     if (S.mode === 'plane' && (S.pos.spd || 0) < 45) { opts.zoom = Math.max(16, Math.min(18, 18 - (S.pos.spd || 0) / 16)); opts.pitch = 58; } // driving to the airport
-    if (S.mode !== 'plane') opts.zoom -= sideZoom();
+    if (S.mode !== 'plane') opts.pitch += sideTilt();
     opts.padding = drivePad();
     // (easeTo ignores elevation in MapLibre 5, so set it first with a jump, then glide)
     try { const el = map.getTerrain() ? map.queryTerrainElevation([S.pos.lng, S.pos.lat]) : 0; if (Number.isFinite(el) && Math.abs(el - map.getCenterElevation()) > 0.5) map.jumpTo({ elevation: el }); } catch {}
@@ -1225,6 +1235,7 @@ function routeBrg(now) {
   GL.rb = b; GL.rbAt = now; return b;
 }
 function glide(now) {
+  sideLens();
   if (!(onRoad() && S.mode === 'car' && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; GL.sent = null; car3d?.setSignal?.(''); setTimeout(() => requestAnimationFrame(glide), 150); return; }
   requestAnimationFrame(glide);
   // slower devices: a steady 30 (or 20) pictures a second leaves room for taps, GPS and the voice
@@ -1263,7 +1274,7 @@ function glide(now) {
   if (S.follow && !LOOK.held) {
     GL.z = GL.z == null ? map.getZoom() : GL.z + (GL.zoom - GL.z) * (1 - Math.exp(-dt / 1.2));
     // chase camera: locked behind the car (heading up), or north up when chosen with the compass button
-    const tp = S.northUp ? 35 : 60; GL.p = GL.p == null ? tp : GL.p + (tp - GL.p) * (1 - Math.exp(-dt / 0.6));
+    const tp = S.northUp ? 35 : 60 + sideTilt(); GL.p = GL.p == null ? tp : GL.p + (tp - GL.p) * (1 - Math.exp(-dt / 0.6));
     fitMap(); const pad = drivePad(); pad.top = Math.round(pad.top * (S.northUp ? 0.45 : 1)); // from the screen as it is now, never a stored value (see the resize note above)
     const brg = S.northUp ? 0 : GL.hdg, q = GL.sent, room = [pad.top, pad.left, pad.right, innerWidth, innerHeight].join();
     // standing still, nothing moves on screen: let the map (and the phone) rest instead of drawing the same picture again
