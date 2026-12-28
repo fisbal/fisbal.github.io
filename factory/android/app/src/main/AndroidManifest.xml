@@ -27,6 +27,11 @@
          when the player first wants to talk, and MODIFY_AUDIO_SETTINGS (no prompt), which the WebView needs to open it. -->
     <uses-permission android:name="${mbMicPerm1}" />
     <uses-permission android:name="${mbMicPerm2}" />
+    <!-- Apps whose page looks at the road (apps.json android.camera, GPS OS lane test only): CAMERA, asked when the driver
+         turns the test on. A phone without a camera can still install the app. -->
+    <uses-permission android:name="${mbCamPerm}" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- VirusFix OS only: its check of newly installed apps (VirusFixJob.java) survives a restart of the phone. -->
     <uses-permission android:name="${mbBootPerm}" />
     <!-- android.permission.PACKAGE_USAGE_STATS (VirusFix OS: which app was on the screen when a pop-up appeared). Off until the person allows it in Settings. -->

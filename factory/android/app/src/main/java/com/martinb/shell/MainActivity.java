@@ -70,6 +70,7 @@ public class MainActivity extends Activity {
     private static final int REQ_LOCATION = 44;
     private static final int REQ_CONTACT = 45;
     private static final int REQ_MIC = 46;
+    private static final int REQ_LANE_CAMERA = 49;
 
     private WebView web;
     private ImageButton maxButton;
@@ -95,6 +96,8 @@ public class MainActivity extends Activity {
     private String geoOrigin;
     private boolean microphone = false; // apps.json android.microphone: the page may use the microphone (Table Games OS voice chat)
     private PermissionRequest micRequest;
+    private boolean camera = false; // apps.json android.camera: the page may use the camera, pictures only, no sound (GPS OS lane test)
+    private PermissionRequest camRequest;
     private VoiceBridge voiceBridge;
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraPhoto;
@@ -128,6 +131,7 @@ public class MainActivity extends Activity {
         keepOn = cfg.optBoolean("keepScreenOn", false);
         background = cfg.optBoolean("background", false);
         microphone = cfg.optBoolean("microphone", false);
+        camera = cfg.optBoolean("camera", false);
         if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         LinearLayout root = new LinearLayout(this);
@@ -362,6 +366,7 @@ public class MainActivity extends Activity {
         // Apps that talk to a smartwatch only (mb-config.json watch:true): a live card the watch copies (WatchBridge.java).
         if (local && watch) web.addJavascriptInterface(new WatchBridge(this), "MBWatch");
         if (local && background) web.addJavascriptInterface(new KeepAliveBridge(), "MBKeepAlive");
+        if (local && camera) web.addJavascriptInterface(new HeatBridge(), "MBHeat");
         // VirusFix only (mb-config.json vpn:true): its VPN. The class exists only in that app's build, so it is found by name.
         if (local && vpn) {
             try {
@@ -412,11 +417,19 @@ public class MainActivity extends Activity {
                 requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
             }
 
-            // getUserMedia: the microphone only (never the camera), only for apps that declare it, only for the app's own
-            // page, and only after Android's own permission dialog.
+            // getUserMedia: the microphone or the camera, one at a time, only for apps that declare it (apps.json), only for
+            // the app's own page, and only after Android's own permission dialog.
             @Override
             public void onPermissionRequest(PermissionRequest request) {
                 String[] want = request.getResources();
+                if (camera && local && ASSET_HOST.equals(request.getOrigin().getHost())
+                        && want.length == 1 && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(want[0])) {
+                    if (hasCameraPermission()) { request.grant(want); return; }
+                    if (camRequest != null) camRequest.deny();
+                    camRequest = request;
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_LANE_CAMERA);
+                    return;
+                }
                 boolean mic = microphone && local && ASSET_HOST.equals(request.getOrigin().getHost())
                         && want.length == 1 && PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(want[0]);
                 if (!mic) { request.deny(); return; }
@@ -429,6 +442,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPermissionRequestCanceled(PermissionRequest request) {
                 if (request == micRequest) micRequest = null;
+                if (request == camRequest) camRequest = null;
             }
 
             @Override
@@ -570,6 +584,28 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Page side: MBHeat.read() = {"c":31.2,"status":0,"charging":true}: battery temperature in °C, Android's own heat level
+     *  (0 none .. 6 shutdown, -1 unknown before Android 10). GPS OS rests its camera with it when the phone is warm. */
+    private final class HeatBridge {
+        @JavascriptInterface
+        public String read() {
+            org.json.JSONObject r = new org.json.JSONObject();
+            try {
+                Intent b = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                if (b != null) {
+                    int t = b.getIntExtra("temperature", Integer.MIN_VALUE);
+                    if (t != Integer.MIN_VALUE) r.put("c", t / 10.0);
+                    r.put("charging", b.getIntExtra("plugged", 0) != 0);
+                }
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                r.put("status", Build.VERSION.SDK_INT >= 29 && pm != null ? pm.getCurrentThermalStatus() : -1);
+            } catch (Exception ignored) {
+                // Nothing readable: the page treats missing values as unknown and keeps the camera off.
+            }
+            return r.toString();
+        }
+    }
+
     private final class Bridge {
         @JavascriptInterface
         public void save(String name, String mime, String base64) {
@@ -621,6 +657,10 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean hasCameraPermission() {
+        return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private boolean hasMicPermission() {
         return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
     }
@@ -636,6 +676,13 @@ public class MainActivity extends Activity {
             geoCallback.invoke(geoOrigin, hasLocationPermission(), false);
             geoCallback = null;
             geoOrigin = null;
+            return;
+        }
+        if (requestCode == REQ_LANE_CAMERA) {
+            PermissionRequest request = camRequest;
+            camRequest = null;
+            if (request != null && hasCameraPermission()) request.grant(request.getResources());
+            else if (request != null) request.deny();
             return;
         }
         if (requestCode == REQ_MIC) {
