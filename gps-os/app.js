@@ -1357,7 +1357,7 @@ async function search(submitted) {
   searchCtl?.abort(); searchCtl = new AbortController();
   const c = S.pos ? { lat: S.pos.lat, lng: S.pos.lng } : map.getCenter();
   // your own places show at once, before the search server answers, and still show when it does not
-  const mine = window.gpsPlaces?.match(q) || [];
+  const mine = [...(window.gpsEV?.match(q) || []), ...(window.gpsPlaces?.match(q) || [])];
   if (mine.length) { results = mine; sel = -1; renderResults(); }
   const offline = async () => { const r = [...mine, ...(await window.gpsOffline?.search(q, c) || [])]; if (r.length) { if ($('q').value.trim() === q) { results = r; sel = -1; renderResults(); } return true; } return false; };
   if (!navigator.onLine) { if (!(await offline())) { results = []; renderResults(); toast(gpsL('No connection, and no saved area has that name. Download areas in Layers → Offline maps.', 'Pas de connexion, et aucun secteur enregistré n’a ce nom. Téléchargez des secteurs dans Couches → Cartes hors ligne.')); } return; }
@@ -1405,6 +1405,7 @@ async function exactHouse(r, typed) {
 function pick(r) {
   const typed = $('q').value;
   hideResults(); $('q').blur();
+  if (r.act) { r.act(); return; } // a tool, not a place ("charging stations")
   if (stopSpot) { // placing yourself on the map (PC): go to that address, then click the exact spot
     pin.setLngLat([r.lng, r.lat]).addTo(map);
     if (r.extent) map.fitBounds([[r.extent[0], r.extent[3]], [r.extent[2], r.extent[1]]], { padding: 80, maxZoom: 18, pitch: 0, duration: 1500 });
