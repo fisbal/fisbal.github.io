@@ -505,10 +505,15 @@ function describe(g, way, mode) {
   for (let i = steps.length - 1; i > 0; i--) { const st = steps[i], p = steps[i - 1];
     if (st.name === p.name && (st.maneuver.type === 'new name' || (st.maneuver.type === 'merge' && st.maneuver.modifier === 'straight'))) { p.distance += st.distance; p.duration += st.duration; p.geometry.coordinates.push(...st.geometry.coordinates.slice(1)); steps.splice(i, 1); } }
   // little hooks and loops where a divided road ends (connector pieces) are drawn as one clean line
+  // (never a real corner: a street corner or a driveway cut short here ran across the grass. The points left out are within 4 m of the new line, or the whole loop comes back to within 6 m)
+  const onRoad = (c, i, j) => { if (hav(c[i], c[j]) < 6) return true;
+    const kx = Math.cos(c[i][1] * Math.PI / 180) * 111320, x = (c[j][0] - c[i][0]) * kx, y = (c[j][1] - c[i][1]) * 110540, L = Math.hypot(x, y);
+    for (let n = i + 1; n < j; n++) { const px = (c[n][0] - c[i][0]) * kx, py = (c[n][1] - c[i][1]) * 110540, t = Math.max(0, Math.min(1, (px * x + py * y) / (L * L))); if (Math.hypot(px - x * t, py - y * t) > 4) return false; }
+    return true; };
   const dehook = c => { const o = [c[0]];
     for (let i = 0; i < c.length - 1;) {
       let len = 0, cut = -1;
-      for (let j = i + 1; j < c.length && len < 30; j++) { len += hav(c[j - 1], c[j]); if (j > i + 1 && hav(c[i], c[j]) < 0.8 * len) cut = j; }
+      for (let j = i + 1; j < c.length && len < 30; j++) { len += hav(c[j - 1], c[j]); if (j > i + 1 && hav(c[i], c[j]) < 0.8 * len && onRoad(c, i, j)) cut = j; }
       const n = cut > 0 ? cut : i + 1; o.push(c[n]); i = n;
     }
     return o; };
