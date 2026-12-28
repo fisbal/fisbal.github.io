@@ -323,6 +323,7 @@ const rankOf = c => RANK[c.replace('_ramp', '')] || 0, FREE = c => c === 'motorw
    Measured on 77 trips in Rimouski, Québec, Lévis, Trois-Rivières, Montréal and Toronto against the online route server. */
 const SPACED = new Set(['trunk', 'primary', 'secondary', 'tertiary']);
 const DENSE = [5, 15, 30, 50, 80, 120];
+const CENTRAL_AMERICA = { motorway: 75, trunk: 60, primary: 50, secondary: 34, tertiary: 27, minor: 20 }, /* speeds the online router uses there, road by road */ SLOW_ROADS = ([x, y]) => y > 7 && y < 18.5 && x > -92.5 && x < -77 ? CENTRAL_AMERICA : null;
 const PACE = { motorway: [100, 100, 100, 100, 99, 96, 92], trunk: [86, 74, 62, 56, 52, 50, 48], primary: [86, 72, 65, 55, 47, 43, 40], secondary: [80, 60, 52, 45, 42, 41, 40],
   tertiary: [56, 46, 42, 40, 40, 39, 38], minor: [42, 36, 32, 31, 31, 31, 29], service: [15, 15, 15, 15, 15, 15, 15],
   motorway_ramp: [62, 62, 62, 60, 60, 58, 54], trunk_ramp: [55, 55, 55, 52, 50, 50, 48] };
@@ -341,7 +342,8 @@ function best(g, s, t, mode, back) {
     return d;
   };
   const pace = (c, b, gap) => c === 'primary' || c === 'trunk' ? PACE[c][Math.max(Math.min(b, 1), b - (gap < 200 ? 0 : gap < 400 ? 1 : gap < 800 ? 2 : 3))] : c === 'secondary' || c === 'tertiary' ? Math.min(PACE[c][b], gap < 800 ? c === 'secondary' ? 55 : 42 : 99) : (PACE[c] || PACE.minor)[b];
-  const time = (e, gap) => car ? len[e] / (pace(CN[cid[e]], built(src[e] < N0 ? src[e] : to[e] < N0 ? to[e] : 0), gap) / 3.6) * (g.rough.has(src[e]) && g.rough.has(to[e]) ? 1.35 : 1) : sec[e];
+  const slow = SLOW_ROADS(g.ll(0)); // no signed limits in the map there, and winding roads
+  const time = (e, gap) => car ? len[e] / (Math.min(slow?.[CN[cid[e]]] || 999, pace(CN[cid[e]], built(src[e] < N0 ? src[e] : to[e] < N0 ? to[e] : 0), gap)) / 3.6) * (g.rough.has(src[e]) && g.rough.has(to[e]) ? slow ? 1.1 : 1.35 : 1) : sec[e];
   const brg = (a, b) => Math.atan2(X[b] - X[a], Y[a] - Y[b]);
   const dist2 = (a, b) => Math.hypot(X[b] - X[a], Y[b] - Y[a]) * U;
   // from a road piece, walk to the next junction (state = the first piece): time, length, last piece, heading at both ends
@@ -550,11 +552,13 @@ function bandOf(from, to, line) {
   if (want.size > 4000) throw new Error('That trip is too long to plan offline.');
   return want;
 }
-async function readTiles(want) { // want: "x/y" -> every street (true) or only the bigger roads
+// a country road that runs on past this square (in the south of Nicoya the only road is a plain gravel one), not a short street
+const through = f => f.tags.class === 'minor' && f.lines.some(l => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const [x, y] of l) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return Math.max(x1 - x0, y1 - y0) > EXT * .3; });
+async function readTiles(want, country) { // want: "x/y" -> every street (true) or only the bigger roads
   const all = [...want], out = []; let missing = 0;
   for (let n = 0; n < all.length; n += 24) await Promise.all(all.slice(n, n + 24).map(async ([k, full]) => {
     const [x, y] = k.split('/').map(Number), t = await getTile(x, y, !full && all.length > 2500); if (!t) { missing++; return; }
-    out.push({ x, y, k: x * 65536 + y, roads: full ? t.roads : t.roads.filter(f => MAJOR.has(f.tags.class)), names: full ? t.names : t.names.filter(f => MAJOR.has(f.tags.class)) });
+    out.push({ x, y, k: x * 65536 + y, roads: full ? t.roads : t.roads.filter(f => MAJOR.has(f.tags.class) || (country && through(f))), names: full ? t.names : t.names.filter(f => MAJOR.has(f.tags.class)) });
   }));
   out.sort((a, b) => a.k - b.k); // same order every time, same answer every time
   return { tiles: out, missing };
@@ -574,44 +578,50 @@ function oval(from, to, wide, less = 0) {
 }
 /* A long trip that was never planned with internet, in a country saved whole (Costa Rica from one end to the other): every
    street around both ends, the bigger roads in between. */
-const FAR_TILES = 7500;
-function far(from, to) {
-  const D = hav(from, to), all = D * 1.2 + 15000, want = new Map(), a = toWorld(from), b = toWorld(to), U = 40075016.7 * Math.cos((from[1] + to[1]) / 2 * Math.PI / 180) / WORLD, r = all / U;
-  if (Math.PI / 4 * all * Math.sqrt(all * all - D * D) / (EXT * U) ** 2 > FAR_TILES) return null;
+const FAR_TILES = 16500; // squares really on the device: all of Costa Rica, sea included
+const streetPacks = async () => { try { return new Set((await (await caches.open(self.GPSPK.CACHE)).keys()).map(r => r.url.split('/pack/streets/')[1]).filter(Boolean)); } catch { return null; } };
+function far(from, to, wide, have) { // wide: a gulf or a mountain range to go around
+  const D = hav(from, to), all = wide ? Math.max(D * 1.6 + 40000, 185000) : D * 1.2 + 15000, want = new Map(), a = toWorld(from), b = toWorld(to), U = 40075016.7 * Math.cos((from[1] + to[1]) / 2 * Math.PI / 180) / WORLD, r = all / U;
+  const n = Math.PI / 4 * all * Math.sqrt(all * all - D * D) / (EXT * U) ** 2; if (n > 60000 || (!have && n > 7500)) return null;
   for (let x = Math.floor((Math.min(a[0], b[0]) - r) / EXT); x <= (Math.max(a[0], b[0]) + r) / EXT; x++) for (let y = Math.floor((Math.min(a[1], b[1]) - r) / EXT); y <= (Math.max(a[1], b[1]) + r) / EXT; y++) {
     const cx = (x + .5) * EXT, cy = (y + .5) * EXT, d1 = Math.hypot(cx - a[0], cy - a[1]) * U, d2 = Math.hypot(cx - b[0], cy - b[1]) * U;
-    if (d1 + d2 <= all) want.set(x + '/' + y, Math.min(d1, d2) < 12000);
+    if (d1 + d2 <= all && (n < 2500 || !have || have.has((x >> 4) + '/' + (y >> 4)))) want.set(x + '/' + y, Math.min(d1, d2) < 12000);
   }
-  return want;
+  return want.size && want.size <= FAR_TILES ? want : null;
 }
 /* The last graph is kept: a new way to the same place (a missed turn, another road taken) is found on it at once. */
-let kept = null;
-async function graph(from, to, mode, avoid, wide, line) {
-  const w = wide == null || wide === 'far' ? null : oval(from, to, wide, 2500), key = mode + (avoid || '');
+let kept = null, farWay = null; // farWay: the last trip found across a whole country, so a missed turn reads only the squares along it
+async function graph(from, to, mode, avoid, wide, line, have) {
+  const w = wide == null || typeof wide === 'string' ? null : oval(from, to, wide, 2500), key = mode + (avoid || '');
   if (kept && kept.key === key && w && [...w].every(([k, full]) => kept.want.has(k) && (!full || kept.want.get(k)))) return kept;
   kept = null; // free it before making another
-  const want = wide == null ? bandOf(from, to, line) : wide === 'far' ? far(from, to) : oval(from, to, wide), { tiles, missing } = await readTiles(want);
+  const want = wide == null ? bandOf(from, to, line) : wide === 'far' || wide === 'farther' ? far(from, to, wide === 'farther', have) : oval(from, to, wide), { tiles, missing } = await readTiles(want, typeof wide === 'string' || (wide == null && line === farWay?.line));
   if (!tiles.length) throw new Error('This trip is outside your saved offline areas.');
   if (tileCache.size > 700) for (const k of tileCache.keys()) if (!want.has(k)) tileCache.delete(k);
   return kept = { g: build(tiles, mode, avoid), missing, want, key };
 }
 async function plan(from, to, mode, hdg, line, avoid, quick, back) {
   const D = hav(from, to), tries = [false, true].filter(wide => oval(from, to, wide)); if (line?.length > 1) tries.push(null); // too far for an oval, or the next exit is outside it
-  if (!tries.length && far(from, to)) tries.push('far');
+  const ovals = tries.length, have = D < 600e3 ? await streetPacks() : null;
+  if (quick && !(line?.length > 1) && farWay && hav(farWay.to, to) < 50) { line = farWay.line; tries.push(null); }
+  if (!ovals && far(from, to, false, have)) tries.push('far');
+  if ((!ovals || (mode === 'car' && !quick)) && far(from, to, true, have)) tries.push('farther'); // only when nothing was found: the two sides of a gulf
   if (!tries.length) throw new Error('That trip is too long to plan offline. Plan it once with internet first.');
   let won = null, err = null;
   for (const wide of tries) {
+    if (won && wide === 'farther' && ovals !== 1 && tries[0] !== 'far') break; // it was already looked at widely
     try {
-      const { g, missing } = await graph(from, to, mode, avoid, wide, line), s = near(g, from, hdg), t = near(g, to, null, true);
-      if (!s || !t || s.off > 1500 || t.off > 1500) throw new Error('No saved road near ' + (!s || s.off > 1500 ? 'your start' : 'the destination') + '. Save that area for offline first.');
+      const { g, missing } = await graph(from, to, mode, avoid, wide, line, have), s = near(g, from, hdg), t = near(g, to, null, true);
+      if (!s || !t || s.off > 1500 || t.off > 3000) throw new Error('No saved road near ' + (!s || s.off > 1500 ? 'your start' : 'the destination') + '. Save that area for offline first.');
       const ends = join(g, s, t); let r = null;
       try { const p = best(g, ends.s, ends.t, mode, back); if (p) r = { cost: p.cost, dist: p.dist, out: describe(g, p, mode) }; } finally { clean(g); }
       if (!r) { if (won) break; throw new Error(missing ? 'Part of this trip is outside your saved offline areas.' : 'No route found in your saved map.'); }
-      if (!won || r.cost < won.cost) won = r;
-      if (quick || mode !== 'car' || D < 1500 || r.dist < D * 1.7) break; // a big way round: look once more, wider, for a bridge or a highway
+      r.far = typeof wide === 'string'; if (!won || r.cost < won.cost) won = r;
+      if (quick || mode !== 'car' || D < 1500 || r.dist < D * (SLOW_ROADS(from) ? 1.35 : 1.7)) break; // a big way round: look once more, wider, for a bridge or a highway
     } catch (e) { err ||= e; if (won) break; }
   }
   if (!won) throw err;
+  if (won.far) farWay = { to, line: won.out.routes[0].geometry.coordinates };
   return won.out;
 }
 onmessage = async ({ data }) => { jobs = jobs.then(() => work(data)); }; // one at a time: they share the graph
