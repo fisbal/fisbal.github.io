@@ -115,7 +115,7 @@ const cfg = Object.assign({ lands: ['CA', 'US'], streets: 1000, cell: false }, s
 const saveCfg = () => store.set('world', cfg);
 const box = $('worldBox');
 if (!CAN) { box.innerHTML = `<p class="muted small">${L('The offline world map needs the app opened from its web link or installed.', 'La carte du monde hors ligne demande d\u2019ouvrir l\u2019appli par son lien web ou de l\u2019installer.')}</p>`; return; }
-let lands = {}, job = null, note = '', nudge = false, pause = {}, worker = null, seq = 0;
+let lands = {}, small = {}, job = null, note = '', nudge = false, pause = {}, worker = null, seq = 0;
 const nameOf = cc => { try { return new Intl.DisplayNames([fr() ? 'fr' : 'en'], { type: 'region' }).of(cc); } catch { return cc; } };
 
 /* ---- where things are ---- */
@@ -130,6 +130,10 @@ function anchors() { // you, home, work: the places whose streets matter most
 }
 const near = (at, list) => list.reduce((m, a) => Math.min(m, km(a, at)), Infinity);
 function roadIds() { const s = new Set(); for (const c of cfg.lands) for (const n of lands[c] || []) s.add(PK.keyOf('roads', n >> 6, n & 63)); return s; }
+// a small country you chose (Costa Rica) comes whole: every street, not only the main roads (world/streets.json)
+const landStreets = (list = cfg.lands) => list.flatMap(c => (small[c] || []).map(n => PK.keyOf('streets', n >> 10, n & 1023)));
+const aroundUsed = () => { const own = new Set(landStreets()); return Object.entries(reg).reduce((s, [k, r]) => s + (k.startsWith('streets') && !own.has(k) ? r.b : 0), 0); };
+const landPacks = c => [...(lands[c] || []).map(n => PK.keyOf('roads', n >> 6, n & 63)), ...landStreets([c])];
 function streetIds() { // nearest first
   const as = anchors(), ids = new Map(); if (!as.length || !cfg.streets) return [];
   for (const [lng, lat] of as) {
@@ -141,13 +145,13 @@ function streetIds() { // nearest first
   return [...ids].filter(e => e[1] < 300).sort((a, b) => a[1] - b[1]);
 }
 const parts = id => { const [kind, x, y] = id.split('/'); return { kind, x: +x, y: +y }; };
-const sum = kind => Object.entries(reg).reduce((s, [k, r]) => s + (k.startsWith(kind) ? r.b : 0), 0);
 const old = id => reg[id] && latest && reg[id].v !== latest;
 const held = id => (pause[id] || 0) > Date.now();
 
 /* ---- long trips: the way there is remembered, and its streets are saved, so the trip works with no signal ----
    A trip is kept as a light line (a point every 500 m). Going back home uses the same line the other way. */
-let trips = store.get('tripLines', []), shown = null, tripGo = false;
+const TRIP_MAX = 1500e3; // a drive across a continent would be gigabytes of streets: not saved
+let trips = store.get('tripLines', []).filter(t => t.line.length < 3200), shown = null, tripGo = false;
 const TRIP_MIN = 15000; // metres: shorter trips are covered by the streets around you
 const offLine = (p, line) => line.reduce((m, q) => Math.min(m, km(p, q)), Infinity);
 function tripLine(from, to) {
@@ -184,7 +188,7 @@ function gapWarn() {
 const tripNext = () => { for (const id of tripIds()) if (!reg[id] && !held(id)) return id; return null; };
 function tripShown(r) { // called each time a route is shown
   shown = null;
-  if (r && !r.trip && r.dest && r.distance > TRIP_MIN && ['car', 'bike', 'foot'].includes(S.mode)) {
+  if (r && !r.trip && r.dest && r.distance > TRIP_MIN && r.distance < TRIP_MAX && ['car', 'bike', 'foot'].includes(S.mode)) {
     const line = []; for (const p of r.geometry.coordinates) if (!line.length || km(line[line.length - 1], p) >= .5) line.push([+p[0].toFixed(4), +p[1].toFixed(4)]);
     const end = r.geometry.coordinates[r.geometry.coordinates.length - 1]; line.push([+end[0].toFixed(4), +end[1].toFixed(4)]);
     // a new route in the middle of a trip keeps the line it already had, unless it goes another way
@@ -215,18 +219,22 @@ function tripPaint() {
 
 /* what to fetch next: streets right around you, roads outward from you, more world detail, more streets, then what changed */
 function next() {
-  const trip = cfg.streets && tripNext(); if (trip) return trip;
   const as = anchors(), centre = as.length ? as : [[-79, 45]];
-  const streets = streetIds(), cap = cfg.streets * 1e6, used = sum('streets');
+  const streets = streetIds(), cap = cfg.streets * 1e6, used = aroundUsed();
+  // a country somebody asked for comes before what saves itself: they may be leaving soon (a whole small country even before the streets at home)
+  const asked = cs => { for (const c of cs) { const m = landPacks(c).find(id => !reg[id] && !held(id)); if (m) return m; } return null; }, mine = cfg.lands.filter(c => c !== 'CA' && c !== 'US');
+  const a1 = asked(mine.filter(c => small[c])); if (a1) return a1;
+  const trip = cfg.streets && tripNext(); if (trip) return trip;
   const s1 = streets.find(e => e[1] < 45 && !reg[e[0]] && !held(e[0])); if (s1 && used < cap) return s1[0];
   const roads = [...roadIds()], byNear = ids => ids.map(id => { const p = parts(id); return [id, near(mid(p.kind, p.x, p.y), centre)]; }).sort((a, b) => a[1] - b[1]);
+  const a2 = asked(mine); if (a2) return a2;
   const r = byNear(roads.filter(id => !reg[id] && !held(id)))[0]; if (r) return r[0];
   if (/^built-in/.test(reg['world/0/0']?.v) && !held('world/0/0')) return 'world/0/0'; // adds zoom 6 everywhere
   const s2 = streets.find(e => !reg[e[0]] && !held(e[0]));
   if (s2) {
     if (used < cap) return s2[0];
     // storage for streets is full and you moved: let go of the farthest ones
-    const mine = tripIds(), far = byNear(Object.keys(reg).filter(k => k.startsWith('streets') && !mine.has(k))).pop();
+    const safe = new Set([...tripIds(), ...landStreets()]), far = byNear(Object.keys(reg).filter(k => k.startsWith('streets') && !safe.has(k))).pop();
     if (far && far[1] > s2[1] * 1.4 + 40) { drop(far[0]); return s2[0]; }
   }
   if (old('world/0/0') && !held('world/0/0')) return 'world/0/0';
@@ -323,13 +331,15 @@ const readNames = async () => {
 };
 const BIG = { continent: 0, country: 0, state: 5, province: 5, city: 10, town: 45, village: 80 };
 async function search(q, c) {
-  const words = fold(q).split(/[\s,-]+/).filter(Boolean), hits = []; if (!words.length) return [];
+  // "Jacó Costa Rica": the names on the map do not carry their country
+  let t = fold(q).trim(); for (const c of cfg.lands) for (const l of ['en', 'fr']) { const n = fold(new Intl.DisplayNames([l], { type: 'region' }).of(c)); if (t.endsWith(' ' + n) || t.endsWith(',' + n)) t = t.slice(0, -n.length); }
+  const words = t.split(/[\s,-]+/).filter(Boolean), hits = []; if (!words.length) return [];
   for (const f of await loadNames()) {
     if (!words.every(w => f.k.includes(w))) continue;
     const d = km([c.lng, c.lat], [f.x, f.y]), whole = f.k.split(' | ').some(n => n === words.join(' ')), first = f.k.split(' | ').some(n => n.startsWith(words[0]));
     // near things by distance; far away only the important places, best known first
     const far = d < 150 ? d / 3 : 50 + Math.log10(d / 150) * 30;
-    hits.push([f, far + (whole ? 0 : 25) + (first ? 0 : 50) + (f.l === 'place' ? (BIG[f.c] ?? 90) + Math.min(20, f.r || 20) : d < 60 ? 20 : 120)]);
+    hits.push([f, far + (whole ? 0 : 25) + (first ? 0 : 50) + (f.l === 'place' ? (whole && d < 200 && f.c in BIG ? BIG[f.c] - 110 : BIG[f.c] ?? 90) + Math.min(20, f.r || 20) : d < 60 ? 20 : 120)]);
   }
   return hits.sort((a, b) => a[1] - b[1]).slice(0, 7).map(([f]) => ({ name: f.n, addr: `${f.l === 'transportation_name' ? L('Street', 'Rue') : gpsKind(f.c)} · ${L('saved map', 'carte enregistrée')}`, lng: f.x, lat: f.y, offline: true, street: f.l === 'transportation_name' }));
 }
@@ -347,14 +357,15 @@ box.innerHTML = `
   <label class="field"><span id="wmAddL"></span><select id="wmAdd"></select></label>
   <label class="field"><span id="wmStL"></span><select id="wmSt"></select></label>
   <label class="row"><input type="checkbox" id="wmCell"> <span id="wmCellL"></span></label>`;
-const count = cc => { const l = lands[cc] || []; return [l.filter(n => reg[PK.keyOf('roads', n >> 6, n & 63)]).length, l.length]; };
+const count = cc => { const l = landPacks(cc); return [l.filter(id => reg[id]).length, l.length]; };
 const day = v => { const m = String(v).match(/(\d{4})(\d\d)(\d\d)/); return m ? new Date(+m[1], m[2] - 1, +m[3]).toLocaleDateString(fr() ? 'fr-CA' : 'en-CA', { day: 'numeric', month: 'long', year: 'numeric' }) : ''; };
 function paint() {
   tripPaint();
   const w = reg['world/0/0'], ids = [...roadIds()], got = ids.filter(i => reg[i]).length, st = Object.keys(reg).filter(k => k.startsWith('streets')).length;
-  const stale = Object.keys(reg).filter(old).length, missing = ids.length - got;
+  const stale = Object.keys(reg).filter(old).length, whole = landStreets(), missing = ids.length - got + whole.filter(i => !reg[i]).length;
+  const land = job && !reg[job.id] && cfg.lands.find(c => landStreets([c]).includes(job.id)), part = land && count(land); // the chosen country being saved
   $('wmHead').innerHTML = `<b>${w ? L('The whole world is on this device', 'Le monde entier est sur cet appareil') : L('Preparing the world map…', 'Préparation de la carte du monde…')}</b>`;
-  $('wmBar').hidden = !job; if (job) $('wmBar').value = ids.length && job.id.startsWith('roads') && missing ? (got + job.p) / ids.length : job.p;
+  $('wmBar').hidden = !job; if (job) $('wmBar').value = land ? (part[0] + job.p) / part[1] : ids.length && job.id.startsWith('roads') && missing ? (got + job.p) / ids.length : job.p;
   const p = job && parts(job.id), txt = {
     offline: L('No connection: using your saved maps.', 'Pas de connexion : vos cartes enregistrées servent.'),
     nav: L('Downloads wait until your trip ends.', 'Les téléchargements attendent la fin du trajet.'),
@@ -363,13 +374,13 @@ function paint() {
     full: L('Not enough free space on this device to save more.', 'Pas assez d\u2019espace libre sur cet appareil.')
   };
   const upd = job && reg[job.id];
-  $('wmNow').textContent = job ? (upd ? L('Updating to the newest map…', 'Mise à jour vers la carte la plus récente…') : p.kind === 'streets' ? L('Saving the streets around you…', 'Enregistrement des rues autour de vous…') : p.kind === 'world' ? L('Adding detail to the world map…', 'Ajout de détails à la carte du monde…') : L(`Saving main roads: ${got} of ${ids.length} areas`, `Grandes routes : ${got} zones sur ${ids.length}`))
+  $('wmNow').textContent = job ? (land ? L(`Saving every street of ${nameOf(land)}: ${Math.floor((part[0] + job.p) / part[1] * 100)}%. Keep the app open.`, `Enregistrement de toutes les rues (${nameOf(land)}) : ${Math.floor((part[0] + job.p) / part[1] * 100)} %. Gardez l\u2019appli ouverte.`) : upd ? L('Updating to the newest map…', 'Mise à jour vers la carte la plus récente…') : p.kind === 'streets' ? L('Saving the streets around you…', 'Enregistrement des rues autour de vous…') : p.kind === 'world' ? L('Adding detail to the world map…', 'Ajout de détails à la carte du monde…') : L(`Saving main roads: ${got} of ${ids.length} areas`, `Grandes routes : ${got} zones sur ${ids.length}`))
     : (missing || stale || note === 'full' || note === 'offline') && txt[note] ? txt[note]
     : w && latest && !missing && !stale ? L(`Up to date. Map of ${day(latest)}. New maps are fetched by themselves.`, `À jour. Carte du ${day(latest)}. Les nouvelles cartes arrivent toutes seules.`) : '';
   $('wmGo').hidden = !!job || !(missing || stale) || !['cell', 'ask'].includes(note);
   $('wmGo').textContent = missing ? L('Download now', 'Télécharger maintenant') : L('Update now', 'Mettre à jour maintenant');
-  $('wmList').innerHTML = cfg.lands.map(cc => { const [a, b] = count(cc); return `<li data-cc="${cc}"><div><b></b><small>${b && a === b ? L('Main roads, cities and towns saved', 'Grandes routes, villes et villages enregistrés') : L(`${b ? Math.floor(a / b * 100) : 0}% saved`, `${b ? Math.floor(a / b * 100) : 0} % enregistré`)}</small></div><button type="button" class="ghost">${L('Remove', 'Retirer')}</button></li>`; }).join('')
-    + `<li><div><b>${L('Streets around you', 'Rues autour de vous')}</b><small>${st ? L(`${mb(sum('streets'))} saved, with offline directions`, `${mb(sum('streets'))} enregistrés, avec itinéraires hors ligne`) : L('Not saved yet', 'Pas encore enregistrées')}</small></div></li>`;
+  $('wmList').innerHTML = cfg.lands.map(cc => { const [a, b] = count(cc); return `<li data-cc="${cc}"><div><b></b><small>${b && a === b ? small[cc] ? L('Every street and place saved, with offline directions', 'Toutes les rues et tous les lieux enregistrés, avec itinéraires hors ligne') : L('Main roads, cities and towns saved', 'Grandes routes, villes et villages enregistrés') : L(`${b ? Math.floor(a / b * 100) : 0}% saved`, `${b ? Math.floor(a / b * 100) : 0} % enregistré`)}</small></div><button type="button" class="ghost">${L('Remove', 'Retirer')}</button></li>`; }).join('')
+    + `<li><div><b>${L('Streets around you', 'Rues autour de vous')}</b><small>${st > whole.filter(i => reg[i]).length ? L(`${mb(aroundUsed())} saved, with offline directions`, `${mb(aroundUsed())} enregistrés, avec itinéraires hors ligne`) : L('Not saved yet', 'Pas encore enregistrées')}</small></div></li>`;
   for (const li of $('wmList').querySelectorAll('[data-cc]')) li.querySelector('b').textContent = nameOf(li.dataset.cc);
 }
 function labels() {
@@ -385,13 +396,13 @@ $('wmAdd').addEventListener('change', e => { const c = e.target.value; if (!c) r
 $('wmList').addEventListener('click', async e => {
   const b = e.target.closest('button'), cc = b?.closest('li').dataset.cc; if (!cc) return;
   if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Sure?', 'Sûr ?'); return; }
-  cfg.lands = cfg.lands.filter(c => c !== cc); saveCfg(); const keepIds = new Set([...roadIds(), ...tripIds()]);
-  for (const k of Object.keys(reg)) if (k.startsWith('roads') && !keepIds.has(k)) await drop(k);
+  cfg.lands = cfg.lands.filter(c => c !== cc); saveCfg(); const keepIds = new Set([...roadIds(), ...tripIds(), ...landStreets(), ...streetIds().map(e => e[0])]), gone = new Set(landStreets([cc]));
+  for (const k of Object.keys(reg)) if ((k.startsWith('roads') || gone.has(k)) && !keepIds.has(k)) await drop(k);
   names = null; labels();
 });
 $('wmSt').addEventListener('change', async e => {
-  cfg.streets = +e.target.value; saveCfg(); const as = anchors(), mine = cfg.streets ? tripIds() : new Set(), ids = Object.keys(reg).filter(k => k.startsWith('streets') && !mine.has(k)).sort((a, b) => { const p = parts(a), q = parts(b); return near(mid('streets', q.x, q.y), as) - near(mid('streets', p.x, p.y), as); });
-  while (ids.length && sum('streets') > cfg.streets * 1e6) await drop(ids.shift());
+  cfg.streets = +e.target.value; saveCfg(); const as = anchors(), mine = new Set([...(cfg.streets ? tripIds() : []), ...landStreets()]), ids = Object.keys(reg).filter(k => k.startsWith('streets') && !mine.has(k)).sort((a, b) => { const p = parts(a), q = parts(b); return near(mid('streets', q.x, q.y), as) - near(mid('streets', p.x, p.y), as); });
+  while (ids.length && aroundUsed() > cfg.streets * 1e6) await drop(ids.shift());
   names = null; paint(); work();
 });
 $('wmCell').addEventListener('change', e => { cfg.cell = e.target.checked; saveCfg(); if (!cfg.cell && blocked() === 'cell') halt(); work(); });
@@ -400,7 +411,7 @@ $('btnLayers')?.addEventListener('click', labels);
 
 /* ---- phones that hide whether this is Wi-Fi: one question on the map, not again for 3 days after "Later" ---- */
 function askCard() {
-  let c = $('wmAsk'); const need = [...roadIds()].filter(i => !reg[i]).length, stale = Object.keys(reg).filter(old).length;
+  let c = $('wmAsk'); const need = [...roadIds(), ...landStreets()].filter(i => !reg[i]).length, stale = Object.keys(reg).filter(old).length;
   const show = note === 'ask' && !S.nav && !S.free && !S.route && !S.place && !document.body.classList.contains('plSmartOn') && (need || stale) && Date.now() > store.get('worldLater', 0);
   if (!show) { c?.remove(); return; } if (c) return;
   c = document.createElement('div'); c.id = 'wmAsk'; c.className = 'card'; c.setAttribute('role', 'dialog');
@@ -421,7 +432,7 @@ addEventListener('online', () => { again(); setTimeout(work, 4000); });
 addEventListener('offline', () => { halt(); paint(); });
 conn?.addEventListener?.('change', () => { nudge = false; if (blocked() === 'cell') halt(); else setTimeout(work, 3000); });
 setInterval(() => { if ((S.nav || S.free) && !tripGo) { halt(); $('wmAsk')?.remove(); } else work(); }, 60e3);
-fetch('world/countries.json').then(r => r.json()).then(j => { lands = j; labels(); }).catch(() => {}).finally(() => setTimeout(async () => { try { await navigator.storage?.persist?.(); } catch {} work(); }, store.get('packs', null) ? 8000 : 4000));
+Promise.all(['countries', 'streets'].map(f => fetch(`world/${f}.json`).then(r => r.json()))).then(([a, b]) => { lands = a; small = b; labels(); }).catch(() => {}).finally(() => setTimeout(async () => { try { await navigator.storage?.persist?.(); } catch {} work(); }, store.get('packs', null) ? 8000 : 4000));
 labels();
 Object.assign(window.gpsWorld, { saved: streetsAt, gapWarn, tripLine, tripShown, search, nearest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
 }

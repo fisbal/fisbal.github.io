@@ -781,7 +781,19 @@ function applyLane() { // the route geometry itself is moved into the lane now, 
 }
 /* Smooth corners: the route comes as straight pieces between road points, so each bend is rounded into a curve
    (up to 7 m before and after a turn, less on short pieces), like a real car's path. */
+// a drive across a continent (60,000 points): the first few hundred km are drawn as finely as any trip, the rest keeps only
+// the points that matter (within 3 m), so the phone does not run out of memory. A new route while driving is fine again ahead.
+function thinLine(c, tol = 3) {
+  const out = [c[0]]; let a = 0;
+  for (let i = 2; i < c.length; i++) {
+    const A = c[a], B = c[i], k = Math.cos(A[1] * Math.PI / 180) * 111320, dx = (B[0] - A[0]) * k, dy = (B[1] - A[1]) * 110540, L = Math.hypot(dx, dy) || 1; let far = i - a > 60;
+    for (let j = a + 1; j < i && !far; j++) { const x = (c[j][0] - A[0]) * k, y = (c[j][1] - A[1]) * 110540, t = (x * dx + y * dy) / L; far = Math.abs(x * dy - y * dx) / L > tol || t < 0 || t > L; }
+    if (far) { out.push(c[i - 1]); a = i - 1; }
+  }
+  out.push(c[c.length - 1]); return out;
+}
 function smoothRoute(c) {
+  if (c.length > 20000) return [...smoothRoute(c.slice(0, 5000)), ...thinLine(c.slice(4999)).slice(1)];
   if (c.length < 3) return c;
   const k = Math.cos(c[0][1] * Math.PI / 180) * 111320, ky = 110540, out = [c[0]];
   for (let i = 1; i < c.length - 1; i++) {
@@ -1461,7 +1473,13 @@ window.gpsTripMode = (from, dest) => {
 // the time on the clock, some seconds from now
 const clockIn = s => new Date(Date.now() + s * 1000).toLocaleTimeString(gpsL([], 'fr-CA'), { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, m => m.trim().toLowerCase()).replace(/\s/g, '\u00a0');
 window.gpsClockIn = clockIn;
-$('btnRoute').addEventListener('click', () => routeTo(S.place));
+// the button says that it is working, and always ends with a route or with a reason
+let asking = 0;
+$('btnRoute').addEventListener('click', async () => {
+  const b = $('btnRoute'), my = ++asking; b.textContent = gpsL('Finding the way…', 'Recherche…'); b.setAttribute('aria-busy', 'true');
+  try { await routeTo(S.place); } catch (e) { console.warn('route', e); toast(gpsL('No route found: ', 'Itinéraire introuvable : ') + gpsErr(e.message), 5500); }
+  if (my === asking) { b.textContent = gpsL('Directions', 'Itinéraire'); b.removeAttribute('aria-busy'); }
+});
 // an added stop (gas, food…) stays part of the trip each time the route is made again: me → stop → destination.
 // via: the stop to go through; false = none; left out = the one of the trip under way
 const joinRoutes = (a, b) => { const x = a.routes[0], y = b.routes[0];
@@ -1469,10 +1487,12 @@ const joinRoutes = (a, b) => { const x = a.routes[0], y = b.routes[0];
 let routeSeq = 0; // the car can leave the road again before the answer comes: only the last question counts
 async function routeTo(dest, quiet, via) {
   if (!dest) return;
-  const my = ++routeSeq, late = () => quiet && my !== routeSeq;
+  const my = ++routeSeq, late = () => my !== routeSeq && (quiet || how !== S.mode); // also when another way to travel was chosen meanwhile
   if (!quiet && !S.nav && S.pos && gpsTripMode(S.pos, dest) !== S.mode) {
     setMode('car'); toast(gpsL('Far away: showing the driving time. Tap the walk or bike button to change.', 'C’est loin : voici le temps en auto. Touchez le bouton marche ou vélo pour changer.'), 5000);
   }
+  if (!quiet && !S.nav && S.pos && S.mode === 'car' && gDist([S.pos.lng, S.pos.lat], [dest.lng, dest.lat]) > 2500e3) toast(gpsL('Very far by road. Tap Plane for the flight.', 'Très loin par la route. Touchez Avion pour le vol.'), 6000);
+  const how = S.mode;
   const stop = via === false || !quiet || S.mode === 'transit' || S.mode === 'plane' ? null : via || (S.nav && S.route?.stop) || null;
   let from = S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, fromLabel = gpsL('From your location', 'Depuis votre position');
   // a new route while driving starts where the car will be when it arrives (~3 s ahead), facing the way it drives
@@ -1493,7 +1513,7 @@ async function routeTo(dest, quiet, via) {
         // your preferences (My places → Preferences): avoid tolls, highways or ferries (places.js, Valhalla)
         if (window.gpsPlaces?.avoiding()) try { j = stop ? await avoidVia(from, stop, dest) : await gpsPlaces.planAvoid(from, dest); tag = ' · ' + gpsPlaces.avoidText(); } catch {}
         if (!j && !stop && S.mode === 'car' && window.gpsTraffic) try { j = await gpsTraffic.plan(from, dest, { quick: S.nav && quiet }); } catch {}
-        if (!j || j.code !== 'Ok') try { j = await (await fetch(url)).json(); const m = j.code === 'Ok' && await stayOnMain(j.routes[0]); if (m) j.routes[0] = m; if (j.code === 'Ok' && S.mode === 'car') j.routes.forEach(r => window.gpsTraffic?.openRoad(r)); } catch {}
+        if (!j || j.code !== 'Ok') try { j = await (await fetch(url, { signal: AbortSignal.timeout(10000) })).json(); const m = j.code === 'Ok' && await stayOnMain(j.routes[0]); if (m) j.routes[0] = m; if (j.code === 'Ok' && S.mode === 'car') j.routes.forEach(r => window.gpsTraffic?.openRoad(r)); } catch {}
         return j;
       })();
       // bars on the phone but nothing coming through: with saved streets, stop waiting after 9 s (3 s while driving) and plan on the device

@@ -1,5 +1,6 @@
 // Builds gps-os/world/world.pack (whole planet, zoom 0-5, plus style, icons, fonts and relief) and
-// gps-os/world/countries.json (which zoom-6 squares each country covers). Usage: node factory/gps-world/build.mjs
+// gps-os/world/countries.json (which zoom-6 squares each country covers) and streets.json (the zoom-10 squares of small
+// countries, which are saved with every street). Usage: node factory/gps-world/build.mjs
 // Installed apps refresh their own copy; run this only to ship a newer starting map.
 import fs from 'node:fs';
 globalThis.self = globalThis;
@@ -21,19 +22,27 @@ fs.writeFileSync(new URL('world.pack', OUT), new Uint8Array(await r.blob.arrayBu
 console.log('world.pack', v, (r.blob.size / 1e6).toFixed(1), 'MB', r.names, 'places');
 }
 // countries → zoom-6 squares (Natural Earth 1:50m, public domain)
-const fc = JSON.parse(new TextDecoder().decode(await bytes('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson')));
-const N = 64, X = l => (l + 180) / 360 * N, Y = l => { const r = Math.max(-85, Math.min(85, l)) * Math.PI / 180; return (1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * N; };
+async function squares(file, N, fine) {
+const fc = JSON.parse(new TextDecoder().decode(await bytes(`https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/${file}.geojson`)));
+const X = l => (l + 180) / 360 * N, Y = l => { const r = Math.max(-85, Math.min(85, l)) * Math.PI / 180; return (1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * N; };
 const out = {};
 for (const f of fc.features) {
   const cc = f.properties.ISO_A2_EH; if (!/^[A-Z]{2}$/.test(cc) || cc === 'AQ') continue;
-  const set = new Set(out[cc] || []), at = (x, y) => set.add(Math.max(0, Math.min(63, Math.floor(x))) * 64 + Math.max(0, Math.min(63, Math.floor(y))));
+  const set = new Set(out[cc] || []), at = (x, y) => set.add(Math.max(0, Math.min(N - 1, Math.floor(x))) * N + Math.max(0, Math.min(N - 1, Math.floor(y))));
   for (const poly of f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates) {
     const rings = poly.map(r => r.map(([a, b]) => [X(a), Y(b)]));
-    for (const r of rings) for (let i = 1; i < r.length; i++) { const [a, b] = r[i - 1], [c, d] = r[i], k = Math.ceil(Math.max(Math.abs(c - a), Math.abs(d - b)) * 8) + 1; for (let j = 0; j <= k; j++) at(a + (c - a) * j / k, b + (d - b) * j / k); }
+    for (const r of rings) for (let i = 1; i < r.length; i++) { const [a, b] = r[i - 1], [c, d] = r[i], k = Math.ceil(Math.max(Math.abs(c - a), Math.abs(d - b)) * fine) + 1; for (let j = 0; j <= k; j++) at(a + (c - a) * j / k, b + (d - b) * j / k); }
     const ys = rings[0].map(p => p[1]);
     for (let y = Math.floor(Math.min(...ys)); y <= Math.max(...ys); y++) { const yy = y + .5, xs = []; for (const r of rings) for (let i = 1; i < r.length; i++) { const [a, b] = r[i - 1], [c, d] = r[i]; if ((b > yy) !== (d > yy)) xs.push(a + (yy - b) / (d - b) * (c - a)); } xs.sort((p, q) => p - q); for (let i = 0; i + 1 < xs.length; i += 2) for (let x = Math.floor(xs[i]); x <= xs[i + 1]; x++) at(x, y); }
   }
   out[cc] = [...set].sort((a, b) => a - b);
 }
+return out;
+}
+const out = await squares('ne_50m_admin_0_countries', 64, 8);
 fs.writeFileSync(new URL('countries.json', OUT), JSON.stringify(out));
 console.log('countries', Object.keys(out).length, 'CA', out.CA.length, 'US', out.US.length, 'both', new Set([...out.CA, ...out.US]).size, 'FR', out.FR.length);
+// up to 70 squares of about 38 km: Costa Rica is 63 squares and 64 MB (measured 2026-12-28)
+const whole = Object.fromEntries(Object.entries(await squares('ne_10m_admin_0_countries', 1024, 12)).filter(([, l]) => l.length <= 70));
+fs.writeFileSync(new URL('streets.json', OUT), JSON.stringify(whole));
+console.log('whole countries', Object.keys(whole).length, 'CR', whole.CR.length);
