@@ -285,6 +285,17 @@ body.neon #hudAlert{background:linear-gradient(135deg,#0b1a3a,#132b66)}
    keep the sheet's buttons above it. */
 .android #sheet{padding-bottom:calc(14px + max(var(--safe-b), 44px))}
 .android #sheet.min{max-height:160px}
+/* the handle is easy to hit, and the folded card always keeps its main buttons (Start, Directions) in view */
+#grip{position:relative;touch-action:none}
+#grip::before{content:"";position:absolute;inset:-12px -70px -10px}
+#routeCard>.btnrow{position:sticky;top:-8px;z-index:2;margin:4px -16px;padding:6px 16px;background:light-dark(#fff,#141820)} /* stays while the steps scroll */
+body.neon #routeCard>.btnrow{background:#080c1a}
+@media (max-width:559px),(max-width:759px) and (min-height:501px){
+  body:not(.hudOn):has(#routeCard:not([hidden])) #toast,body:not(.hudOn):has(#placeCard:not([hidden])) #toast{bottom:calc(52vh + 10px)} /* never on top of Start */
+  #sheet.min #routeCard>:not(#routeSum):not(.btnrow),#sheet.min #placeCard>:not(h2):not(.btnrow),#sheet.min #routeCard:not([hidden])~#credit,#sheet.min #placeCard:not([hidden])~#credit{display:none}
+  #sheet.min #placeCard h2{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #sheet.min:has(#routeCard:not([hidden])),#sheet.min:has(#placeCard:not([hidden])){max-height:52vh}
+}
 
 /* ---------- Nearby + Driver tools (tools.js) ---------- */
 #nearPanel{position:fixed;z-index:7;left:8px;right:8px;bottom:calc(8px + var(--safe-b));max-height:64vh;overflow:auto;border-radius:22px;padding:12px 14px 14px;overscroll-behavior:contain}
@@ -686,7 +697,7 @@ body.neon #nearPanel .npHead{background:#080c1a}
   body #placeCard h2{font-size:19px}
   body #placeCard p{margin:0 0 6px}
   body #placeCard .btnrow button{padding:0 4px;font-size:14.5px}
-  body #routeCard>.btnrow{position:sticky;bottom:-12px;z-index:2;margin:4px -12px 0;padding:6px 12px 10px;background:light-dark(#fff,#141820)}
+  body #routeCard>.btnrow{position:sticky;top:-10px;bottom:-12px;z-index:2;margin:4px -12px 0;padding:6px 12px 10px;background:light-dark(#fff,#141820)}
   body.neon #routeCard>.btnrow{background:#080c1a}
   /* the position card is one line; tap it for the details */
   body:not(.posOpen) #gpsCard>:not(#gpsHead),body:not(.posOpen) #gpsCard:not([hidden])~#credit{display:none}
