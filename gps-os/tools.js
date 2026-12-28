@@ -2,7 +2,7 @@
    - Gas stations with LIVE official prices for Québec (Régie de l'énergie, "Régie essence Québec": every station must post
      its price, shown within 5 minutes) and the cheapest / best deal once the extra driving is counted.
      Outside Québec: stations from OpenStreetMap (no prices).
-   - Food, parking (lots, garages, street parking, "where is my car", meter reminder), rest stops (haltes), EV charging,
+   - Food, parking (lots, garages, street parking, "where is my car", meter reminder), rest stops (haltes), EV charging (ev.js),
      around you, along the route ahead, or at your destination (parking).
    - Driver mode for ride, taxi and delivery drivers: shift timer, trips, earnings, km from GPS, fuel cost, net per hour,
      hotspots near you (airport, stations, nightlife, venues, hospitals, hotels...) ranked by how busy they usually are now,
@@ -33,13 +33,13 @@ const REGIE2 = 'https://raw.githubusercontent.com/fisbal/fisbal.github.io/gas-pr
 /* ---------------- categories ---------------- */
 const CATS = [
   { k: 'gas', ic: '⛽', en: 'Gas', fr: 'Essence', color: '#0a5cff' },
+  { k: 'ev', ic: '⚡', en: 'EV charge', fr: 'Recharge', color: '#12a150' },
   { k: 'food', ic: '🍔', en: 'Food', fr: 'Restos', color: '#ff6a00' },
   { k: 'grocery', ic: '🛒', en: 'Groceries', fr: 'Épicerie', color: '#2e9d3a' },
   { k: 'shop', ic: '🏬', en: 'Stores', fr: 'Magasins', color: '#c2185b' },
   { k: 'emerg', ic: '🚑', en: 'Emergency', fr: 'Urgence', color: '#e11d2e' },
   { k: 'park', ic: '🅿️', en: 'Parking', fr: 'Stationnement', color: '#3b5bdb' },
   { k: 'rest', ic: '🛣️', en: 'Rest stops', fr: 'Haltes', color: '#0f9d8a' },
-  { k: 'ev', ic: '⚡', en: 'EV charge', fr: 'Recharge', color: '#12a150' },
   { k: 'driver', ic: '🚖', en: 'Driver', fr: 'Chauffeur', color: '#f5b301' }
 ];
 const CAT = Object.fromEntries(CATS.map(c => [c.k, c]));
@@ -193,7 +193,7 @@ const ago = iso => { const t = Date.parse(iso); if (!t) return ''; const m = Mat
 
 /* ---------------- searching ---------------- */
 async function search() {
-  const gen = ++T.gen; T.busy = true; T.items = []; T.sel = null; T.info = L('Searching…', 'Recherche…'); render(); draw();
+  const gen = ++T.gen; T.busy = true; T.live = false; T.items = []; T.sel = null; T.info = L('Searching…', 'Recherche…'); render(); draw();
   const cat = T.cat, pts = T.ctx === 'route' ? routeAhead() : null;
   const dest = T.ctx === 'dest' ? S.route?.dest : null;
   const origin = dest ? [dest.lng, dest.lat] : here(); T.origin = origin;
@@ -201,17 +201,19 @@ async function search() {
   try {
     if (T.cat === 'gas') ({ items, info } = await searchGas(pts, origin));
     else if (T.cat === 'driver') { items = []; }
+    else if (T.cat === 'ev') ({ items, info } = await searchEv(origin));
     else items = await searchOsm(T.cat, pts, origin);
   } catch (e) { info = navigator.onLine ? L('The free map server is busy. Try again in a moment.', 'Le serveur de carte gratuit est occupé. Réessayez dans un instant.') : L('No internet connection.', 'Pas de connexion internet.'); }
   if (gen !== T.gen || cat !== T.cat) return;
   for (const it of items) {
     it.dist = hav(origin, [it.lng, it.lat]);
-    if (pts) Object.assign(it, alongInfo(pts, [it.lng, it.lat]));
+    if (pts && it.along == null) Object.assign(it, alongInfo(pts, [it.lng, it.lat]));
   }
   const fbInfo = /OpenStreetMap search|recherche OpenStreetMap/.test(T.info) ? T.info : '';
   T.items = items; T.busy = false; T.info = info || T.info;
   if (!info) T.info = items.length ? fbInfo : L('Nothing found here. Move the map or try another place.', 'Rien trouvé ici. Déplacez la carte ou essayez ailleurs.');
   sortItems(); render(); draw(); frame();
+  if (cat === 'ev') liveEv(gen);
 }
 // show the results on the part of the map the panel does not cover
 function pad() {
@@ -227,6 +229,57 @@ function frame(list) {
   for (const it of I) b.extend([it.lng, it.lat]);
   unfollow();
   try { map.fitBounds(b, { padding: pad(), maxZoom: 16.5, duration: 1000 }); } catch {}
+}
+
+/* ---------------- electric car charging (ev.js) ---------------- */
+const EV = () => window.gpsEV;
+async function searchEv(origin) {
+  const E = EV(), pts = T.ctx === 'route' ? routeAhead(4000) : null, f = await E?.find(pts, origin);
+  if (!f) { const near = T.ctx === 'route' ? routeAhead() : null; return { items: await searchOsm('ev', near, origin), info: '' }; } // rest of the world
+  return { items: f.items, info: '' };
+}
+async function liveEv(gen) { // which ones are available now: asked after the list is on the screen
+  const E = EV(); if (!E || E.state() !== 'on' || !T.items.every(it => it.ev)) return;
+  T.live = true; render(); let w = 0;
+  const show = () => { clearTimeout(w); w = setTimeout(() => { if (gen === T.gen) { render(); draw(); } }, 120); };
+  const extra = await E.check(T.ctx === 'route' ? T.items.slice(0, 60) : T.items, T.origin, T.ctx === 'route', show, E.cfg.free ? (T.ctx === 'route' ? 12 : 20) : T.ctx === 'route' ? 6 : 8);
+  if (gen !== T.gen) return;
+  T.live = false; for (const it of extra) it.dist = hav(T.origin, [it.lng, it.lat]);
+  if (extra.length) { T.items = [...T.items, ...extra]; sortItems(); }
+  render(); draw(); if (E.cfg.free) frame();
+}
+const EVS = { free: ['Available', 'Disponible', 'ok'], busy: ['All in use', 'Tout occupé', 'no'], down: ['Out of service', 'Hors service', 'no'], unknown: ['Not known now', 'Inconnu en ce moment', 'muted'] };
+const evKw = it => Math.max(0, ...it.plugs.filter(p => EV().cfg.plug === 'any' || p.k === EV().cfg.plug).map(p => p.kw));
+const evFast = it => it.plugs.some(p => EV().isFast(p) && (EV().cfg.plug === 'any' || p.k === EV().cfg.plug));
+function evLine(it) {
+  const E = EV(), v = E.live(it), bits = [], n = k => E.PLUG[k] || L('Ordinary outlet', 'Prise ordinaire');
+  let first = '';
+  if (v) { const s = EVS[v.s]; first = `<em class="${s[2]}">${L(s[0], s[1])}</em>` + (v.s === 'unknown' ? '' : ' · ' + Object.entries(v.by).map(([k, b]) => { const all = b.free + b.busy + b.down + b.unk; return all ? `${esc(n(k))} ${b.free}/${all}` : ''; }).filter(Boolean).join(' · ')) + '<br>'; }
+  else if (E.state() === 'on' && !it.down && !T.live && T.asking !== it.id) first = `<em class="muted">${it.asked ? L('Not known now', 'Inconnu en ce moment') : L('Tap to check if it is available', 'Touchez pour vérifier si elle est disponible')}</em><br>`;
+  else if (it.down) first = `<em class="no">${L('Reported not working', 'Signalée en panne')}</em><br>`;
+  const by = {}; for (const p of it.plugs) { const b = by[p.k] ??= { q: 0, kw: 0 }; b.q += p.q; b.kw = Math.max(b.kw, p.kw); }
+  for (const k in by) bits.push(`${by[k].q ? by[k].q + ' × ' : ''}${esc(n(k))}${by[k].kw ? ` ${by[k].kw} kW` : ''}`);
+  if (it.cost) bits.push(it.cost === 'Free' ? `<em class="ok">${L('No charge', 'Gratuit')}</em>` : esc(it.id === T.sel ? it.cost : it.cost.split(';')[0].slice(0, 36)));
+  if (it.net && !it.name.toLowerCase().includes(it.net.toLowerCase())) bits.push(esc(it.net));
+  let more = '';
+  if (it.id === T.sel) {
+    const m = []; if (it.addr) m.push(esc(it.addr)); if (it.hours) m.push(it.hours === '24' ? L('Open 24 hours', 'Ouvert 24 h') : esc(it.hours));
+    if (it.card) m.push(L('Needs the network\'s app or card', 'Appli ou carte du réseau nécessaire'));
+    m.push(v ? L('Checked at ', 'Vérifié à ') + new Date(v.t).toLocaleTimeString(L([], 'fr-CA'), { hour: '2-digit', minute: '2-digit' }) + ' (TomTom)' : E.state() === 'on' && T.asking !== it.id ? L('This station does not share if it is available', 'Cette station ne dit pas si elle est disponible') : '');
+    if (it.seen) m.push(L('Last confirmed ', 'Confirmée en ') + new Date(2000 + Math.floor(it.seen / 12), it.seen % 12, 1).toLocaleDateString(L('en-CA', 'fr-CA'), { month: 'long', year: 'numeric' }));
+    more = '<br>' + m.filter(Boolean).join(' · ');
+  }
+  return first + bits.join(' · ') + more;
+}
+function evInfo() { // the line above the list: what is known about "available now", and why not
+  const E = EV(); if (!E || !T.items.length || !T.items[0].ev) return '';
+  const st = E.state(), all = T.items.length, ok = T.items.filter(it => E.live(it)?.s === 'free').length;
+  if (T.live) return `<span class="spin"></span> ${L('Checking which are available…', 'Vérification des bornes disponibles…')}`;
+  if (st === 'nokey') return `${L('To see which ones are available right now, add the free TomTom key on this device.', 'Pour voir lesquelles sont disponibles en ce moment, ajoutez la clé TomTom gratuite sur cet appareil.')} <button class="chip" id="evKey">${L('Add the key', 'Ajouter la clé')}</button>`;
+  if (st === 'refused') return L('TomTom refused to give the live status with this key. The stations below are right, but not if they are available.', 'TomTom a refusé de donner l\'état en direct avec cette clé. Les stations ci-dessous sont bonnes, mais pas leur disponibilité.');
+  if (st === 'offline') return L('No signal: stations from the saved list. Available or not needs a connection.', 'Pas de signal : stations de la liste enregistrée. La disponibilité demande une connexion.');
+  if (st === 'spent') return L('This month\'s free live checks are used up. They come back on the 1st.', 'Les vérifications gratuites du mois sont épuisées. Elles reviennent le 1er.');
+  return ok ? L(`${ok} available now among the stations checked. Tap another one to check it.`, `${ok} disponible${ok > 1 ? 's' : ''} parmi les stations vérifiées. Touchez une autre station pour la vérifier.`) : L('No station checked says it is available. Tap one to check it again.', 'Aucune station vérifiée ne se dit disponible. Touchez-en une pour la revérifier.');
 }
 
 async function searchGas(pts, origin) {
@@ -327,6 +380,7 @@ function visible() {
   let I = T.items;
   if (T.cat === 'food' && T.foodKind !== 'all') I = I.filter(it => T.foodKind === 'open' ? openNow(it.tags?.opening_hours) === true : T.foodKind === 'drive' ? it.tags?.drive_through === 'yes' : T.foodKind === 'fast' ? /fast_food|food_court/.test(it.tags?.amenity) : T.foodKind === 'cafe' ? /cafe|ice_cream/.test(it.tags?.amenity) : it.tags?.amenity === 'restaurant');
   if (T.cat === 'park' && T.freeOnly) I = I.filter(it => it.free);
+  if (T.cat === 'ev' && EV()?.cfg.free && EV().state() === 'on') I = I.filter(it => !it.ev || EV().live(it)?.s === 'free');
   const sub = SUBS[T.cat]?.find(x => x[0] === T.sub);
   if (sub?.[3]) I = I.filter(it => sub[3](it.tags || {}));
   return I.slice(0, 60);
@@ -334,14 +388,16 @@ function visible() {
 
 /* ---------------- map layer: glossy pills with the price / name ---------------- */
 const SRC = 'gpsnear';
+const evPill = it => { const v = EV().live(it), kw = evKw(it), a = v?.s === 'free' ? '✓ ' : v?.s === 'busy' ? '✕ ' : ''; return a + (kw >= 20 ? kw + ' kW' : evFast(it) ? L('Fast', 'Rapide') : L('EV', 'VÉ')); /* the map font has no lightning */ };
 const fc = () => ({ type: 'FeatureCollection', features: (T.open ? visible() : []).map((it, i) => {
   const pr = price(it), cheap = T.cat === 'gas' && pr != null && T.min != null && pr <= T.min + 0.05;
   const dear = T.cat === 'gas' && pr != null && T.max != null && T.max - T.min > 3 && pr >= T.max - (T.max - T.min) * 0.2;
-  const label = T.cat === 'gas' ? (pr != null ? gpsDec(pr.toFixed(1)) + '¢' : (it.brand || '⛽').slice(0, 14)) : T.cat === 'park' ? (it.free ? 'P · ' + L('Free', 'Gratuit') : it.paid ? 'P · $' : 'P') : (it.name || '').slice(0, 18);
-  const col = it.hot ? 'hot' : cheap ? 'green' : dear ? 'red' : T.cat;
+  const label = T.cat === 'gas' ? (pr != null ? gpsDec(pr.toFixed(1)) + '¢' : (it.brand || '⛽').slice(0, 14)) : T.cat === 'park' ? (it.free ? 'P · ' + L('Free', 'Gratuit') : it.paid ? 'P · $' : 'P') : it.ev ? evPill(it) : (it.name || '').slice(0, 18);
+  const ev = it.ev && (EV().live(it)?.s || (it.down ? 'down' : ''));
+  const col = ev === 'free' ? 'green' : ev === 'busy' || ev === 'down' ? 'red' : it.ev ? 'evx' : it.hot ? 'hot' : cheap ? 'green' : dear ? 'red' : T.cat;
   return { type: 'Feature', geometry: { type: 'Point', coordinates: [it.lng, it.lat] }, properties: { id: it.id, t: label, img: 'np-' + col, c: COLORS[col] || '#0a5cff', r: it.id === T.sel ? -1 : i } };
 }) });
-const COLORS = { gas: '#0a5cff', food: '#ff6a00', grocery: '#2e9d3a', shop: '#c2185b', emerg: '#e11d2e', park: '#3b5bdb', rest: '#0f9d8a', ev: '#12a150', driver: '#f5b301', hot: '#f5b301', green: '#00a05a', red: '#d93025' };
+const COLORS = { gas: '#0a5cff', food: '#ff6a00', grocery: '#2e9d3a', shop: '#c2185b', emerg: '#e11d2e', park: '#3b5bdb', rest: '#0f9d8a', ev: '#12a150', evx: '#0e7c86', driver: '#f5b301', hot: '#f5b301', green: '#00a05a', red: '#d93025' };
 function pill(color) {
   const s = 2, w = 48, h = 48, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
   const rr = (x, y, ww, hh, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + ww, y, x + ww, y + hh, r); g.arcTo(x + ww, y + hh, x, y + hh, r); g.arcTo(x, y + hh, x, y, r); g.arcTo(x, y, x + ww, y, r); g.closePath(); };
@@ -376,7 +432,7 @@ const panel = document.createElement('section'); panel.id = 'nearPanel'; panel.c
 panel.innerHTML = `<div class="npHead"><b id="npTitle"></b><button id="npRefresh" class="npIcon" aria-label="${L('Refresh', 'Actualiser')}" title="${L('Refresh', 'Actualiser')}">&#8635;</button><button id="npClose" class="npIcon" aria-label="${L('Close', 'Fermer')}">&times;</button></div>
 <div id="npStop" class="npCar" hidden></div><div id="npChips" role="tablist"></div><div id="npCtx" class="seg"></div><div id="npOpts"></div><p id="npInfo" class="muted small"></p><ul id="npList"></ul><div id="npDriver" hidden></div>`;
 document.body.appendChild(panel);
-const fab = document.createElement('button'); fab.id = 'btnNear'; fab.className = 'fab'; fab.title = L('Nearby', 'À proximité'); fab.setAttribute('aria-label', L('Nearby: gas, food, parking, driver tools', 'À proximité : essence, restos, stationnement, outils du chauffeur'));
+const fab = document.createElement('button'); fab.id = 'btnNear'; fab.className = 'fab'; fab.title = L('Nearby', 'À proximité'); fab.setAttribute('aria-label', L('Nearby: gas, electric charging, food, parking, driver tools', 'À proximité : essence, recharge électrique, restos, stationnement, outils du chauffeur'));
 fab.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 3h8a1 1 0 0 1 1 1v7h1a2 2 0 0 1 2 2v3a1 1 0 0 0 2 0V8.4l-2.3-2.3 1.4-1.4 2.6 2.6c.2.2.3.5.3.7v8a3 3 0 0 1-6 0v-3h-1v6h1v2H3v-2h1V4a1 1 0 0 1 1-1Zm1 2v5h6V5H6Z"/></svg>';
 $('tools').insertBefore(fab, $('btnLocate'));
 fab.addEventListener('click', () => (T.open ? close() : open()));
@@ -387,7 +443,7 @@ function open(cat) {
   T.open = true; panel.hidden = false; fab.classList.add('active'); document.body.classList.add('nearOn');
   $('layerMenu').hidden = true;
   if (cat) T.cat = cat;
-  T.ctx = S.route && S.nav ? 'route' : 'here';
+  T.ctx = S.route && (S.nav || cat === 'ev') ? 'route' : 'here';
   if (T.cat === 'park' && S.route && !S.nav) T.ctx = 'dest';
   setCat(T.cat);
 }
@@ -416,11 +472,11 @@ function renderStop() { // the stop of the trip under way, and the way to take i
 function renderCtx() {
   renderStop();
   const has = !!S.route, opts = [['here', L('Around me', 'Autour de moi')]];
-  if (has && T.cat !== 'driver') opts.push(T.cat === 'park' ? ['dest', L('At destination', 'À destination')] : ['route', L('On my route', 'Sur mon trajet')]);
+  if (has && T.cat !== 'driver') { if (T.cat !== 'park') opts.push(['route', L('On my route', 'Sur mon trajet')]); if (/park|ev/.test(T.cat)) opts.push(['dest', L('At destination', 'À destination')]); }
   if (T.ctx !== 'here' && !opts.some(o => o[0] === T.ctx)) T.ctx = 'here';
   $('npCtx').hidden = opts.length < 2;
   $('npCtx').innerHTML = opts.map(([v, t]) => `<button data-v="${v}" aria-pressed="${T.ctx === v}">${t}</button>`).join('');
-  for (const b of $('npCtx').children) b.addEventListener('click', () => { T.ctx = b.dataset.v; renderCtx(); search(); });
+  for (const b of $('npCtx').children) b.addEventListener('click', () => { T.ctx = b.dataset.v; renderCtx(); if (T.cat === 'ev') renderOpts(); search(); });
 }
 function seg(id, list, cur, on) { return `<div class="seg" id="${id}">${list.map(([v, t]) => `<button data-v="${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div>`; }
 function bindSeg(id, fn) { const el = $(id); if (el) for (const b of el.children) b.addEventListener('click', () => { for (const x of el.children) x.setAttribute('aria-pressed', String(x === b)); fn(b.dataset.v); }); }
@@ -454,6 +510,12 @@ function renderOpts() {
       `<div class="npSubs">${SUBS[T.cat].map(([v, en, f]) => `<button class="chip ${T.sub === v ? 'on' : ''}" data-v="${v}">${L(en, f)}</button>`).join('')}</div>`;
     for (const b of o.querySelectorAll('[data-b]')) b.addEventListener('click', () => { T.brand = T.brand === b.dataset.b ? '' : b.dataset.b; T.sub = 'all'; renderOpts(); search(); });
     for (const b of o.querySelectorAll('.npSubs [data-v]')) b.addEventListener('click', () => { T.sub = b.dataset.v; renderOpts(); render(); draw(); frame(); });
+  } else if (T.cat === 'ev' && EV()) {
+    const E = EV(), c = E.cfg; c.fast = T.evFast ?? T.ctx === 'route'; // on a trip, slow plugs are of little use unless asked for
+    o.innerHTML = `<div class="npSubs"><button class="chip ${c.free ? 'on' : ''}" data-e="free">${L('Available now', 'Disponible')}</button><button class="chip ${c.fast ? 'on' : ''}" data-e="fast">${L('Fast only', 'Rapide seulement')}</button>${Object.entries(E.PLUG).filter(([k]) => k !== 'w').map(([k, t]) => `<button class="chip ${c.plug === k ? 'on' : ''}" data-p="${k}">${esc(t)}</button>`).join('')}</div>`;
+    for (const b of o.querySelectorAll('[data-p]')) b.addEventListener('click', () => { E.setPlug(c.plug === b.dataset.p ? 'any' : b.dataset.p); renderOpts(); search(); });
+    o.querySelector('[data-e=fast]').addEventListener('click', () => { c.fast = !c.fast; T.evFast = c.fast; renderOpts(); search(); });
+    o.querySelector('[data-e=free]').addEventListener('click', () => { c.free = !c.free; if (c.free && E.state() === 'nokey') { c.free = false; toast(L('Add the free TomTom key first: it tells which stations are available.', 'Ajoutez d\'abord la clé TomTom gratuite : elle dit quelles stations sont disponibles.'), 6000); } renderOpts(); search(); });
   } else o.innerHTML = '';
 }
 
@@ -477,6 +539,7 @@ function detailLine(it) {
     if (t.fuel === 'yes') bits.push(L('Fuel', 'Essence')); if (t.food === 'yes' || t.restaurant === 'yes') bits.push(L('Food', 'Restos'));
     if (t.picnic_table === 'yes' || t.picnic === 'yes') bits.push(L('Picnic', 'Pique-nique'));
     if (t.opening_hours) { const op = openNow(t.opening_hours); if (op != null) bits.push(op ? `<em class="ok">${L('Open', 'Ouvert')}</em>` : `<em class="no">${L('Closed', 'Fermé')}</em>`); }
+  } else if (it.ev) { return evLine(it);
   } else if (it.kind === 'ev') {
     const plugs = Object.keys(t).filter(k => /^socket:[^:]+$/.test(k) && t[k] !== 'no').map(k => k.slice(7).replace(/_/g, ' ').replace('type2 combo', 'CCS').replace('chademo', 'CHAdeMO').replace('type2', 'Type 2').replace('tesla supercharger', 'Tesla'));
     if (plugs.length) bits.push(esc(plugs.join(' · ')));
@@ -503,14 +566,15 @@ function where(it) {
   return fmtD(it.dist) + (T.ctx === 'dest' ? L(' from destination', ' de la destination') : '');
 }
 function render() {
-  $('npInfo').innerHTML = T.cat === 'driver' ? '' : (T.busy ? `<span class="spin"></span> ` : '') + esc(T.info) + (T.cat === 'gas' && T.min != null && T.avg - T.min > 0.4 ? ` <b class="save">${L('Cheapest saves', 'Le moins cher économise')} ${money((T.avg - T.min) * T.fill / 100)} ${L('on', 'sur')} ${T.fill} L ${L('vs. average', 'vs la moyenne')}</b>` : '');
+  $('npInfo').innerHTML = T.cat === 'driver' ? '' : (T.busy ? `<span class="spin"></span> ` : '') + esc(T.info) + (T.cat === 'ev' && !T.busy ? evInfo() : '') + (T.cat === 'gas' && T.min != null && T.avg - T.min > 0.4 ? ` <b class="save">${L('Cheapest saves', 'Le moins cher économise')} ${money((T.avg - T.min) * T.fill / 100)} ${L('on', 'sur')} ${T.fill} L ${L('vs. average', 'vs la moyenne')}</b>` : '');
+  $('evKey')?.addEventListener('click', e => { e.stopPropagation(); close(); $('layerMenu').hidden = false; $('trafficBox')?.scrollIntoView({ block: 'start' }); $('optTTKey')?.focus(); });
   if (T.cat === 'driver') return;
   const I = visible();
   $('npList').innerHTML = I.map((it, i) => {
     const pr = price(it), others = it.prices ? Object.entries(it.prices).filter(([k, v]) => k !== T.fuel && v.v != null).map(([k, v]) => `${esc(FUELS[k] ? L(FUELS[k][0], FUELS[k][1]) : v.label)} ${gpsDec(v.v.toFixed(1))}`).join(' · ') : '';
     const cheap = pr != null && T.min != null && pr <= T.min + 0.05;
     const deal = T.cat === 'gas' && T.sort === 'deal' && i === 0 && pr != null;
-    return `<li data-id="${it.id}" class="${it.id === T.sel ? 'sel' : ''}"><div class="npRow"><span class="npBadge" style="--cc:${COLORS[cheap ? 'green' : T.cat]}">${CAT[T.cat].ic}</span>
+    return `<li data-id="${it.id}" class="${it.id === T.sel ? 'sel' : ''}"><div class="npRow"><span class="npBadge" style="--cc:${COLORS[cheap ? 'green' : it.ev && /busy|down/.test(EV().live(it)?.s || (it.down ? 'down' : '')) ? 'red' : it.ev && EV().live(it)?.s !== 'free' ? 'evx' : T.cat]}">${CAT[T.cat].ic}</span>
       <div class="npMain"><b>${esc(it.name)}${deal ? ` <i class="tag">${L('Best deal', 'Meilleur choix')}</i>` : cheap ? ` <i class="tag green">${L('Cheapest', 'Moins cher')}</i>` : ''}</b>
       <small>${detailLine(it)}</small><small class="muted">${where(it)}${others ? ' · ' + others : ''}</small></div>
       ${T.cat === 'gas' ? `<div class="npPrice ${cheap ? 'green' : ''}">${pr != null ? `${gpsDec(pr.toFixed(1))}<small>¢/L</small>` : '<small>–</small>'}</div>` : ''}</div>
@@ -528,6 +592,7 @@ function actions(it) {
 function bindActions() {
   for (const b of $('npList').querySelectorAll('[data-a]')) b.addEventListener('click', () => {
     const it = T.items.find(x => x.id === T.sel); if (!it) return;
+    if (it.ev) EV().aim(it);
     if (b.dataset.a === 'go') { close(); window.gpsRouteTo?.({ name: it.name, addr: it.addr || '', lng: it.lng, lat: it.lat }); }
     if (b.dataset.a === 'stop') addStop(it);
   });
@@ -537,6 +602,7 @@ function select(id, fromMap) {
   if (T.cat === 'driver') { renderDriver(); return; }
   render(); draw();
   const it = T.items.find(x => x.id === id); if (!it) return;
+  if (it.ev && T.sel === id && EV().state() === 'on') { T.asking = id; EV().one(it, true).then(() => { it.asked = true; if (T.asking === id) T.asking = null; if (T.cat === 'ev' && T.open) { render(); draw(); } }); render(); }
   if (!S.nav) { unfollow(); map.easeTo({ center: [it.lng, it.lat], zoom: Math.max(map.getZoom(), 15.5), padding: pad(), duration: 800 }); }
   if (fromMap) $('npList').querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
