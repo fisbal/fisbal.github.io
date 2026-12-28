@@ -1107,15 +1107,16 @@ function ENGINE() {
     const N = styleName() === 'neon';
     const ex = (id, kind, color, base, top, grad, op) => map.addLayer({ id, type: 'fill-extrusion', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], kind],
       paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': base, 'fill-extrusion-height': top, 'fill-extrusion-vertical-gradient': grad, 'fill-extrusion-opacity': op || 1 } }, before);
+    const low = map.getLayer('trees') ? 'trees' : before; // whatever lies flat on the ground goes under the trees (nature.js), or it paints over them
     try {
       const bg = (() => { try { const c = map.getPaintProperty('background', 'background-color'); return typeof c === 'string' ? c : null; } catch { return null; } })() || (N ? '#060a16' : '#f2efe9');
-      map.addLayer({ id: 'r3d-mask', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gm'], paint: { 'fill-color': bg, 'fill-antialias': false } }, before);
-      map.addLayer({ id: 'r3d-verge', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gv'], paint: { 'fill-color': N ? '#0b1c1d' : '#a9c688', 'fill-antialias': false } }, before);
-      window.gpsNature?.verge?.(before); // real grass on it (nature.js)
-      map.addLayer({ id: 'r3d-gravel', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gg'], paint: { 'fill-color': N ? '#101626' : '#b9b3a6', 'fill-antialias': false } }, before);
-      map.addLayer({ id: 'r3d-under', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gu'], paint: { 'fill-color': N ? '#101626' : '#c3bdb0', 'fill-antialias': false } }, before);
-      map.addLayer({ id: 'r3d-shade', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gw'], paint: { 'fill-color': N ? '#082c52' : '#0d4a61', 'fill-antialias': false } }, before); // a little darker than the water in water.js
-      map.addLayer({ id: 'r3d-walk', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gp'], paint: { 'fill-color': N ? '#141c30' : '#e6e3dc', 'fill-antialias': false } }, before);
+      map.addLayer({ id: 'r3d-mask', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gm'], paint: { 'fill-color': bg, 'fill-antialias': false } }, low);
+      map.addLayer({ id: 'r3d-verge', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gv'], paint: { 'fill-color': N ? '#0b1c1d' : '#a9c688', 'fill-antialias': false } }, low);
+      window.gpsNature?.verge?.(low); // real grass on it (nature.js)
+      map.addLayer({ id: 'r3d-gravel', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gg'], paint: { 'fill-color': N ? '#101626' : '#b9b3a6', 'fill-antialias': false } }, low);
+      map.addLayer({ id: 'r3d-under', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gu'], paint: { 'fill-color': N ? '#101626' : '#c3bdb0', 'fill-antialias': false } }, low);
+      map.addLayer({ id: 'r3d-shade', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gw'], paint: { 'fill-color': N ? '#082c52' : '#0d4a61', 'fill-antialias': false } }, low); // a little darker than the water in water.js
+      map.addLayer({ id: 'r3d-walk', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gp'], paint: { 'fill-color': N ? '#141c30' : '#e6e3dc', 'fill-antialias': false } }, low);
       ex('r3d-asph', 'a', N ? '#161d2e' : '#45494f', 0, H, true);
       ex('r3d-median', 'm', N ? '#0f1a22' : '#bdbab1', 0, H + 0.1, true);
       ex('r3d-barrier', 'mb', N ? '#3b4a7a' : '#d9d6cf', H, H + 0.8, true);
