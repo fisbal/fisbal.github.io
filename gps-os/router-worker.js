@@ -323,7 +323,7 @@ const rankOf = c => RANK[c.replace('_ramp', '')] || 0, FREE = c => c === 'motorw
    Measured on 77 trips in Rimouski, Québec, Lévis, Trois-Rivières, Montréal and Toronto against the online route server. */
 const SPACED = new Set(['trunk', 'primary', 'secondary', 'tertiary']);
 const DENSE = [5, 15, 30, 50, 80, 120];
-const CENTRAL_AMERICA = { trunk: 72, primary: 60, secondary: 50, tertiary: 38, minor: 25 }, SLOW_ROADS = ([x, y]) => y > 7 && y < 18.5 && x > -92.5 && x < -77 ? CENTRAL_AMERICA : null;
+const CENTRAL_AMERICA = { motorway: 75, trunk: 60, primary: 50, secondary: 34, tertiary: 27, minor: 20 }, /* speeds the online router uses there, road by road */ SLOW_ROADS = ([x, y]) => y > 7 && y < 18.5 && x > -92.5 && x < -77 ? CENTRAL_AMERICA : null;
 const PACE = { motorway: [100, 100, 100, 100, 99, 96, 92], trunk: [86, 74, 62, 56, 52, 50, 48], primary: [86, 72, 65, 55, 47, 43, 40], secondary: [80, 60, 52, 45, 42, 41, 40],
   tertiary: [56, 46, 42, 40, 40, 39, 38], minor: [42, 36, 32, 31, 31, 31, 29], service: [15, 15, 15, 15, 15, 15, 15],
   motorway_ramp: [62, 62, 62, 60, 60, 58, 54], trunk_ramp: [55, 55, 55, 52, 50, 50, 48] };
@@ -343,7 +343,7 @@ function best(g, s, t, mode, back) {
   };
   const pace = (c, b, gap) => c === 'primary' || c === 'trunk' ? PACE[c][Math.max(Math.min(b, 1), b - (gap < 200 ? 0 : gap < 400 ? 1 : gap < 800 ? 2 : 3))] : c === 'secondary' || c === 'tertiary' ? Math.min(PACE[c][b], gap < 800 ? c === 'secondary' ? 55 : 42 : 99) : (PACE[c] || PACE.minor)[b];
   const slow = SLOW_ROADS(g.ll(0)); // no signed limits in the map there, and winding roads
-  const time = (e, gap) => car ? len[e] / (Math.min(slow?.[CN[cid[e]]] || 999, pace(CN[cid[e]], built(src[e] < N0 ? src[e] : to[e] < N0 ? to[e] : 0), gap)) / 3.6) * (g.rough.has(src[e]) && g.rough.has(to[e]) ? 1.35 : 1) : sec[e];
+  const time = (e, gap) => car ? len[e] / (Math.min(slow?.[CN[cid[e]]] || 999, pace(CN[cid[e]], built(src[e] < N0 ? src[e] : to[e] < N0 ? to[e] : 0), gap)) / 3.6) * (g.rough.has(src[e]) && g.rough.has(to[e]) ? slow ? 1.1 : 1.35 : 1) : sec[e];
   const brg = (a, b) => Math.atan2(X[b] - X[a], Y[a] - Y[b]);
   const dist2 = (a, b) => Math.hypot(X[b] - X[a], Y[b] - Y[a]) * U;
   // from a road piece, walk to the next junction (state = the first piece): time, length, last piece, heading at both ends
@@ -609,7 +609,7 @@ async function plan(from, to, mode, hdg, line, avoid, quick, back) {
   if (!tries.length) throw new Error('That trip is too long to plan offline. Plan it once with internet first.');
   let won = null, err = null;
   for (const wide of tries) {
-    if (won && wide === 'farther') break;
+    if (won && wide === 'farther' && ovals !== 1 && tries[0] !== 'far') break; // it was already looked at widely
     try {
       const { g, missing } = await graph(from, to, mode, avoid, wide, line, have), s = near(g, from, hdg), t = near(g, to, null, true);
       if (!s || !t || s.off > 1500 || t.off > 3000) throw new Error('No saved road near ' + (!s || s.off > 1500 ? 'your start' : 'the destination') + '. Save that area for offline first.');
@@ -617,7 +617,7 @@ async function plan(from, to, mode, hdg, line, avoid, quick, back) {
       try { const p = best(g, ends.s, ends.t, mode, back); if (p) r = { cost: p.cost, dist: p.dist, out: describe(g, p, mode) }; } finally { clean(g); }
       if (!r) { if (won) break; throw new Error(missing ? 'Part of this trip is outside your saved offline areas.' : 'No route found in your saved map.'); }
       r.far = typeof wide === 'string'; if (!won || r.cost < won.cost) won = r;
-      if (quick || mode !== 'car' || D < 1500 || r.dist < D * 1.7) break; // a big way round: look once more, wider, for a bridge or a highway
+      if (quick || mode !== 'car' || D < 1500 || r.dist < D * (SLOW_ROADS(from) ? 1.35 : 1.7)) break; // a big way round: look once more, wider, for a bridge or a highway
     } catch (e) { err ||= e; if (won) break; }
   }
   if (!won) throw err;
