@@ -14,8 +14,9 @@ const store = {
 const L = (en, fr) => window.gpsL(en, fr);
 const kx = lat => Math.cos(lat * Math.PI / 180) * 111320, KY = 110540;
 const dist = (a, b) => Math.hypot((b[0] - a[0]) * kx((a[1] + b[1]) / 2), (b[1] - a[1]) * KY);
-const PLUG = { j: 'J1772', c: 'CCS', n: 'NACS (Tesla)', m: 'CHAdeMO', w: '' }; // w = ordinary outlet
+const PLUG = { j: 'J1772', c: 'CCS', n: 'NACS (Tesla)', m: 'CHAdeMO', t: 'NACS (Tesla)', w: '' }; // w = ordinary outlet
 const cfg = { plug: store.get('evPlug', 'any'), fast: null, free: false };
+const mine = p => cfg.plug === 'any' || p.k === cfg.plug || (cfg.plug === 'n' && p.k === 't'); // t = slow Tesla wall charger, same plug
 const isFast = p => 'cnm'.includes(p.k);
 
 /* ---------------- the list on the device ---------------- */
@@ -48,25 +49,27 @@ const inCA = ([x, y]) => x > -142 && x < -52 && y > 41.5;
 const inUS = ([x, y]) => (x > -125 && x < -66 && y > 24 && y < (x < -94 ? 49.6 : x < -83 ? 49 : x < -71 ? 45.8 : 47.8)) || (x > -180 && x < -129 && y > 50) || (x > -161 && x < -154 && y > 18 && y < 23);
 
 function item(P, i, cc) {
-  const plugs = P.p[i].split(' ').map(s => { const [k, q, kw] = s.split(':'); return { k, q: +q, kw: +kw }; }).sort((a, b) => 'cnmjw'.indexOf(a.k) - 'cnmjw'.indexOf(b.k) || b.kw - a.kw);
+  const plugs = P.p[i].split(' ').map(s => { const [k, q, kw] = s.split(':'); return { k, q: +q, kw: +kw }; }).sort((a, b) => 'cnmtjw'.indexOf(a.k) - 'cnmtjw'.indexOf(b.k) || b.kw - a.kw);
   return { id: 'e' + cc + i, kind: 'ev', ev: true, lng: P.x[i] / 1e5, lat: P.y[i] / 1e5, name: P.n[i] || P.nets[P.o[i]] || L('Charging station', 'Borne de recharge'), addr: P.s[i], net: P.nets[P.o[i]], plugs, cost: P.c[i], hours: P.h[i], card: !!(P.f[i] & 1), down: !!(P.f[i] & 2), seen: P.t[i], tags: {} };
 }
-const fits = it => (cfg.plug === 'any' || it.plugs.some(p => p.k === cfg.plug)) && (!cfg.fast || it.plugs.some(p => isFast(p) && (cfg.plug === 'any' || p.k === cfg.plug)));
-const okRow = s => (cfg.plug === 'any' || s.startsWith(cfg.plug + ':') || s.includes(' ' + cfg.plug + ':')) && (!cfg.fast || (cfg.plug === 'any' ? /(^| )[cnm]:/.test(s) : /[cnm]/.test(cfg.plug)));
+const fits = it => it.plugs.some(p => mine(p) && (!cfg.fast || isFast(p)));
+const okRow = s => (cfg.plug === 'any' || s.startsWith(cfg.plug + ':') || s.includes(' ' + cfg.plug + ':') || (cfg.plug === 'n' && !cfg.fast && /(^| )t:/.test(s))) && (!cfg.fast || (cfg.plug === 'any' ? /(^| )[cnm]:/.test(s) : /[cnm]/.test(cfg.plug)));
 function low(a, v) { let l = 0, h = a.length; while (l < h) { const m = (l + h) >> 1; if (a[m] < v) l = m + 1; else h = m; } return l; }
 
 // pts = the road ahead [{p, cum}] or null; null answer = this part of the world is not in the lists
 async function find(pts, origin) {
+  await loadPrices();
   const probe = pts ? pts.filter((_, i) => i % 40 === 0 || i === pts.length - 1).map(s => s.p) : [origin], want = [];
   if (probe.some(inCA)) want.push('ca'); if (probe.some(inUS)) want.push('us');
   const L2 = (await Promise.all(want.map(async cc => [cc, await load(cc)]))).filter(x => x[1]); if (!L2.length) return null;
   const out = []; let any = false;
   if (pts) {
+    const near = Math.max(400, Math.min(2000, pts[pts.length - 1].cum * 0.15)); // how far from the road still counts as "on the route": little on a short trip
     // the road in squares of about 3 km, so that a long trip is not compared point by point with every station
     const G = 0.03, grid = new Map(), key = (x, y) => Math.floor(x / G) * 1e5 + Math.floor(y / G); let y0 = 90, y1 = -90;
     for (const s of pts) { const k = key(...s.p); (grid.get(k) || grid.set(k, []).get(k)).push(s); y0 = Math.min(y0, s.p[1]); y1 = Math.max(y1, s.p[1]); }
     for (const [cc, P] of L2) for (let i = low(P.y, (y0 - G) * 1e5), e = low(P.y, (y1 + G) * 1e5); i < e; i++) {
-      if (!okRow(P.p[i])) continue; const p = [P.x[i] / 1e5, P.y[i] / 1e5]; let off = 2000, along = -1; // at most 2 km from the road
+      if (!okRow(P.p[i])) continue; const p = [P.x[i] / 1e5, P.y[i] / 1e5]; let off = near, along = -1;
       for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const s of grid.get(key(p[0] + a * G, p[1] + b * G)) || []) { const d = dist(s.p, p); if (d < off) { off = d; along = s.cum; } }
       if (along >= 0) out.push(Object.assign(item(P, i, cc), { off, along }));
     }
@@ -89,6 +92,36 @@ async function find(pts, origin) {
   }
   const made = L2.map(x => x[1].made).sort()[0];
   return { made, items: pts ? out.sort((a, b) => a.along - b.along) : out.map(([, P, i, cc]) => item(P, i, cc)) };
+}
+
+/* ---------------- prices ---------------- */
+// Official price lists of the networks that publish one (world/ev-prices.json, read by hand from their own pages, each with its
+// address and year; a newer copy comes with the weekly list). Other stations: the price written in the station list, with its
+// year when it is old. Nothing known: said so. TomTom's free plan gives no price.
+let prices = null;
+async function loadPrices() {
+  if (prices) return; prices = { nets: {} };
+  const get = async u => { const j = await (await fetch(u, { signal: AbortSignal.timeout(8000) })).json(); if (j.v === 1 && (!prices.asOf || j.asOf > prices.asOf)) prices = j; };
+  try { await get('world/ev-prices.json'); } catch {}
+  const old = store.get('evPrices', null); if (old?.v === 1 && old.asOf > (prices.asOf || '')) prices = old;
+  if (navigator.onLine && Date.now() - store.get('evPriceAsk', 0) > 3 * 864e5) { store.set('evPriceAsk', Date.now()); get(RAW + 'ev-prices.json').then(() => store.set('evPrices', prices)).catch(() => {}); }
+}
+const num = v => { const t = v.toFixed(2); return window.gpsI18n?.lang?.startsWith('fr') ? t.replace('.', ',') : t; };
+const span = q => { if (!q.lo) return L('Usually up to $', 'Habituellement jusqu’à ') + num(q.hi) + L('/', ' $/') + q.u; const f = L('en', 'fr') === 'fr', a = num(q.lo) + (q.hi ? L(' to ', ' à ') + (f ? '' : '$') + num(q.hi) : ''); return (f ? a + ' $' : '$' + a) + '/' + q.u; };
+// { t: price, more: what else to know, url, free } for the plug and speed chosen, or null
+function price(it) {
+  const net = it.net || '';
+  const N = Object.entries(prices?.nets || {}).find(([k]) => net.toLowerCase().startsWith(k.toLowerCase()))?.[1];
+  const list = it.plugs.filter(mine), dc = list.some(isFast), now = new Date(), months = (now.getFullYear() - 2000) * 12 + now.getMonth();
+  if (N) {
+    const kw = Math.max(0, ...list.filter(isFast).map(p => p.kw), ...(dc ? Object.entries(live(it)?.by || {}).filter(([k]) => 'cnm'.includes(k)).map(([, b]) => b.kw) : []));
+    const q = dc ? (kw && N.dc?.find(x => kw <= x.max)) || N.dcAny : !it.cost && N.l2;
+    if (q) return { t: span(q) + (now.getFullYear() > N.year ? ` (${N.year})` : ''), more: [L(q.en || '', q.fr || ''), N.tax ? L('taxes included', 'taxes incluses') : N.tax === false ? L('plus tax', 'plus taxes') : ''].filter(Boolean).join(', '), url: N.url };
+  }
+  let c = it.cost || ''; if (/^[\d.,]*$/.test(c) || (c === 'Free' && dc && /tesla/i.test(net))) c = '';
+  if (!c) return null;
+  const y = it.seen && months - it.seen > 18 ? ` (${2000 + Math.floor(it.seen / 12)})` : '';
+  return c === 'Free' ? { t: L('No charge', 'Gratuit') + y, free: !y } : { t: (it.brief = c.split(';')[0].slice(0, 40)) + y, more: c.length > it.brief.length ? c : '' };
 }
 
 /* ---------------- available right now (TomTom, free key) ---------------- */
@@ -138,7 +171,8 @@ function live(it) {
   const by = {};
   for (const x of a.c) {
     if (cfg.plug !== 'any' && x.k !== cfg.plug) continue; if (cfg.fast && !'cnm'.includes(x.k)) continue;
-    const b = by[x.k] ??= { free: 0, busy: 0, down: 0, unk: 0 }, c = x.cur;
+    const b = by[x.k] ??= { free: 0, busy: 0, down: 0, unk: 0, kw: 0 }, c = x.cur;
+    b.kw = Math.max(b.kw, ...x.lv.map(l => Math.round(l.powerKW || 0)));
     b.free += c.available || 0; b.busy += (c.occupied || 0) + (c.reserved || 0); b.down += c.outOfService || 0; b.unk += c.unknown || 0;
   }
   const sum = f => Object.values(by).reduce((n, b) => n + b[f], 0), free = sum('free'), busy = sum('busy');
@@ -180,7 +214,7 @@ setInterval(async () => {
   if (m) { window.gpsToast?.(m, 9000); if (S.voice) window.gpsSay?.(m); }
 }, 30000);
 
-window.gpsEV = { cfg, PLUG, find, check, one, live, state, aim, isFast, setPlug(v) { cfg.plug = v; store.set('evPlug', v); },
+window.gpsEV = { cfg, PLUG, mine, find, price, check, one, live, state, aim, isFast, setPlug(v) { cfg.plug = v; store.set('evPlug', v); },
   // typed in the search box: "charging station", "borne", "recharge", "supercharger"…
   match: q => /^(ev|e\.?v\.? ?ch|bornes?( |$)|recharge|charg(er|ing|eur)|electric (car|veh|ch)|superch|super ?chargeur|station.{0,6}(de )?(recharge|charg)|circuit.?[ée]l)/i.test(q) ? [{ name: L('⚡ Charging stations near you', '⚡ Bornes de recharge près de vous'), addr: L('Plugs, speed, and which are available now', 'Prises, vitesse, et lesquelles sont disponibles'), act: () => window.gpsNearby?.open('ev') }] : [] };
 })();

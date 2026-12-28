@@ -1,0 +1,19 @@
+{
+ "v": 1, "asOf": "2026-12-28",
+ "nets": {
+  "Circuit électrique": { "year": 2026, "url": "https://www.lecircuitelectrique.com/tarifs", "tax": true,
+   "dc": [
+    { "max": 30, "lo": 0.38, "u": "kWh", "en": "$8.14 per hour under 10 kW", "fr": "8,14 $ l’heure sous 10 kW" },
+    { "max": 75, "lo": 0.38, "u": "kWh", "en": "$13.80 per hour under 20 kW, $27.59 per hour once the battery is over 90%", "fr": "13,80 $ l’heure sous 20 kW, 27,59 $ l’heure quand la batterie dépasse 90 %" },
+    { "max": 119, "lo": 0.44, "hi": 0.49, "u": "kWh", "en": "$17.00 per hour under 20 kW, $34.00 per hour once the battery is over 90%", "fr": "17,00 $ l’heure sous 20 kW, 34,00 $ l’heure quand la batterie dépasse 90 %" },
+    { "max": 9999, "lo": 0.44, "hi": 0.62, "u": "kWh", "en": "$19.22 per hour under 20 kW, $38.46 per hour once the battery is over 90%", "fr": "19,22 $ l’heure sous 20 kW, 38,46 $ l’heure quand la batterie dépasse 90 %" }
+   ],
+   "dcAny": { "lo": 0.38, "hi": 0.62, "u": "kWh", "en": "depends on the power of the station; an hourly price applies when charging is slow", "fr": "selon la puissance de la borne; un prix à l’heure s’applique quand la recharge est lente" },
+   "l2": { "lo": 0, "hi": 3, "u": "h", "en": "set by the owner, sometimes a flat price up to $20; the exact price is on the station and in the app", "fr": "fixé par le propriétaire, parfois un forfait jusqu’à 20 $; le prix exact est sur la borne et dans l’appli" } },
+  "BC Hydro": { "year": 2026, "url": "https://www.bchydro.com/powersmart/electric-vehicles/public-charging/charging-rates-roaming.html", "tax": false,
+   "dcAny": { "lo": 0.3969, "u": "kWh", "en": "plus $0.40 per minute if the car stays after charging", "fr": "plus 0,40 $ la minute si l’auto reste après la recharge" },
+   "l2": { "lo": 0.3083, "u": "kWh" } },
+  "Petro-Canada": { "year": 2026, "url": "https://www.petro-canada.ca/en/personal/fuel/canadas-electric-highway",
+   "dcAny": { "lo": 0.5, "u": "min" } }
+ }
+}
