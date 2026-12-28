@@ -891,7 +891,8 @@ function laneUpdate(force) {
     if (w) R.off[i] = s / w;
   }
   laneGeom();
-  if (!gliding()) setRouteData({ type: 'LineString', coordinates: S.nav && S.routeIdx != null ? routeFrom([S.pos.lng, S.pos.lat], S.routeIdx) : R.lane });
+  // the gliding car redraws its own route, but only once it is on it: parked beside the road, the line stayed in its old lane
+  if (!gliding() || !(S.snapped && S.snapPt)) setRouteData({ type: 'LineString', coordinates: S.nav && S.routeIdx != null ? routeFrom([S.pos.lng, S.pos.lat], S.routeIdx) : R.lane });
   window.dispatchEvent(new Event('gps-lane'));
 }
 /* Far ahead the route needs far fewer points: every point less than 1 m off the straight line is left out. The route is
@@ -945,14 +946,14 @@ function inLane(on, brg, i) {
 }
 // the route drawn from point pt (already in the lane) onward from route index i
 function routeFrom(pt, i) { const R = S.route; if (!R.lane || R.lane.length !== R.geometry.coordinates.length) laneGeom();
-  const l = R.lane, n = l.length; if (R.thin === null || R.thin === undefined) R.thin = thin(l) || false;
-  if (!R.thin) return [pt, ...l.slice(i + 1)];
+  const l = R.lane, n = l.length, ix = [i]; if (R.thin === null || R.thin === undefined) R.thin = thin(l) || false;
+  if (!R.thin) { const all = [pt, ...l.slice(i + 1)]; for (let q = i + 1; q < n; q++) ix.push(q); all.ix = ix; return all; }
   let j = i + 1, d = 0; while (j < n - 1 && d < 2500) { d += gDist(l[j], l[j + 1]); j++; } // every point for the next 2.5 km
-  const out = [pt]; for (let q = i + 1; q < j; q++) out.push(l[q]);
+  const out = [pt]; for (let q = i + 1; q < j; q++) { out.push(l[q]); ix.push(q); }
   let lo = 0, hi = R.thin.length; while (lo < hi) { const m = (lo + hi) >> 1; if (R.thin[m] < j) lo = m + 1; else hi = m; }
-  if (j < n) out.push(l[j]);
-  for (; lo < R.thin.length; lo++) if (R.thin[lo] > j) out.push(l[R.thin[lo]]);
-  return out; }
+  if (j < n) { out.push(l[j]); ix.push(j); }
+  for (; lo < R.thin.length; lo++) if (R.thin[lo] > j) { out.push(l[R.thin[lo]]); ix.push(R.thin[lo]); }
+  out.ix = ix; return out; }
 setInterval(() => { if (S.route && S.mode === 'car') laneUpdate(); }, 2500);
 for (const ev of ['gps-lanes', 'gps-roads3d']) addEventListener(ev, () => { const R = S.route; if (R && R.raw && S.mode === 'car') { R.raw.fill(null); R.doneTo = 0; (R.turns || []).forEach(t => { t.last = null; }); laneUpdate(true); } });
 /* The way the car really travels, from the GPS itself and never from the route. It is kept while standing still
@@ -1625,7 +1626,10 @@ window.gpsUseRoute = (r, driving) => {
   renderRoute($('rFrom').textContent);
   if (driving && S.nav) { S.stepIdx = 1; S.spoken = {}; S.lastReroute = Date.now(); showStep(); }
 };
-function setRouteData(g) { map.getSource('route')?.setData({ type: 'Feature', geometry: g, properties: {} }); applyLane(); }
+let routeShown = null;
+function setRouteData(g) { routeShown = g; let cut = null; try { cut = window.gpsRouteCut?.(g.coordinates, g.coordinates.ix); } catch (e) { console.warn('route on bridges', e); }
+  map.getSource('route')?.setData({ type: 'Feature', geometry: cut ? { type: 'MultiLineString', coordinates: cut } : g, properties: {} }); applyLane(); }
+window.gpsRouteRedraw = () => { if (routeShown) setRouteData(routeShown); }; // which stretches run on a 3D bridge has changed (roads3d.js)
 
 const ICON = { left: '↰', right: '↱', 'sharp left': '↰', 'sharp right': '↱', 'slight left': '↖', 'slight right': '↗', straight: '↑', uturn: '↶' };
 function stepIcon(s) {
