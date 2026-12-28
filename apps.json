@@ -285,7 +285,8 @@
         "keepScreenOn": true,
         "voice": true,
         "watch": true,
-        "network": true
+        "network": true,
+        "camera": true
       },
       "web": "/gps-os/",
       "code": "https://github.com/fisbal/fisbal.github.io/tree/main/gps-os",
