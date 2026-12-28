@@ -9,14 +9,16 @@
   const map = window.gpsMap; if (!map) return;
   const H = 0.22, KERB = 0.16, PAINT = 0.04; // slab height, kerb lip above the slab, paint thickness (metres)
   window.gpsRoadLift = 0; // car3d lifts the car onto the slab when 3D roads are shown
-  let DECKS = []; // bridge pieces [lng, lat, ux, uy, half length, half width, height, slope] for lifting the car onto a bridge
+  let DECKS = []; // bridge pieces [lng, lat, ux, uy, half length, half width, height, slope, bridge number, 1 on the span / 0 on a ramp] for lifting the car onto a bridge
   // height of the bridge deck the car drives on here (0 when not on a bridge): the piece must contain the point and
   // run the same way as the car, so a car passing UNDER a bridge stays on the ground
-  window.gpsDeckAt = (lng, lat, hdg) => {
+  let MINE = new Set(), mineOf = null; // the bridges the route drives along (their numbers), and the DECKS they belong to
+  window.gpsDeckAt = (lng, lat, hdg, only) => {
     if (!on || !DECKS.length) return 0;
     const k = Math.cos(lat * Math.PI / 180) * 111320, hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180);
     let best = 0;
     for (const d of DECKS) {
+      if (only && !only.has(d[8])) continue;
       const x = (lng - d[0]) * k, y = (lat - d[1]) * 110540; if (Math.abs(x) > 25 || Math.abs(y) > 25) continue;
       const f = x * d[2] + y * d[3], r = x * d[3] - y * d[2];
       if (Math.abs(f) <= d[4] + 0.5 && Math.abs(r) <= d[5] && (hdg == null || Math.abs(hx * d[2] + hy * d[3]) > 0.8)) best = Math.max(best, d[6] + (d[7] || 0) * f);
@@ -43,7 +45,8 @@
     if (!on || !DECKS.length) { own = deckTrack(null); ownD = null; last = null; return { h: 0, under: !on && !!window.gpsFlatOver?.(lng, lat) }; } // flat roads: bridges.js
     if (last && last.D === DECKS && last.lng === lng && last.lat === lat && last.hdg === hdg) return last;
     if (!ownD) own = deckTrack(null); ownD = DECKS;
-    const h = own(lng, lat, hdg); let near = false, ramp = false;
+    let h = own(lng, lat, hdg); if (h < 0.05 && mineOf === DECKS && MINE.size) h = window.gpsDeckAt(lng, lat, hdg, MINE); // the route is known to run over this one
+    let near = false, ramp = false;
     if (h < 0.05) {
       const k = Math.cos(lat * Math.PI / 180) * 111320, hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180);
       for (const d of DECKS) {
@@ -110,7 +113,7 @@ function ENGINE() {
           const a = l[i], b = l[i + 1];
           const A = toM(a[0] + (b[0] - a[0]) * ct[0], a[1] + (b[1] - a[1]) * ct[0]);
           const B = toM(a[0] + (b[0] - a[0]) * ct[1], a[1] + (b[1] - a[1]) * ct[1]);
-          if (A[0] * A[0] + A[1] * A[1] > lim && B[0] * B[0] + B[1] * B[1] > lim) continue;
+          if (A[0] * A[0] + A[1] * A[1] > lim && B[0] * B[0] + B[1] * B[1] > lim && proj([0, 0], A, B).d > radius) continue; // a long straight bridge can have both ends far away and still be right here
           const ka = key(A), kb = key(B); if (ka === kb) continue;
           const k = (ka < kb ? ka + '_' + kb : kb + '_' + ka) + '|' + p.class;
           // bridges are kept apart: they become raised decks, and never cut or merge with the roads beneath them
@@ -597,7 +600,7 @@ function ENGINE() {
       // pieces for the car: height above the road slab wherever the deck or a ramp is
       for (let d = d0 - dA, n = Math.max(1, Math.ceil((dA + Lb + dB) / 1.5)), st = (dA + Lb + dB) / n, j = 0; j < n; j++) {
         const dm = d + (j + 0.5) * st, h = hAt(dm), { c, u } = at(dm);
-        meta.push([...toLL(c), +u[0].toFixed(3), +u[1].toFixed(3), +(st / 2).toFixed(2), +hw.toFixed(2), +Math.max(0, h - H).toFixed(2), +((Math.max(H, hAt(dm + st / 2)) - Math.max(H, hAt(dm - st / 2))) / st).toFixed(4)]);
+        meta.push([...toLL(c), +u[0].toFixed(3), +u[1].toFixed(3), +(st / 2).toFixed(2), +hw.toFixed(2), +Math.max(0, h - H).toFixed(2), +((Math.max(H, hAt(dm + st / 2)) - Math.max(H, hAt(dm - st / 2))) / st).toFixed(4), mine, dm >= d0 && dm <= d1 ? 1 : 0]);
       }
     }
     // where each bridge meets the ground road, and the direction that road leaves in
@@ -1024,6 +1027,7 @@ function ENGINE() {
   // only touched when it really changes: setting it again makes the map prepare every road piece again
   const show = (id, v) => { try { const want = v ? 'visible' : 'none'; if (map.getLayer(id) && (map.getLayoutProperty(id, 'visibility') || 'visible') !== want) map.setLayoutProperty(id, 'visibility', want); } catch {} };
   function setVisible(v) {
+    if (on !== v) setTimeout(() => routeTop(), 0);
     const was = on; on = v; window.gpsRoadLift = v ? H : 0; if (was !== v) dispatchEvent(new Event('gps-roads3d'));
     for (const id of ['r3d-mask', 'r3d-under', 'r3d-shade', 'r3d-walk', 'r3d-asph', 'r3d-median', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...BRIDGE_IDS]) show(id, v && !(styleName() === 'hybrid' && (id === 'r3d-mask' || id === 'r3d-under' || id === 'r3d-shade' || id === 'r3d-walk')));
     // the flat ground roads stay underneath as a fallback far away, but their kerb and curb lines would show as
@@ -1172,35 +1176,80 @@ function ENGINE() {
   map.on('style.load', () => { origin = null; on = false; busy = false; pending = null; lastRun = 0; window.gpsRoadLift = 0; schedule(400); });
   // the driving camera changes zoom a little all the time with the speed: only crossing street level (15) needs a rebuild
   map.on('zoomend', () => { if (wanted() !== !!on || (wanted() && !origin)) schedule(200); });
-  let topSrc = null, topFull = false; // nothing on a bridge and nothing drawn: leave the map alone
+  let topSrc = null, topFull = false, topKey = '', cuts = [], cutLane = null, cutKey = ''; // nothing on a bridge and nothing drawn: leave the map alone
+  /* Which bridges does the route run over? The ones it follows along (nearly) their whole span, in the same direction. One
+     that only crosses above the route is touched for a few metres, so it never counts. */
+  let rbKey = null, rbSet = new Set();
+  function routeBridges(c, me) {
+    if (rbKey && rbKey[0] === DECKS && rbKey[1] === c && Math.hypot(rbKey[2] - me.lng, rbKey[3] - me.lat) < 0.001) return rbSet; // about 100 m
+    const G = 40, kx = Math.cos(me.lat * Math.PI / 180) * 111320, ky = 110540, grid = new Map(), all = new Map(), hit = new Map(), ends = new Set(); // ends: bridges the route starts or arrives on (a new route worked out halfway over)
+    DECKS.forEach((d, n) => { if (!d[9]) return; all.set(d[8], (all.get(d[8]) || 0) + 1); const x = (d[0] - me.lng) * kx, y = (d[1] - me.lat) * ky, k = Math.floor(x / G) + ':' + Math.floor(y / G); (grid.get(k) || grid.set(k, []).get(k)).push([n, x, y, d]); });
+    for (let i = 0; i + 1 < c.length; i++) {
+      const ax = (c[i][0] - me.lng) * kx, ay = (c[i][1] - me.lat) * ky, bx = (c[i + 1][0] - me.lng) * kx, by = (c[i + 1][1] - me.lat) * ky;
+      if ((ax > 1600 && bx > 1600) || (ax < -1600 && bx < -1600) || (ay > 1600 && by > 1600) || (ay < -1600 && by < -1600)) continue;
+      const len = Math.hypot(bx - ax, by - ay); if (len < 0.05) continue; const ux = (bx - ax) / len, uy = (by - ay) / len, n = Math.ceil(len);
+      for (let j = 0; j < n; j++) { const x = ax + (bx - ax) * (j + 0.5) / n, y = ay + (by - ay) * (j + 0.5) / n, gx = Math.floor(x / G), gy = Math.floor(y / G);
+        for (let p = gx - 1; p <= gx + 1; p++) for (let q = gy - 1; q <= gy + 1; q++) for (const [no, dx, dy, d] of grid.get(p + ':' + q) || []) {
+          const f = (x - dx) * d[2] + (y - dy) * d[3], r = (x - dx) * d[3] - (y - dy) * d[2];
+          if (Math.abs(f) <= d[4] + 0.6 && Math.abs(r) <= d[5] && Math.abs(ux * d[2] + uy * d[3]) > 0.94) (hit.get(d[8]) || hit.set(d[8], new Set()).get(d[8])).add(no), (i + j === 0 || (i === c.length - 2 && j === n - 1)) && ends.add(d[8]); } }
+    }
+    rbSet = new Set([...hit].filter(([b, s]) => ends.has(b) || s.size >= all.get(b) * 0.7).map(e => e[0])); rbKey = [DECKS, c, me.lng, me.lat];
+    return rbSet;
+  }
   // the stretches of the route that run on a bridge, redrawn above the bridge deck (once a second while a route is up)
-  setInterval(() => {
+  const routeTop = () => {
     const src = map.getSource('route-top'), R = window.gpsS && window.gpsS.route; if (!src) return;
     // keep the bridges (and the route on them) above the 3D car, which can be re-added after a style change
     try { const ids = map.getLayersOrder(), car = ids.findIndex(id => /car/i.test(id) && map.getLayer(id).type === 'custom');
       if (car > ids.indexOf('r3d-bridge')) for (const id of BRIDGE_IDS) if (map.getLayer(id)) map.moveLayer(id); } catch {}
-    const feats = [];
+    const feats = [], runs = []; let run = null; // runs: where the route is up on a bridge, as places along the lane line (point number + part of the way to the next)
     if (on && R && R.lane && DECKS.length) {
-      const c = R.lane, me = map.getCenter(), i0 = Math.max(0, (window.gpsS.routeIdx || 0) - 2), deck = deckTrack(last ? last.h : null);
+      const c = R.lane, me = map.getCenter(), i0 = Math.max(0, (window.gpsS.routeIdx || 0) - 2);
+      MINE = routeBridges(c, me); mineOf = DECKS;
+      const deck = (x, y, brg) => MINE.size ? window.gpsDeckAt(x, y, brg, MINE) : 0;
+      if (MINE.size)
       for (let i = i0; i < c.length - 1; i++) {
         const a = c[i], b = c[i + 1], kx = Math.cos(a[1] * Math.PI / 180) * 111320;
-        if (Math.abs(a[0] - me.lng) * kx > 900 || Math.abs(a[1] - me.lat) * 110540 > 900) { if (i - i0 > 400) break; continue; }
-        const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * 110540, len = Math.hypot(dx, dy); if (len < 0.05) continue;
+        // only the part near the middle of the map, wherever that is: the map may have been moved far ahead of the car, and a
+        // straight stretch of road can be longer than the view
+        const X = (a[0] - me.lng) * kx, Y = (a[1] - me.lat) * 110540, X2 = (b[0] - me.lng) * kx, Y2 = (b[1] - me.lat) * 110540;
+        if ((X > 900 && X2 > 900) || (X < -900 && X2 < -900) || (Y > 900 && Y2 > 900) || (Y < -900 && Y2 < -900)) continue;
+        const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * 110540, len = Math.hypot(dx, dy); if (len < 0.05) { if (run && run[1] === i) run[1] = i + 1; continue; }
         const brg = Math.atan2(dx, dy) * 180 / Math.PI, ux = dx / len, uy = dy / len, n = Math.ceil(len / 0.6);
         for (let j = 0; j < n; j++) { // a route ribbon lying on the deck, piece by piece at the deck's own height
           const f0 = j / n, f1 = (j + 1) / n, m = [a[0] + (b[0] - a[0]) * (f0 + f1) / 2, a[1] + (b[1] - a[1]) * (f0 + f1) / 2];
-          const h = deck(m[0], m[1], brg); if (h <= 0.002) continue;
+          if (Math.abs(m[0] - me.lng) * kx > 900 || Math.abs(m[1] - me.lat) * 110540 > 900) continue;
+          const h = deck(m[0], m[1], brg); if (h > 0.3) { if (run && i + f0 - run[1] < 0.01) run[1] = i + f1; else runs.push(run = [i + f0, i + f1]); }
+          if (h <= 0.002) continue;
           // like the asphalt of the ramps: a sheet without walls that runs on under the next, higher piece, so no stripes show
-          const sx = ux / kx, sy = uy / 110540, up = window.gpsDeckAt(m[0] + sx, m[1] + sy, brg) - window.gpsDeckAt(m[0] - sx, m[1] - sy, brg), e0 = (up < -0.001 ? 0.6 : 0.03) / len, e1 = (up > 0.001 ? 0.6 : 0.03) / len;
+          const sx = ux / kx, sy = uy / 110540, up = deck(m[0] + sx, m[1] + sy, brg) - deck(m[0] - sx, m[1] - sy, brg), e0 = (up < -0.001 ? 0.6 : 0.03) / len, e1 = (up > 0.001 ? 0.6 : 0.03) / len;
           const P = (f, r) => [a[0] + (b[0] - a[0]) * f + uy * r / kx, a[1] + (b[1] - a[1]) * f - ux * r / 110540];
           const q = [P(f0 - e0, -1.1), P(f1 + e1, -1.1), P(f1 + e1, 1.1), P(f0 - e0, 1.1)], z = +(H + h + 0.2).toFixed(3); q.push(q[0]);
           feats.push({ type: 'Feature', properties: { b: z, h: z }, geometry: { type: 'Polygon', coordinates: [q] } });
         }
       }
     }
-    if (feats.length || src !== topSrc || topFull) src.setData({ type: 'FeatureCollection', features: feats });
-    topSrc = src; topFull = feats.length > 0;
-  }, 1000);
+    const at = f => f ? f.geometry.coordinates[0][0].join() + ',' + f.properties.b : '', key = feats.length + '|' + at(feats[0]) + '|' + at(feats[feats.length >> 1]) + '|' + at(feats[feats.length - 1]);
+    if (src !== topSrc || (feats.length || topFull) && (key !== topKey || cutLane !== R?.lane)) src.setData({ type: 'FeatureCollection', features: feats });
+    topSrc = src; topFull = feats.length > 0; topKey = key;
+    // the line on the ground stops where the one on the bridge takes over, or the route would show twice: on the deck and under it
+    const ck = runs.map(r => r.map(v => v.toFixed(2)).join()).join(';');
+    const same = ck === cutKey; cuts = runs; cutKey = ck; cutLane = R?.lane; if (!same) window.gpsRouteRedraw?.();
+  };
+  setInterval(routeTop, 1000);
+  /* The route line on the ground, without its stretches on 3D bridges. `ix`: the place of every point along the lane line. */
+  window.gpsRouteCut = (c, ix) => {
+    // the same number of points = the same route (its line is moved a little whenever the lanes ahead are known better)
+    const l = window.gpsS?.route?.lane, n = l && l.length; if (!cuts.length || !l || !cutLane || n !== cutLane.length || c.length < 2 || (ix ? ix[ix.length - 1] !== n - 1 : c.length !== n)) return null;
+    const pt = v => { const i = Math.min(l.length - 2, Math.floor(v)), f = v - i; return [l[i][0] + (l[i + 1][0] - l[i][0]) * f, l[i][1] + (l[i + 1][1] - l[i][1]) * f]; };
+    const out = [], end = ix ? ix[ix.length - 1] : l.length - 1; let from = ix ? ix[0] : 0, k = 0, open = true;
+    for (const [s, e] of [...cuts, [end, end]]) {
+      const last = s === end && e === end; if (e <= from && !last) continue;
+      if (s > from) { const part = open && k === 0 ? [] : [pt(from)]; while (k < c.length && (ix ? ix[k] : k) < s) { if (!part.length || (ix ? ix[k] : k) > from) part.push(c[k]); k++; } part.push(last ? c[c.length - 1] : pt(s)); if (part.length > 1) out.push(part); }
+      open = false; from = Math.max(from, e); while (k < c.length && (ix ? ix[k] : k) <= from) k++;
+    }
+    return out;
+  };
   // while your car passes under a bridge the bridge turns partly see-through, so the car stays in view
   const seeThrough = v => { for (const id of BRIDGE_IDS) if (map.getLayer(id)) try { map.setPaintProperty(id, 'fill-extrusion-opacity', v ? 0.8 : 1); } catch {} };
   window.gpsRoads3d = { seeThrough, rebuild: () => { origin = null; lastRun = 0; schedule(0); }, engine: ENGINE, get on() { return on; } };
