@@ -238,7 +238,7 @@ function drop(id) { delete reg[id]; saveReg(); return PK.remove(id); }
 const conn = navigator.connection;
 function blocked() {
   if (!navigator.onLine) return 'offline';
-  if (S.nav) return 'nav';
+  if (S.nav || S.free) return 'nav';
   if (nudge || cfg.cell) return '';
   if (conn?.saveData || /cellular|bluetooth|wimax/.test(conn?.type || '')) return 'cell';
   // some phones don't say whether this is Wi-Fi: ask once instead of spending mobile data
@@ -401,7 +401,7 @@ $('btnLayers')?.addEventListener('click', labels);
 /* ---- phones that hide whether this is Wi-Fi: one question on the map, not again for 3 days after "Later" ---- */
 function askCard() {
   let c = $('wmAsk'); const need = [...roadIds()].filter(i => !reg[i]).length, stale = Object.keys(reg).filter(old).length;
-  const show = note === 'ask' && !S.nav && !S.route && !S.place && !document.body.classList.contains('plSmartOn') && (need || stale) && Date.now() > store.get('worldLater', 0);
+  const show = note === 'ask' && !S.nav && !S.free && !S.route && !S.place && !document.body.classList.contains('plSmartOn') && (need || stale) && Date.now() > store.get('worldLater', 0);
   if (!show) { c?.remove(); return; } if (c) return;
   c = document.createElement('div'); c.id = 'wmAsk'; c.className = 'card'; c.setAttribute('role', 'dialog');
   c.innerHTML = `<b></b><p class="small"></p><div class="btnrow"><button type="button" class="primary"></button><button type="button" class="ghost"></button></div>`;
@@ -420,7 +420,7 @@ const again = () => { // squares that failed while offline are asked for again
 addEventListener('online', () => { again(); setTimeout(work, 4000); });
 addEventListener('offline', () => { halt(); paint(); });
 conn?.addEventListener?.('change', () => { nudge = false; if (blocked() === 'cell') halt(); else setTimeout(work, 3000); });
-setInterval(() => { if (S.nav && !tripGo) { halt(); $('wmAsk')?.remove(); } else work(); }, 60e3);
+setInterval(() => { if ((S.nav || S.free) && !tripGo) { halt(); $('wmAsk')?.remove(); } else work(); }, 60e3);
 fetch('world/countries.json').then(r => r.json()).then(j => { lands = j; labels(); }).catch(() => {}).finally(() => setTimeout(async () => { try { await navigator.storage?.persist?.(); } catch {} work(); }, store.get('packs', null) ? 8000 : 4000));
 labels();
 Object.assign(window.gpsWorld, { saved: streetsAt, gapWarn, tripLine, tripShown, search, nearest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });

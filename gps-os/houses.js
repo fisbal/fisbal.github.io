@@ -57,8 +57,8 @@ async function load(x, y) {
 }
 function wanted() {
   if (performance.now() < 8000) return; // the map itself comes first when the app opens
-  if (!on || S.mode === 'plane' || S.style === 'satellite' && S.nav) return;
-  if (S.nav && S.pos) { if ((S.pos.spd || 0) < 25) for (const q of need([S.pos.lng, S.pos.lat], 350)) load(...q); } // not on highways
+  if (!on || S.mode === 'plane' || S.style === 'satellite' && (S.nav || S.free)) return;
+  if ((S.nav || S.free) && S.pos) { if ((S.pos.spd || 0) < 25) for (const q of need([S.pos.lng, S.pos.lat], 350)) load(...q); } // not on highways
   else if (map.getZoom() >= 15.8) { const c = map.getCenter(); for (const q of need([c.lng, c.lat], 300)) load(...q); }
 }
 
@@ -98,7 +98,7 @@ function layers() {
   if (base) num('house-nums-map', base, ['get', 'housenumber'], { 'source-layer': 'housenumber' });
   shown = ''; push(); drawTarget(); window.gpsPerf?.dress();
 }
-const hereTile = () => { const p = S.nav && S.pos ? [S.pos.lng, S.pos.lat] : map.getCenter().toArray(), [x, y] = tileOf(p[0], p[1]); return TILES.get(Math.floor(x) + '/' + Math.floor(y)); };
+const hereTile = () => { const p = (S.nav || S.free) && S.pos ? [S.pos.lng, S.pos.lat] : map.getCenter().toArray(), [x, y] = tileOf(p[0], p[1]); return TILES.get(Math.floor(x) + '/' + Math.floor(y)); };
 let shown = '';
 const circle = (c, m) => { const k = Math.cos(c[1] * Math.PI / 180) * 111320; return poly(Array.from({ length: 24 }, (_, i) => { const a = i * Math.PI / 12; return [c[0] + Math.sin(a) * m / k, c[1] + Math.cos(a) * m / 110540]; }), {}); };
 function show() {
@@ -200,7 +200,7 @@ function tick() {
   hint(); show(); wanted();
 }
 setInterval(tick, 1000);
-map.on('moveend', () => { if (!S.nav) wanted(); });
+map.on('moveend', () => { if (!S.nav && !S.free) wanted(); });
 
 /* ---------- exact house for a typed address ---------- */
 // search often knows the street but not the number: look the number up in the official addresses and move the pin there

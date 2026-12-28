@@ -80,7 +80,7 @@ function time() {
   return t.slice(1).sort((a, b) => a - b)[t.length > 4 ? 1 : 0]; // the first one only warms up; the best ones show what the chip can do
 }
 function test() {
-  if (mode !== 'auto' || !map || document.hidden || S.nav || map.isMoving()) return false;
+  if (mode !== 'auto' || !map || document.hidden || S.nav || S.free || map.isMoving()) return false;
   try {
     let ms = time();
     if (ms > LEVELS[level].limit) while (level < 3 && ms > LEVELS[level].limit) { set(level + 1); ms = time(); }
@@ -94,7 +94,7 @@ function test() {
 const wins = []; let last = 0, sum = 0, n = 0, slowRun = 0, lastDrop = 0;
 function frame() {
   const now = performance.now(), dt = now - last; last = now;
-  const moving = map.isMoving() || (S.nav && S.follow && S.mode === 'car' && (S.pos?.spd || 0) > 2);
+  const moving = map.isMoving() || ((S.nav || S.free) && S.follow && S.mode === 'car' && (S.pos?.spd || 0) > 2);
   if (!moving || document.hidden || dt > 1500 || now < 15000) { if (!moving) sum = n = 0; return; } // a pause, or still starting
   sum += dt; n++;
   if (sum < 4000) return;
@@ -114,7 +114,7 @@ function limit() {
   map.on('render', () => { drawnAt = performance.now(); });
   map.triggerRepaint = () => {
     const now = performance.now(), wait = drawnAt + LEVELS[level].gap + 12 - now;
-    if (now < pass || wait <= 0 || !(S.nav && S.follow && S.mode === 'car') || window.LOOK?.held) { clearTimeout(later); later = 0; return real(); }
+    if (now < pass || wait <= 0 || !((S.nav || S.free) && S.follow && S.mode === 'car') || window.LOOK?.held) { clearTimeout(later); later = 0; return real(); }
     if (!later) later = setTimeout(() => { later = 0; real(); }, wait);
   };
 }

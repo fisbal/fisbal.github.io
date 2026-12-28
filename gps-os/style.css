@@ -732,3 +732,75 @@ body.neon #nearPanel .npHead{background:#080c1a}
 #hudBack svg{width:20px;height:20px;fill:currentColor}
 #hud.looking #hudBack{display:flex}#hud.looking #hudRoadChip{visibility:hidden}
 @media (orientation:landscape) and (max-height:500px) and (min-width:560px){#hudBack{left:calc((100vw + var(--lw) + 100px)/2);bottom:calc(8px + var(--safe-b));height:44px}}
+
+/* ---------- free drive / free walk (freedrive.js) ---------- */
+#freeRow{display:flex;gap:10px;margin:2px 0 12px}
+#freeRow button{flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:14px;background:var(--blue);color:#fff;font-weight:700;font-size:15.5px;--seg-bg:var(--blue)}
+#freeRow svg{width:24px;height:24px;flex:none}
+#freeInfo,#freeMode,#freeTrip,#hudBar #freeFind{display:none}
+body.free #freeInfo{display:block}
+body.free #hudMain,body.free #hudLanes,body.free #hudJV,body.free #hudThen,body.free #hudAlert,body.free #hudRoadChip,body.free #hudOverview,body.free #hudEta,body.free #hudMute{display:none}
+body.free #hudTop{cursor:default}
+#freeHead{display:flex;align-items:center;gap:12px}
+#freeArrow{flex:none;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--hudAccent)}
+#freeArrow svg{width:32px;height:32px;fill:#fff;transition:transform .3s}
+#freeText{min-width:0;flex:1}
+#freeLine{display:flex;align-items:center;gap:8px}
+#freeRoad{font-size:22px;font-weight:800;line-height:1.15;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+#freeRef{flex:none}
+#freeSub{display:flex;gap:6px;font-size:14px;color:#b8c4d6;margin-top:2px;white-space:nowrap;overflow:hidden}
+#freeTown{overflow:hidden;text-overflow:ellipsis}#freeTown:not([hidden])+#freeDir:not(:empty)::before{content:"· "}#freeDir{flex:none}
+#freeNext{font-size:14.5px;font-weight:700;color:#8fd0ff;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#freeNear{display:flex;gap:8px;overflow-x:auto;margin:10px -14px -2px;padding:0 14px 2px;scrollbar-width:none}
+#freeNear[hidden]{display:none}#freeNear::-webkit-scrollbar{display:none}
+#freeNear button{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 13px;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;font-size:14px}
+#freeNear i{font-style:normal;font-size:17px}#freeNear b{font-weight:700;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#freeNear span{display:flex;align-items:center;gap:3px;color:#c9d6ea;white-space:nowrap}#freeNear svg{width:13px;height:13px;fill:#8fd0ff}
+body.free #freeMode{display:flex;flex:none;gap:4px;padding:3px;border-radius:999px;background:light-dark(#eef1f5,#1b2029)}
+body.free #hudBar #freeMode button{width:46px;height:44px;border-radius:999px;background:none;--seg-bg:light-dark(#eef1f5,#1b2029)}
+body.free #hudBar #freeMode button[aria-pressed=true]{background:var(--blue);color:#fff;--seg-bg:var(--blue)}
+#freeMode svg{pointer-events:none}
+body.free #freeTrip{display:flex;flex-direction:column;flex:1;min-width:0;text-align:center;line-height:1.2;white-space:nowrap}
+#freeTrip b{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}#freeTrip span{font-size:13px;color:var(--muted)}
+body.free #hudBar #freeFind{display:grid}
+body.free #hudSpeed{bottom:calc(98px + var(--safe-b))}
+body.free[data-mode=foot] #hudLimit{display:none}
+body:not(.free) #hudBar #freeMode{display:none}
+/* the city guide (guide.js): one-tap basics, and one small card at a time */
+#guideRow{display:none;gap:8px;overflow-x:auto;margin:8px -14px -2px;padding:0 14px 2px;scrollbar-width:none}#guideRow::-webkit-scrollbar{display:none}
+body.free[data-mode=foot] #guideRow{display:flex}
+#guideRow button{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 13px;border-radius:999px;background:rgba(47,125,255,.3);color:#fff;font-size:14px;white-space:nowrap}
+#guideRow i{font-style:normal;font-size:17px}#guideRow b{font-weight:700}#guideRow button[aria-pressed=false]{opacity:.65}
+#guide{position:absolute;left:12px;right:76px;max-width:420px;bottom:calc(98px + var(--safe-b));background:var(--panel);color:var(--ink);border-radius:20px;padding:12px;box-shadow:var(--shadow);animation:gIn .35s ease-out;z-index:2}
+@keyframes gIn{from{opacity:0;transform:translateY(16px)}}
+#guide .gTop{display:flex;gap:10px;align-items:center}
+#guide .gPic{flex:none;width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:28px;background:light-dark(#eef3ff,#1d2a44);overflow:hidden}#guide .gPic img{width:100%;height:100%;object-fit:cover}
+#guide .gMain{flex:1;min-width:0}#guide .gMain small{display:block;font-size:12.5px;color:var(--muted)}#guide .gMain b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:17px;line-height:1.2}
+#guide .gX{flex:none;align-self:flex-start;width:44px;height:44px;margin:-4px -4px 0 0;border-radius:50%;font-size:24px;line-height:1;color:var(--muted)}
+#guide p{margin:8px 0 0;font-size:14px;line-height:1.4;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+#guide .gBtns{display:flex;gap:8px;margin-top:10px}#guide .gBtns button,#guide .gBtns a{flex:1;display:grid;place-items:center;text-decoration:none;color:inherit;min-height:44px;border-radius:12px;font-weight:700;font-size:14.5px;background:light-dark(#eef1f5,#1b2029)}#guide .gBtns .go{background:var(--blue);color:#fff}
+body.guideOn #hudSpeed{display:none}body.free[data-mode=foot] #hudSpeed{display:none}
+body.guideOn #hud.looking #hudBack{bottom:calc(108px + var(--gh,150px) + var(--safe-b))}
+body.nearOn #guide,body.wxOn #guide,body.safeOn #guide,body.plOn #guide{display:none}
+/* "Going home?" sits under the free buttons on a phone, no longer on top of the position card */
+@media (max-width:759px) and (orientation:portrait){
+  body.plSmartOn:not(.hudOn) #sheet:has(#gpsCard:not([hidden])){max-height:none;padding-bottom:calc(128px + var(--safe-b))}
+  body.plSmartOn #gpsCard>:not(#gpsHead):not(#freeRow),body.plSmartOn #gpsCard:not([hidden])~#credit{display:none}
+}
+@media (min-width:760px) and (min-height:501px){body.free #hudSpeed{bottom:calc(20px + var(--safe-b))}}
+@media (orientation:landscape) and (max-height:500px) and (min-width:560px){
+  body #gpsCard>#freeRow{display:flex!important;margin:8px 0 0;gap:8px}
+  body #freeRow button{min-height:44px;font-size:14px;gap:5px}
+  body #freeArrow{width:42px;height:42px}body #freeRoad{font-size:18px}body #freeSub,body #freeNext{font-size:12.5px}
+  body #freeNear{margin:8px -10px 0;padding:0 10px}
+  body.free #hudSpeed{bottom:calc(8px + var(--safe-b))}
+  body.free #hudBar #freeMode button{width:38px;height:38px}
+  body #freeTrip b{font-size:15px}body #freeTrip span{font-size:12px}
+}
+@media (min-width:760px) and (min-height:501px){#guide{left:16px;right:auto;width:400px;bottom:calc(20px + var(--safe-b))}body.guideOn #hud.looking #hudBack{bottom:calc(94px + var(--safe-b))}}
+@media (min-width:760px) and (max-width:1420px) and (min-height:501px){#guide{bottom:calc(98px + var(--safe-b))}}
+@media (orientation:landscape) and (max-height:500px) and (min-width:560px){
+  body #guideRow{margin:6px -10px 0;padding:0 10px}
+  body #guide{left:calc(var(--lw) + 18px);right:62px;bottom:calc(8px + var(--safe-b));padding:8px 10px}body #guide p{-webkit-line-clamp:2;margin-top:4px;font-size:13px}body #guide .gBtns{margin-top:6px}body #guide .gPic{width:42px;height:42px}
+  body.guideOn #hud.looking #hudBack{bottom:auto;top:8px}
+}

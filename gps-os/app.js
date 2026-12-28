@@ -39,8 +39,10 @@ const S = {
   vehicle: (v => (['dot', 'sport', 'black', 'pearl', 'blue', 'taxi', 'police', 'concept', 'gclass', 'jeep', 'jeepblk', 'jeepred', 'holo'].includes(v) ? v : v === 'bike' ? 'dot' : v === 'suv' ? 'gclass' : 'sport'))(store.get('vehicle', 'sport')),
   pos: null, heading: null, follow: false, watch: null, northUp: store.get('northUp', false),
   place: null, route: null, nav: false, stepIdx: 0, offCount: 0, lastReroute: 0, spoken: {},
-  wake: null
+  wake: null,
+  free: false // free drive / free walk: following you with no destination (freedrive.js)
 };
+const onRoad = () => S.nav || S.free; // the driving camera is on: a trip, or free mode
 const view = store.get('view', { center: [-79.3832, 43.6532], zoom: 12, pitch: 50, bearing: 0 });
 
 /* ---------- map ---------- */
@@ -83,7 +85,7 @@ function toast(msg, ms = 3200) {
 /* Build the realistic look after any style load: globe, sky, terrain, hillshade, 3D buildings, satellite blend. */
 function decorate() {
   const st = map.getStyle(); if (!st) return;
-  try { map.setProjection({ type: S.nav ? 'mercator' : 'globe' }); } catch {}
+  try { map.setProjection({ type: onRoad() ? 'mercator' : 'globe' }); } catch {}
   try {
     const night = S.style === 'neon';
     map.setSky({
@@ -240,14 +242,14 @@ function applyBuildings() {
   for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') map.setLayoutProperty(l.id, 'visibility', S.buildings ? 'visible' : 'none');
   window.gpsPerf?.dress();
 }
-map.on('zoomend', () => { if (!!map.getTerrain() !== (S.terrain && !(S.nav && S.mode === 'car') && map.getZoom() < 14 && !lite())) applyTerrain(); });
+map.on('zoomend', () => { if (!!map.getTerrain() !== (S.terrain && !(onRoad() && S.mode === 'car') && map.getZoom() < 14 && !lite())) applyTerrain(); });
 addEventListener('gps-perf', () => { if (map.style?._loaded && map.getSource('dem')) applyTerrain(); });
 function applyTerrain() {
   // While driving, the road is laid flat (like Google and Apple driving views): draped terrain made far map pieces
   // load 5x slower and shifted roads sideways at piece edges. Hills come back as soon as the trip ends.
   // Street level (zoom 14+) is also laid flat: on phones, draped terrain left the ground near the camera blank in
   // tilted views (roads, names and lights missing). Hills and mountains still show when zoomed out.
-  const on = S.terrain && !(S.nav && S.mode === 'car') && map.getZoom() < 14 && !lite();
+  const on = S.terrain && !(onRoad() && S.mode === 'car') && map.getZoom() < 14 && !lite();
   try { if (!!map.getTerrain() !== on) map.setTerrain(on ? { source: 'dem', exaggeration: 1.3 } : null); } catch {}
   if (map.getLayer('hillshade')) map.setLayoutProperty('hillshade', 'visibility', S.terrain && lite() < 2 ? 'visible' : 'none');
 }
@@ -705,7 +707,7 @@ function pickSpot() {
 function placeSpot(at) { saveSpot(at); toast(S.pos.pinned ? gpsL('Got it. This PC will remember this spot.', 'C’est noté. Ce PC se souviendra de cette position.') : gpsL('A better position just came in, so that one is used.', 'Une meilleure position vient d’arriver : c’est elle qui est utilisée.'), 4000); }
 function showSpot() {
   const p = S.pos;
-  $('spotRow').hidden = !(isPC && !S.nav && (p.pinned || p.acc > ROUGH));
+  $('spotRow').hidden = !(isPC && !onRoad() && (p.pinned || p.acc > ROUGH));
   $('btnSpot').textContent = p.pinned ? gpsL('Move my spot', 'Déplacer ma position') : gpsL('Set my exact spot', 'Placer ma position exacte'); $('btnSpotOff').hidden = !p.pinned;
 }
 $('btnSpot').addEventListener('click', pickSpot);
@@ -729,10 +731,11 @@ function onPos(p) {
   // driving or on a trip, every 30 s when standing still
   const every = S.nav || (c.speed || 0) > 2 ? 3000 : 30000;
   if (first || !onPos.saved || Date.now() - onPos.saved > every) { onPos.saved = Date.now(); saveLastPos(); store.set('locOk', true); }
-  if (first) { introDone = true; S.follow = true; map.flyTo({ center: [at.lng, at.lat], zoom: Math.max(map.getZoom(), 16), pitch: 55, duration: 1800 }); }
+  if (first && S.free) { introDone = true; S.follow = true; followCam(); } // free mode was asked for before the GPS answered
+  else if (first) { introDone = true; S.follow = true; map.flyTo({ center: [at.lng, at.lat], zoom: Math.max(map.getZoom(), 16), pitch: 55, duration: 1800 }); }
   else if (S.follow) followCam();
   $('btnLocate').classList.toggle('follow', S.follow);
-  if (S.nav) navTick();
+  if (S.nav) navTick(); else if (S.free) window.gpsFree?.tick();
 }
 /* Map matching: keep the car on the road. While navigating it locks onto the route line (and the
    route is drawn from the car onward); when driving without a route it locks onto the nearest road. */
@@ -1000,6 +1003,17 @@ function snapPos() {
     else S.wrong = S.aside = false;
     return;
   }
+  S.freeLn = null;
+  // standing still in free mode: the GPS wanders a little; the car or walker does not, so nothing is redrawn
+  if (S.free && (S.pos.spd || 0) < 0.4 && S.freeAt && gDist(S.freeAt, me) < (S.mode === 'car' ? 8 : 4)) { S.pos.lng = S.freeAt[0]; S.pos.lat = S.freeAt[1]; me[0] = S.freeAt[0]; me[1] = S.freeAt[1]; }
+  else S.freeAt = S.free ? me.slice() : null;
+  if (S.free && S.mode === 'car') { // free drive: the road under the car is looked up by freedrive.js, and held at a red light
+    const m = window.gpsFree?.match(me); if (!m) return;
+    m.off = laneFor(m.pr.class, m.pr.oneway === 1 || m.pr.oneway === -1, m.pr.ramp === 1);
+    const real = realLanes(m.pt, Math.sin(m.brg * Math.PI / 180), Math.cos(m.brg * Math.PI / 180), m.pr); if (real) m.off = gpsLanes.keep(real);
+    S.freeLn = m; if ((S.pos.spd || 0) > 0.5 || m.held) S.heading = m.brg;
+    const lp = keepRight(m.pt, m.brg, m.off); S.pos.lng = lp[0]; S.pos.lat = lp[1]; S.snapped = true; return;
+  }
   if (S.mode !== 'car' || (S.pos.spd || 0) < 3) return;
   const pt = map.project(me), r = 40;
   const fs = map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]]).filter(f => f.sourceLayer === 'transportation' && /LineString/.test(f.geometry.type) && !/path|track|rail|ferry|pier|bridleway|cycleway|footway/.test(f.properties.class || ''));
@@ -1032,7 +1046,7 @@ function fitRoute(o) {
 /* The moment the screen changes size, the driving camera gets the spacing of the new size, before anything is drawn.
    With the upright spacing kept on a sideways screen the low camera looked past the horizon and asked for about 2,300
    tiles per layer instead of 17: the map froze when the phone was turned during a trip. */
-addEventListener('resize', () => { GL.sent = null; if (S.nav) try { fitMap(); map.setPadding(drivePad()); } catch {} });
+addEventListener('resize', () => { GL.sent = null; if (onRoad()) try { fitMap(); map.setPadding(drivePad()); } catch {} });
 /* The same happens the other way (sideways back to upright): the spacing of the tall screen on a map that is still
    short froze the app for 15 s. So the map always takes its new size first, with no spacing, and the spacing after. */
 function fitMap() {
@@ -1042,21 +1056,26 @@ function fitMap() {
 // turning the phone: the car or the planned route comes back into the part of the screen that is free now
 SIDE.addEventListener('change', () => setTimeout(() => {
   map.resize();
-  if (S.nav) { if (S.follow) followCam(); }
+  if (onRoad()) { if (S.follow) followCam(); }
   else if (S.route && !$('routeCard').hidden) fitRoute({ duration: 500, maxZoom: 17 });
 }, 250));
 $('gpsHead').addEventListener('click', () => { if (SIDE.matches) document.body.classList.toggle('posOpen'); });
 function followCam() {
   if (!S.pos || LOOK.held) return;
-  if (S.nav && S.mode === 'car' && S.heading != null) {
+  if (onRoad() && S.mode === 'car' && (S.free || S.heading != null)) {
     GL.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)) - sideZoom();
     return;
   }
   const opts = { center: [S.pos.lng, S.pos.lat], duration: 900, essential: true };
-  if (S.nav && S.heading != null) {
+  if (S.free) { // walking free: standing still draws nothing new, so the phone rests
+    const q = followCam.q, b = S.heading ?? map.getBearing(), room = innerWidth + 'x' + innerHeight;
+    if (q && !map.isMoving() && gDist(q.at, opts.center) < 0.7 && apart(b, q.b) < 4 && q.room === room) return;
+    followCam.q = { at: opts.center, b, room };
+  }
+  if (onRoad() && (S.free || S.heading != null)) {
     // driving camera: low and close behind the car, the car in the lower third, the road ahead filling the screen.
     // The centre is pinned to the ground height under the car, so hills and terrain don't push the car off screen.
-    opts.bearing = S.heading; opts.pitch = 60; opts.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)); opts.easing = t => t;
+    opts.bearing = S.heading ?? map.getBearing(); opts.pitch = 60; opts.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)); opts.easing = t => t;
     // walking: close over the shoulder; bike: a bit higher; bus/train: see the next stops; plane: see the land below
     const M = { foot: [18.6, 55], bike: [18, 58], transit: [16.4, 50], plane: [8.5, 45] }[S.mode];
     if (M) { opts.zoom = M[0]; opts.pitch = M[1]; if (S.mode === 'transit') opts.zoom = Math.max(15, 17.2 - (S.pos.spd || 0) / 12); }
@@ -1072,11 +1091,12 @@ function followCam() {
    measured speed (dead reckoning, at most 1.5 s ahead) and the car, its marker and the camera are moved every
    frame, easing out small corrections from each new fix, like the car glides in Google Maps or Waze. */
 var GL = { disp: null, hdg: 0, zoom: 18, z: null, last: 0 };
-function gliding() { return !!(S.nav && S.mode === "car" && S.pos && GL && GL.disp); }
+function gliding() { return !!(onRoad() && S.mode === "car" && S.pos && GL && GL.disp); }
 function gDist(a, b) { const k = Math.cos(a[1] * Math.PI / 180) * 111320; return Math.hypot((b[0] - a[0]) * k, (b[1] - a[1]) * 110540); }
 function gBrg(a, b) { const k = Math.cos(a[1] * Math.PI / 180); return (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180 / Math.PI + 360) % 360; }
 function predicted(now) {
   const v = S.pos.spd || 0, dt = Math.min(1.5, Math.max(0, (now - (S.fixAt || now)) / 1000));
+  if (S.free && !S.nav) return window.gpsFree?.ahead(v, dt, (pt, brg, off) => keepRight(pt, brg, off)) || { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: null };
   if (!S.snapped || !S.snapPt || !S.route || v < 0.7) return { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: S.snapped && S.snapPt ? S.snapPt : null, i: S.routeIdx };
   if (S.wrong || S.aside) { // against or past the route: roll on the way the car faces, not along the route
     const a = S.heading * Math.PI / 180, k = Math.cos(S.pos.lat * Math.PI / 180) * 111320;
@@ -1099,7 +1119,7 @@ function predicted(now) {
 function routeBrg(now) {
   if (GL.rb && now - GL.rbAt < 1000) return GL.rb;
   let b = S.heading;
-  if (S.route) { const c = S.route.geometry.coordinates, me = [S.pos.lng, S.pos.lat];
+  if (S.nav && S.route) { const c = S.route.geometry.coordinates, me = [S.pos.lng, S.pos.lat];
     const m = S.snapped && S.routeIdx != null ? { i: S.routeIdx, pt: S.snapPt || me, d: 0 } : nearestOn(c, me);
     if (m.d > 25) b = gBrg(me, m.pt);
     else { let j = m.i + 1; while (j < c.length - 1 && gDist(m.pt, c[j]) < 15) j++; b = gBrg(m.pt, c[Math.min(j, c.length - 1)]); } }
@@ -1107,7 +1127,7 @@ function routeBrg(now) {
   GL.rb = b; GL.rbAt = now; return b;
 }
 function glide(now) {
-  if (!(S.nav && S.mode === 'car' && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; GL.sent = null; car3d?.setSignal?.(''); setTimeout(() => requestAnimationFrame(glide), 150); return; }
+  if (!(onRoad() && S.mode === 'car' && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; GL.sent = null; car3d?.setSignal?.(''); setTimeout(() => requestAnimationFrame(glide), 150); return; }
   requestAnimationFrame(glide);
   // slower devices: a steady 30 (or 20) pictures a second leaves room for taps, GPS and the voice
   const gap = window.gpsPerf?.gap || 0; if (gap && now - GL.last < gap - 6) return;
@@ -1162,13 +1182,13 @@ function glide(now) {
 var LOOK = { held: false, back: null, at: 0, free: false };
 window.gpsFollow = setFollow;
 function setFollow(on) {
-  if (on && !S.follow && S.nav && S.mode === 'car') { // glide back to the car instead of jumping
+  if (on && !S.follow && onRoad() && S.mode === 'car') { // glide back to the car instead of jumping
     const c = map.getCenter();
     LOOK.back = { t: performance.now(), c: [c.lng, c.lat], z: map.getZoom(), b: map.getBearing(), p: map.getPitch(), pad: map.getPadding() };
     GL.z = GL.p = null;
   }
   if (!on) LOOK.back = null;
-  LOOK.free = false; GL.sent = null;
+  LOOK.free = false; GL.sent = null; followCam.q = null;
   LOOK.at = Date.now(); S.follow = on; $('btnLocate').classList.toggle('follow', on);
   dispatchEvent(new CustomEvent('gps-follow', { detail: on }));
 }
@@ -1178,7 +1198,7 @@ function lookBack(cam, now) {
   return { center: [mix(B.c[0], cam.center[0]), mix(B.c[1], cam.center[1])], zoom: mix(B.z, cam.zoom), pitch: mix(B.p, cam.pitch),
     bearing: B.b + (((cam.bearing - B.b + 540) % 360) - 180) * f, padding: Object.fromEntries(Object.entries(cam.padding).map(([s, v]) => [s, Math.round(mix(B.pad[s] || 0, v))])) };
 }
-function lookAround() { LOOK.at = Date.now(); if (S.nav && S.follow) { setFollow(false); LOOK.free = true; } } // free: by hand, not the whole-route view
+function lookAround() { LOOK.at = Date.now(); if (onRoad() && S.follow) { setFollow(false); LOOK.free = true; } } // free: by hand, not the whole-route view
 {
   const box = map.getCanvasContainer(), down = new Map();
   box.addEventListener('pointerdown', e => { down.set(e.pointerId, [e.clientX, e.clientY]); LOOK.held = true; LOOK.at = Date.now(); }, true);
@@ -1189,7 +1209,7 @@ function lookAround() { LOOK.at = Date.now(); if (S.nav && S.follow) { setFollow
   box.addEventListener('wheel', lookAround, { capture: true, passive: true });
   map.on('zoomstart', e => { if (e.originalEvent) lookAround(); }); // double tap, + and - keys
   map.on('movestart', e => { if (e.originalEvent) lookAround(); });
-  setInterval(() => { if (LOOK.free && S.nav && !S.follow && !LOOK.held && (S.pos?.spd || 0) > 3 && Date.now() - LOOK.at > 20000) setFollow(true); }, 1000);
+  setInterval(() => { if (LOOK.free && onRoad() && !S.follow && !LOOK.held && (S.pos?.spd || 0) > (S.free && S.mode === 'foot' ? 0.6 : 3) && Date.now() - LOOK.at > 20000) setFollow(true); }, 1000);
 }
 requestAnimationFrame(glide);
 function updateHeadingMarker() {
@@ -1252,7 +1272,7 @@ function startCompass() {
     if (h == null) return;
     // In a car the phone sits in a mount at any angle, so its compass would spin the car sideways at red lights:
     // while driving (or once the car has moved) the car keeps the road's direction instead.
-    if (S.mode === 'car' && (S.nav || S.movedOnce)) return;
+    if (S.mode === 'car' && (onRoad() || S.movedOnce)) return;
     if (!S.pos || (S.pos.spd || 0) < 1) { S.heading = h; updateHeadingMarker(); }
   };
   const go = () => {
@@ -1267,14 +1287,14 @@ function startCompass() {
 
 $('btnLocate').addEventListener('click', () => {
   if (!S.pos) { startLocation(); return; }
-  if (S.nav) { setFollow(true); followCam(); return; }
+  if (onRoad()) { setFollow(true); followCam(); return; }
   S.follow = true; $('btnLocate').classList.add('follow');
   map.flyTo({ center: [S.pos.lng, S.pos.lat], zoom: Math.max(map.getZoom(), 16), duration: 1000 });
 });
-map.on('dragstart', () => { if (S.follow && !S.nav) { S.follow = false; $('btnLocate').classList.remove('follow'); } });
+map.on('dragstart', () => { if (S.follow && !onRoad()) { S.follow = false; $('btnLocate').classList.remove('follow'); } });
 $('btnNorth').addEventListener('click', () => {
   // while driving the compass switches the camera between heading up (behind the car) and north up
-  if (S.nav && S.mode === 'car') { S.northUp = !S.northUp; store.set('northUp', S.northUp); setFollow(true);
+  if (onRoad() && S.mode === 'car') { S.northUp = !S.northUp; store.set('northUp', S.northUp); setFollow(true);
     toast(S.northUp ? gpsL('North up', 'Nord en haut') : gpsL('Heading up: the map turns with the car', 'La carte tourne avec l’auto'), 1800); return; }
   map.easeTo({ bearing: 0, duration: 600 });
 });
@@ -1384,6 +1404,7 @@ function pick(r) {
   else map.flyTo({ center: [r.lng, r.lat], zoom: 16.5, pitch: 55, duration: 1500 });
 }
 function showPlace(r) {
+  window.gpsFree?.pause(); // a place was chosen: free mode makes way, and comes back when the card is closed
   $('wmAsk')?.remove(); // the Wi-Fi question sat on top of Directions; it comes back later by itself
   S.place = r; S.follow = false; $('btnLocate').classList.remove('follow');
   pin.setLngLat([r.lng, r.lat]).addTo(map);
@@ -1392,11 +1413,11 @@ function showPlace(r) {
   $('sheet').classList.remove('min');
 }
 $('btnClosePlace').addEventListener('click', closePlace);
-function closePlace() { S.place = null; pin.remove(); $('placeCard').hidden = true; $('gpsCard').hidden = false; }
+function closePlace() { S.place = null; pin.remove(); $('placeCard').hidden = true; $('gpsCard').hidden = false; window.gpsFree?.resume(); }
 
 /* pick any point: right-click on PC, long-press on touch */
 async function pointPicked(lngLat) {
-  if (S.nav) return; // the place card is hidden during a trip: a long touch there only looks around
+  if (S.nav || (S.free && S.mode === 'car')) return; // the place card is hidden during a trip: a long touch there only looks around
   const r = { name: gpsL('Dropped pin', 'Repère placé'), addr: '', lng: lngLat.lng, lat: lngLat.lat };
   showPlace(r);
   try {
@@ -1603,6 +1624,7 @@ function stopTick(me, r) {
 function useRoute(r, from, dest) {
   // draw the route from the car itself, even when the GPS puts you a few metres off the road
   if (from && !r.trip && hav([from.lng, from.lat], r.geometry.coordinates[0]) > 3) r.geometry.coordinates.unshift([from.lng, from.lat]);
+  window.gpsFree?.pause(); // a route was asked for: free mode makes way
   S.routeIdx = null; S.wrong = S.aside = false; S.wrongN = S.asideN = 0;
   if (!r.trip && !r.geometry.smooth) { r.geometry = { type: 'LineString', coordinates: smoothRoute(r.geometry.coordinates), smooth: true }; }
   S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: enrichSteps(r.legs.flatMap(l => l.steps)), dest, traffic: r.traffic, stop: r.stop || null, src: r };
@@ -1675,7 +1697,7 @@ $('steps').addEventListener('click', e => {
   const s = S.route.steps[+li.dataset.i]; map.flyTo({ center: s.maneuver.location, zoom: 17.5, pitch: 60, bearing: s.maneuver.bearing_after || 0 });
 });
 $('btnEnd').addEventListener('click', endRoute);
-window.gpsEndRoute = () => endRoute(); window.gpsSay = t => say(t); window.gpsToast = (m, ms) => toast(m, ms); window.gpsRouteTo = (d, q) => routeTo(d, q); window.gpsShowPlace = r => pick(r);
+window.gpsEndRoute = () => endRoute(); window.gpsSay = (t, force) => say(t, force); window.gpsToast = (m, ms) => toast(m, ms); window.gpsRouteTo = (d, q) => routeTo(d, q); window.gpsShowPlace = r => pick(r);
 let langDirty = false; // the language was changed during a trip
 const gpsRelabel = t => [['From your location', 'Depuis votre position'], ['From the map centre (turn on location to route from you)', 'Depuis le centre de la carte (activez la position pour partir de chez vous)'], [' · planned offline', ' · planifié hors ligne']].reduce((s, [e, f]) => s.replace(gpsL(f, e), () => gpsL(e, f)), t);
 function endRoute() {
@@ -1687,6 +1709,7 @@ function endRoute() {
 /* ---------- turn-by-turn navigation ---------- */
 $('btnGo').addEventListener('click', () => (S.nav ? stopNav() : startNav()));
 async function startNav() {
+  window.gpsFree?.trip();
   if (!S.pos) { startLocation(); toast(gpsL('Waiting for your position to start…', 'En attente de votre position pour partir…')); }
   keepRoute(S.route?.src, S.route?.dest);
   S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; S.routeIdx = null; S.parkAt = null; S.parkT = Date.now();
@@ -1705,8 +1728,18 @@ async function keepAwake() {
   if (S.wake || !navigator.wakeLock || document.hidden) return;
   try { S.wake = await navigator.wakeLock.request('screen'); S.wake.addEventListener('release', () => { S.wake = null; }); } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && (S.nav || (S.pos?.spd || 0) > 3)) keepAwake(); });
-setInterval(() => { if (S.nav || (S.pos?.spd || 0) > 3) keepAwake(); }, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (onRoad() || (S.pos?.spd || 0) > 3)) keepAwake(); });
+setInterval(() => { if (onRoad() || (S.pos?.spd || 0) > 3) keepAwake(); }, 10000);
+/* Free mode (freedrive.js): the same camera and road as a trip, with no route. */
+window.gpsFreeCam = on => {
+  if (on === S.free || (on && S.nav)) return;
+  S.free = on; followCam.q = null; S.freeLn = null; document.body.classList.toggle('free', on); document.body.classList.toggle('hudOn', on);
+  applyTerrain(); try { map.setProjection({ type: on ? 'mercator' : 'globe' }); } catch {}
+  $('hud').hidden = !on; $('hud').classList.remove('looking');
+  if (on) { if (!S.pos) startLocation(); keepAwake(); setFollow(true); if (S.pos) followCam(); return; }
+  LOOK.free = false; LOOK.back = null; try { S.wake?.release(); } catch {} S.wake = null;
+  map.easeTo({ pitch: 50, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+};
 function stopNav() {
   if (!S.nav) return;
   S.nav = false; forgetTrip(); document.body.classList.remove('nav'); $('banner').hidden = true; $('btnGo').textContent = gpsL('Start', 'Départ'); window.gpsHud?.stop(); applyTerrain(); try { map.setProjection({ type: 'globe' }); } catch {}
@@ -2005,7 +2038,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // a new version takes over as soon as it is downloaded: reload once right away (or as soon as a trip ends),
   // so a fix is live on the first open instead of the second
   const had = !!navigator.serviceWorker.controller; let reloaded = false;
-  const swap = () => { if (reloaded) return; if (S.nav) return setTimeout(swap, 5000); reloaded = true; location.reload(); };
+  const swap = () => { if (reloaded) return; if (onRoad()) return setTimeout(swap, 5000); reloaded = true; location.reload(); };
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) swap(); });
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
 }
