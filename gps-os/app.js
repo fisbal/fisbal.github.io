@@ -1665,6 +1665,7 @@ function renderRoute(fromLabel) {
   $('rDist').textContent = fmtDist(r.distance) + ' · ' + ({ car: gpsL('by car', 'en auto'), bike: gpsL('by bike', 'à vélo'), foot: gpsL('on foot', 'à pied'), transit: gpsL('by transit', 'en transport en commun'), plane: gpsL('by plane', 'en avion') }[S.mode] || '') + (r.trip ? '' : ' · ' + gpsL('arrive ', 'arrivée ') + clockIn(r.duration));
   $('rFrom').textContent = fromLabel;
   $('steps').innerHTML = r.steps.map((s, i) => `<li data-i="${i}"><i>${stepIcon(s)}</i><div>${esc(stepText(s))}<small>${s.distance ? fmtDist(s.distance) : ''}</small></div></li>`).join('');
+  if ($('routeCard').hidden && !S.nav) $('sheet').classList.remove('min'); // a new route opens the card, even if the last trip left it folded
   $('placeCard').hidden = true; $('routeCard').hidden = false; $('gpsCard').hidden = true; $('wmAsk')?.remove();
   window.gpsModes?.routeShown(r);
   window.gpsWorld?.tripShown?.(r);
@@ -1709,6 +1710,7 @@ setInterval(() => { if (S.nav || (S.pos?.spd || 0) > 3) keepAwake(); }, 10000);
 function stopNav() {
   if (!S.nav) return;
   S.nav = false; forgetTrip(); document.body.classList.remove('nav'); $('banner').hidden = true; $('btnGo').textContent = gpsL('Start', 'Départ'); window.gpsHud?.stop(); applyTerrain(); try { map.setProjection({ type: 'globe' }); } catch {}
+  $('sheet').classList.remove('min'); // startNav folds the card: open it again, or Start stays out of reach
   try { S.wake?.release(); } catch {} S.wake = null;
   map.easeTo({ pitch: 50, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 }
@@ -1983,6 +1985,17 @@ fillVoices(); window.speechSynthesis?.addEventListener?.('voiceschanged', fillVo
 
 /* ---------- sheet (phone) ---------- */
 $('grip').addEventListener('click', () => $('sheet').classList.toggle('min'));
+{ // swipe up anywhere on the folded card opens it, swipe down on the handle folds it
+  const sheet = $('sheet'); let y0 = null, grip = false;
+  sheet.addEventListener('touchstart', e => { y0 = e.touches.length === 1 ? e.touches[0].clientY : null; grip = e.target === $('grip'); }, { passive: true });
+  sheet.addEventListener('touchend', e => {
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0; y0 = null;
+    if (dy < -25 && sheet.classList.contains('min')) sheet.classList.remove('min');
+    else if (dy > 25 && grip) sheet.classList.add('min');
+  }, { passive: true });
+  sheet.addEventListener('touchcancel', () => { y0 = null; }, { passive: true });
+}
 
 let deferredInstall = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; $('btnInstall').hidden = false; });
