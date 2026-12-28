@@ -23,14 +23,15 @@ function show(c) { // c: { kind, icon, img, title, text, to, more, link, asked }
   hide(); G.card = c; box.textContent = '';
   const el = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const top = el('div', 'gTop'), pic = el('div', 'gPic', c.icon); top.append(pic);
-  if (c.img && /^https:\/\/upload\.wikimedia\.org\//.test(c.img)) { const im = new Image(); im.alt = ''; im.onload = () => { pic.textContent = ''; pic.append(im); }; im.src = c.img; }
+  if (c.img && /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(c.img)) { const im = new Image(); im.alt = ''; im.onload = () => { pic.textContent = ''; pic.append(im); }; im.src = c.img; }
   const main = el('div', 'gMain'); main.append(el('small', '', c.over), el('b', '', c.title)); top.append(main);
   const x = el('button', 'gX', '×'); x.type = 'button'; x.setAttribute('aria-label', L('No thanks', 'Non merci')); x.onclick = () => { const k = c.kind, asked = c.asked; hide(); if (!asked) refuse(k); }; top.append(x); box.append(top);
-  if (c.text) { const p = el('p', '', c.text[0].toUpperCase() + c.text.slice(1)); if (c.link) { p.append(' '); const a = el('a', '', L('Wikipedia', 'Wikipédia')); a.href = c.link; a.target = '_blank'; a.rel = 'noopener'; p.append(a); } box.append(p); }
+  if (c.text) { const p = el('p', '', c.text[0].toUpperCase() + c.text.slice(1)); box.append(p); }
   const btns = el('div', 'gBtns');
   if (c.to) { const b = el('button', 'go', L('Take me there', 'M’y amener')); b.type = 'button'; b.onclick = () => { hide(); walkTo(c.to); }; btns.append(b); }
   if (c.say) { const b = el('button', '', L('Listen', 'Écouter')); b.type = 'button'; b.onclick = () => { stay(120e3); window.gpsSay(c.say, true); }; btns.append(b); }
   if (c.more) { const b = el('button', '', L('Another one', 'Un autre')); b.type = 'button'; b.onclick = c.more; btns.append(b); }
+  if (c.link) { const a = el('a', '', L('Wikipedia', 'Wikipédia')); a.href = c.link; a.target = '_blank'; a.rel = 'noopener'; btns.append(a); }
   if (btns.children.length) box.append(btns);
   box.hidden = false; document.body.classList.add('guideOn'); document.body.style.setProperty('--gh', box.offsetHeight + 'px');
   stay(c.asked ? 90e3 : PACE.show);
@@ -47,7 +48,9 @@ async function walkTo(d) {
 }
 
 /* ---------- landmarks (Wikipedia, asked again after 500 m) ---------- */
-const DULL = /\b(road|street|avenue|boulevard|highway|route|station|stop|school|constituency|riding|electoral|company|corporation|newspaper|radio|television|neighbou?rhood|borough|ward|suburb|city|town|municipality|census|attack|shooting|murder|massacre|crash|fire|disaster|rue|autoroute|gare|école|circonscription|entreprise|société|journal|quartier|arrondissement|ville|municipalité|attentat|fusillade|meurtre|accident|incendie)\b/i;
+const DULL = /\b(road|street|avenue|boulevard|highway|route|station|stop|school|constituency|riding|electoral|company|corporation|newspaper|radio|television|neighbou?rhood|borough|ward|suburb|city|town|municipality|census|attack|shooting|murder|massacre|crash|fire|disaster|rue|autoroute|gare|ecole|circonscription|entreprise|societe|journal|quartier|arrondissement|ville|municipalite|attentat|fusillade|meurtre|accident|incendie|restaurant|bistro|cafe)\b/i;
+// only what the thing is counts, not where: "Hotel in Quebec City" is a hotel, not a city
+const dull = w => DULL.test(w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/,|\s(?:in|of|at|on|near|from|a|au|aux|en|dans|sur|de|du|des)\s/i)[0]);
 async function askWiki(p) {
   if (G.busy || !navigator.onLine || Date.now() - G.wikiT < 30e3 || (G.wikiAt && dist(G.wikiAt, p) < 500)) return;
   G.busy = true; G.wikiT = Date.now();
@@ -57,9 +60,9 @@ async function askWiki(p) {
       prop: 'coordinates|extracts|pageimages|description', colimit: '20', exintro: '1', explaintext: '1', exsentences: '2', exlimit: '20', piprop: 'thumbnail', pithumbsize: '160', pilimit: '20' });
     const j = await (await fetch(`https://${lang}.wikipedia.org/w/api.php?${q}`, { signal: AbortSignal.timeout?.(10000) })).json();
     G.wiki = (j.query?.pages || []).map(w => ({ id: lang + w.pageid, name: w.title, at: w.coordinates?.[0] && [w.coordinates[0].lon, w.coordinates[0].lat], text: String(w.extract || '').replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim(), what: w.description || '', img: w.thumbnail?.source, link: `https://${lang}.wikipedia.org/?curid=${w.pageid}` }))
-      .filter(w => w.at && w.text.length > 40 && !DULL.test(w.what)); // no street, school or tragedy: places worth a look
+      .filter(w => w.at && w.text.length > 40 && !dull(w.what)); // no street, school or tragedy: places worth a look
     G.wikiAt = p;
-  } catch {}
+  } catch { G.wikiT = Date.now() + 90e3; } // busy or no signal: ask again in 2 minutes, not sooner
   G.busy = false;
 }
 function landmark(p) {
