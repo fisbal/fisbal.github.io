@@ -13,11 +13,27 @@
   // height of the bridge deck the car drives on here (0 when not on a bridge): the piece must contain the point and
   // run the same way as the car, so a car passing UNDER a bridge stays on the ground
   let MINE = new Set(), mineOf = null; // the bridges the route drives along (their numbers), and the DECKS they belong to
+  // the bridge pieces around a point, from a grid of about 25 m squares (a city view has thousands of pieces)
+  let gridOf = null, grid = null, gkx = 1; const none = [];
+  const around = (lng, lat) => {
+    if (gridOf !== DECKS) { gridOf = DECKS; grid = new Map(); gkx = Math.cos(DECKS[0][1] * Math.PI / 180) * 111320 / 25;
+      for (const d of DECKS) { const x = Math.floor(d[0] * gkx), y = Math.floor(d[1] * 4421.6); for (let p = x - 1; p <= x + 1; p++) for (let q = y - 1; q <= y + 1; q++) { const k = p + ':' + q, c = grid.get(k); c ? c.push(d) : grid.set(k, [d]); } } }
+    return grid.get(Math.floor(lng * gkx) + ':' + Math.floor(lat * 4421.6)) || none;
+  };
+  /* A road that turns off at the foot of a ramp lies ON that ramp for a few metres, whatever its direction: how high is the ramp
+     here, and how far out from its middle are we (0 middle, 1 edge)? Only the low part, no road can pass under it there. */
+  const rampAt = (lng, lat) => {
+    const k = Math.cos(lat * Math.PI / 180) * 111320; let h = 0, side = 1;
+    for (const d of around(lng, lat)) { if (d[9] || d[6] > 2.5) continue;
+      const x = (lng - d[0]) * k, y = (lat - d[1]) * 110540, f = x * d[2] + y * d[3], r = Math.abs(x * d[3] - y * d[2]);
+      if (Math.abs(f) <= d[4] + 0.5 && r <= d[5]) { h = Math.max(h, d[6] + (d[7] || 0) * f); side = Math.min(side, r / d[5]); } }
+    return [h, side];
+  };
   window.gpsDeckAt = (lng, lat, hdg, only) => {
     if (!on || !DECKS.length) return 0;
     const k = Math.cos(lat * Math.PI / 180) * 111320, hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180);
     let best = 0;
-    for (const d of DECKS) {
+    for (const d of around(lng, lat)) {
       if (only && !only.has(d[8])) continue;
       const x = (lng - d[0]) * k, y = (lat - d[1]) * 110540; if (Math.abs(x) > 25 || Math.abs(y) > 25) continue;
       const f = x * d[2] + y * d[3], r = x * d[3] - y * d[2];
@@ -824,7 +840,8 @@ function ENGINE() {
       for (let n = 0; n < lines.length; n++) { const l = lines[n]; let cur = [];
         for (let i = 0; i < l.length; i++) { const p = l[i]; if (p[0] * p[0] + p[1] * p[1] > R2 || covered(p, self, margin, maxRank, sides && sides[n], i)) { if (cur.length > 1) out.push(cur); cur = []; } else cur.push(p); }
         if (cur.length > 1) out.push(cur); }
-      return out.filter(l => { let L = 0; for (let i = 1; i < l.length; i++) L += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); return L > 0.8; }); };
+      const long = lines.some(l => l.length > 1 && Math.hypot(l[l.length - 1][0] - l[0][0], l[l.length - 1][1] - l[0][1]) > 4);
+      return out.filter(l => { let L = 0; for (let i = 1; i < l.length; i++) L += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); return L > (long ? 8 : 0.8); }); }; // no crumbs of a long line left in the middle of a junction
     // ---- paint lying across or along the lanes: crosswalks, stop lines, turn arrows (metres ahead f, metres left r of a point of the road) ----
     const flatW = [], flatY = [], XW = [];
     const frame = (s, i) => { const l = s.s, a = l[Math.max(0, i - 2)], b = l[Math.min(l.length - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], p = l[i]; return (f, r) => [p[0] + u[0] * f - u[1] * r, p[1] + u[1] * f + u[0] * r]; };
@@ -893,11 +910,12 @@ function ENGINE() {
       }
       // centre lines stop 1 m before a road of the same or higher class; lane lines also before the next class down
       // (so two roads' dashes never cross in an X where they merge)
-      yellow.push(...keep(Y, s, 1.0, s.rank)); white.push(...keep(Wd, s, 1.0, s.rank + 1));
+      const solid = l => l.length > 1 && Math.hypot(l[l.length - 1][0] - l[0][0], l[l.length - 1][1] - l[0][1]) > 4;
+      for (const f of [solid, l => !solid(l)]) { yellow.push(...keep(Y.filter(f), s, 1.0, s.rank)); white.push(...keep(Wd.filter(f), s, 1.0, s.rank + 1)); }
     });
     // a big street whose two directions touch (no room left for a median) keeps a double yellow line between them
     S.forEach((s, si) => {
-      if (!s.one || s.rank >= 5) return; let cur = [], was = null; const flush = () => { if (cur.length > 2) for (const d of [0.1, -0.1]) yellow.push(offset(cur, d)); cur = []; };
+      if (!s.one || s.rank >= 5) return; let cur = [], was = null; const flush = () => { if (cur.length > 8) for (const d of [0.1, -0.1]) yellow.push(offset(cur, d)); cur = []; };
       s.s.forEach((p, i) => {
         const l = s.s, a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
         let best = null; const gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G);
@@ -1217,27 +1235,33 @@ function ENGINE() {
     if (on && R && R.lane && DECKS.length) {
       const c = R.lane, me = map.getCenter(), i0 = Math.max(0, (window.gpsS.routeIdx || 0) - 2);
       MINE = routeBridges(c, me); mineOf = DECKS;
-      const deck = (x, y, brg) => MINE.size ? window.gpsDeckAt(x, y, brg, MINE) : 0, T = MINE.size ? ribbonLook(me.lat) : null, kx = Math.cos(me.lat * Math.PI / 180) * 111320, ky = 110540;
-      look = T ? T.key : '';
+      const deck = (x, y, brg) => MINE.size ? window.gpsDeckAt(x, y, brg, MINE) : 0, T = ribbonLook(me.lat), kx = Math.cos(me.lat * Math.PI / 180) * 111320, ky = 110540;
+      look = T.key;
       // 1. the route near the middle of the map, wherever that is (the map may have been moved far ahead of the car), cut into
       // short slices with the height of the deck under each. Neighbours share their cut line, also in curves
       const sl = []; let walked = 0;
       const dirOf = i => { let q = i, w = i + 1; while (q > 0 && Math.hypot((c[i][0] - c[q][0]) * kx, (c[i][1] - c[q][1]) * ky) < 0.3) q--; while (w < c.length - 1 && Math.hypot((c[w][0] - c[i][0]) * kx, (c[w][1] - c[i][1]) * ky) < 0.3) w++;
         w = Math.min(w, c.length - 1); const u = (p, s) => { const x = (s[0] - p[0]) * kx, y = (s[1] - p[1]) * ky, l = Math.hypot(x, y); return l > 0.01 ? [x / l, y / l] : [0, 0]; }, a = u(c[q], c[i]), b = u(c[i], c[w]), x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
-      if (MINE.size)
       for (let i = i0; i < c.length - 1; i++) {
         const a = c[i], b = c[i + 1], X = (a[0] - me.lng) * kx, Y = (a[1] - me.lat) * ky, X2 = (b[0] - me.lng) * kx, Y2 = (b[1] - me.lat) * ky, len = Math.hypot(X2 - X, Y2 - Y), s0 = walked; walked += len;
         if ((X > 900 && X2 > 900) || (X < -900 && X2 < -900) || (Y > 900 && Y2 > 900) || (Y < -900 && Y2 < -900)) continue;
-        if (len < 0.05) { if (run && run[1] === i) run[1] = i + 1; continue; }
+        if (len < 0.05) continue;
         const ux = (X2 - X) / len, uy = (Y2 - Y) / len, brg = Math.atan2(ux, uy) * 180 / Math.PI, n = Math.ceil(len / 0.6), ua = dirOf(i), ub = dirOf(i + 1);
         for (let j = 0; j < n; j++) {
           const f0 = j / n, f1 = (j + 1) / n, fm = (f0 + f1) / 2, mx = X + (X2 - X) * fm, my = Y + (Y2 - Y) * fm; if (Math.abs(mx) > 900 || Math.abs(my) > 900) continue;
-          const lng = me.lng + mx / kx, lat = me.lat + my / ky, h = deck(lng, lat, brg);
-          if (h > 0.3) { if (run && i + f0 - run[1] < 0.01) run[1] = i + f1; else runs.push(run = [i + f0, i + f1]); }
-          const up = h > 0.002 ? deck(lng + ux / kx, lat + uy / ky, brg) - deck(lng - ux / kx, lat - uy / ky, brg) : 0;
-          sl.push({ X, Y, ux, uy, len, ua, ub, f0, f1, h, up, s: s0 + len * f0, e: s0 + len * f1 });
+          const lng = me.lng + mx / kx, lat = me.lat + my / ky, h = deck(lng, lat, brg), [rh, side] = h > 0.002 ? [0, 1] : rampAt(lng, lat);
+          sl.push({ i, X, Y, ux, uy, len, ua, ub, f0, f1, h, rh, side, up: 0, s: s0 + len * f0, e: s0 + len * f1 });
         }
       }
+      const next = k => k >= 0 && k + 1 < sl.length && Math.abs(sl[k + 1].s - sl[k].e) < 0.2; // slice k + 1 follows on slice k
+      // a stretch on somebody else's ramp counts when it reaches the middle of that ramp, not when a road beside it only touches its edge
+      for (let k = 0; k < sl.length; k++) { if (sl[k].rh <= 0.002) continue; let e = k, m = 1; for (;;) { m = Math.min(m, sl[e].side); if (next(e) && sl[e + 1].rh > 0.002) e++; else break; }
+        if (m < 0.6) for (let q = k; q <= e; q++) sl[q].h = sl[q].rh; k = e; }
+      // off the side of a ramp the line comes down in a short slope, never a step
+      for (let k = 1; k < sl.length; k++) if (next(k - 1)) sl[k].h = Math.max(sl[k].h, sl[k - 1].h - 0.2 * (sl[k].s - sl[k - 1].s));
+      for (let k = sl.length - 2; k >= 0; k--) if (next(k)) sl[k].h = Math.max(sl[k].h, sl[k + 1].h - 0.2 * (sl[k + 1].s - sl[k].s));
+      for (let k = 0; k < sl.length; k++) { const o = sl[k]; o.up = o.h > 0.002 ? (next(k) ? sl[k + 1].h : o.h) - (next(k - 1) ? sl[k - 1].h : o.h) : 0;
+        if (o.h > 0.3) { if (run && next(k - 1) && sl[k - 1].h > 0.3) run[1] = o.i + o.f1; else runs.push(run = [o.i + o.f0, o.i + o.f1]); } }
       // 2. the ribbon: the same dark edge, colour, width and white dashes as the line on the ground. It starts 3 m before the ramp,
       // exactly at the height the ground line is shown at (lift), and rises to 0.2 m above the deck, so the two join without a step
       const near = (k, d) => { for (let q = k; q >= 0 && q < sl.length && Math.abs(sl[q].s - sl[k].s) < 3; q += d) if (sl[q].h > 0.002) return true; return false; };
