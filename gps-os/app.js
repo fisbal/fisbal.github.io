@@ -526,7 +526,8 @@ function carLights() { car3d?.setDark?.(S.style === 'neon' || window.gpsWeather?
 setInterval(carLights, 30e3);
 map.on('style.load', () => setTimeout(carLights, 0));
 /* Turn signal: which way the car is about to turn, '' when it is not. On from 10 seconds before the turn at the speed you
-   drive (about 140 m at 50 km/h, 280 m at 100 km/h), kept on while waiting at the light, off once the car is 12 m into the new road. */
+   drive (about 140 m at 50 km/h, 280 m at 100 km/h), kept on while waiting at the light, off once the car is in the new road. The next turn
+   always wins over the one just made: on a short street between a left and a right turn, the left must not keep flashing. */
 function signalSide(s) {
   const m = s?.maneuver, mod = m?.modifier || '', side = /left/.test(mod) ? 'left' : /right/.test(mod) ? 'right' : '', near = s?.driving_side === 'left' ? 'left' : 'right';
   if (!m || s.stop) return '';
@@ -543,13 +544,18 @@ function carSignal(at) { // at = { pt, i }: the car's place on the route line, o
   const R = S.route, c = R?.geometry?.coordinates;
   if (!c || !at || at.i == null || S.wrong || S.aside || R.trip) return '';
   const T = R.turnAt || (R.turnAt = turnsAt(R)), me = R.cum[at.i] + gDist(c[at.i], at.pt), v = S.pos.spd || 0;
-  for (let k = Math.max(1, S.stepIdx - 1); k <= S.stepIdx + 1 && k < R.steps.length; k++) {
+  let tail = '';
+  for (let k = Math.max(1, S.stepIdx - 1); k <= S.stepIdx + 2 && k < R.steps.length; k++) {
     if (T[k] == null || me > T[k] + 12) continue;
+    if (k < S.stepIdx || me > T[k] + 3) { // this turn is made: its signal ends 3 seconds later, or at once when the next turn is close
+      if (R.signalFor === k) { R.signalEnd ??= Date.now() + 3000; if (Date.now() < R.signalEnd) tail = signalSide(R.steps[k]); }
+      continue;
+    }
     // once on for a turn it stays on, also while slowing down and waiting in line for the light
-    if (T[k] - me > (R.signalFor === k ? 450 : Math.max(40, Math.min(400, v * 10)))) return '';
-    const side = signalSide(R.steps[k]); if (side) { R.signalFor = k; return side; }
+    if (T[k] - me > (R.signalFor === k ? 450 : Math.max(40, Math.min(400, v * 10)))) break;
+    const side = signalSide(R.steps[k]); if (side) { R.signalFor = k; R.signalEnd = null; return side; }
   }
-  return '';
+  return tail;
 }
 function setup3d() {
   if (car3d || !window.Car3D) return;
