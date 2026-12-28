@@ -19,7 +19,7 @@ const store = {
 const fr = () => /^fr/.test(window.gpsI18n?.lang || document.documentElement.lang || '');
 const L = (en, f) => (fr() && f ? f : en);
 const toast = (m, ms) => window.gpsToast?.(m, ms);
-const say = t => { if (S.voice) window.gpsSay?.(t); };
+const say = (t, how) => { if (S.voice) window.gpsSay?.(t, false, how); };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rand = (a, b) => a + Math.random() * (b - a);
 const hav = (a, b) => { const R = 6371e3, r = Math.PI / 180, dl = (b[1] - a[1]) * r, dn = (b[0] - a[0]) * r;
@@ -701,7 +701,7 @@ function roadWatch() {
   const now = Date.now();
   if (!RC.said[h.id] || now - RC.said[h.id] > 15 * 60e3) {
     RC.said[h.id] = now; RC.lastSlow = now;
-    say(L(`${h.what}. Be prudent and slow down to about ${safeShow} ${mph ? 'miles' : 'kilometres'} an hour.`, `${h.what}. Soyez prudent et ralentissez à environ ${safeShow} kilomètres à l\u2019heure.`));
+    say(L(`${h.what}. Be prudent and slow down to about ${safeShow} ${mph ? 'miles' : 'kilometres'} an hour.`, `${h.what}. Soyez prudent et ralentissez à environ ${safeShow} kilomètres à l\u2019heure.`), { far: 2000 }); // not again while stuck in the same place
   } else if (fast && now - RC.lastSlow > 2 * 60e3) {
     RC.lastSlow = now; say(L(`Slow down, ${h.what.toLowerCase()}.`, `Ralentissez, ${h.what.toLowerCase()}.`));
   }
