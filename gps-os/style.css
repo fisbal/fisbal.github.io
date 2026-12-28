@@ -804,3 +804,44 @@ body.nearOn #guide,body.wxOn #guide,body.safeOn #guide,body.plOn #guide{display:
   body #guide{left:calc(var(--lw) + 18px);right:62px;bottom:calc(8px + var(--safe-b));padding:8px 10px}body #guide p{-webkit-line-clamp:2;margin-top:4px;font-size:13px}body #guide .gBtns{margin-top:6px}body #guide .gPic{width:42px;height:42px}
   body.guideOn #hud.looking #hudBack{bottom:auto;top:8px}
 }
+/* look around + bring me back (scout.js) */
+#freeRow{flex-wrap:wrap;gap:8px}#freeRow button{flex:1 1 calc(50% - 4px);padding:0 8px;min-width:0}
+#freeRow .soft{background:light-dark(#e8efff,#1d2a44);color:light-dark(#0a3fb8,#cfe0ff)}#freeRow i{font-style:normal;font-size:19px}
+#btnScout{width:100%;min-height:46px;margin-top:8px;border-radius:12px;font-weight:700;background:light-dark(#e8efff,#1d2a44);color:light-dark(#0a3fb8,#cfe0ff)}
+body.free[data-mode=car] #guideRow{display:flex}body.free[data-mode=car] #guideRow>:not(.always),body.rolling #guideRow .still{display:none}
+#scoutMark{position:fixed;z-index:4;width:40px;height:52px;margin:-50px 0 0 -20px;pointer-events:none;filter:drop-shadow(0 4px 5px rgba(0,0,0,.4))}
+#scoutMark[hidden],#scout[hidden],#backSheet[hidden],.bsSec[hidden]{display:none}
+#scout,#backSheet{position:fixed;z-index:7;left:8px;right:8px;bottom:calc(8px + var(--safe-b));border-radius:22px;padding:12px}
+.android #scout,.android #backSheet{bottom:calc(8px + max(var(--safe-b),44px))}
+#backSheet{max-height:74vh;overflow:auto;overscroll-behavior:contain}
+.scHead{display:flex;align-items:center;gap:10px}.scHead>i{font-style:normal;font-size:26px}.scTxt{flex:1;min-width:0}
+.scTxt b{display:block;font-size:19px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scTxt small{display:block;font-size:13.5px;color:var(--muted);min-height:18px}
+.scX{flex:none;width:44px;height:44px;margin:-4px -4px 0 0;border-radius:50%;font-size:26px;line-height:1;color:var(--muted)}
+.scKinds,.scRow{display:flex;gap:8px;overflow-x:auto;margin:8px -12px 0;padding:0 12px;scrollbar-width:none}.scKinds::-webkit-scrollbar,.scRow::-webkit-scrollbar{display:none}
+.scKinds button{flex:none;min-height:44px;padding:0 13px;border-radius:999px;font-weight:700;font-size:14px;white-space:nowrap;background:light-dark(#eef1f5,#1b2029)}.scKinds button[aria-pressed=true]{background:var(--blue);color:#fff}
+.scRow{min-height:58px;align-items:center}.scRow p{margin:0;font-size:14px;color:var(--muted)}
+.scRow button{flex:none;display:flex;align-items:center;gap:8px;min-height:56px;max-width:230px;padding:6px 13px 6px 10px;border-radius:16px;text-align:left;border:1.5px solid var(--line)}
+.scRow i,.bsRow i{font-style:normal;font-size:24px;flex:none}.scRow span{min-width:0}.scRow b,.scRow small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.scRow b{font-size:14.5px}.scRow small{font-size:12.5px;color:var(--muted)}
+.scFoot{display:flex;gap:8px;margin-top:10px}.scPad{display:flex;gap:4px;flex:none}
+.scFoot button{min-height:48px;border-radius:14px;font-weight:700;font-size:14.5px;background:light-dark(#eef1f5,#1b2029);padding:0 8px}.scPad button{width:46px;padding:0;display:grid;place-items:center}.scPad svg{width:24px;height:24px}
+.scPad .fwd{background:light-dark(#dbe7ff,#24365c);color:light-dark(#0a3fb8,#cfe0ff)}.scFoot .scGo{flex:1.3;background:var(--blue);color:#fff}.scFoot .scMe{flex:1}
+.scPin{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:18px;background:var(--panel);border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4);cursor:pointer}
+body.scoutOn #sheet,body.backOn #sheet,body.backOn #guide{visibility:hidden}body.scoutOn #plChips,body.scoutOn #plSmart,body.backOn #plSmart,body.scoutOn #wmAsk,body.backOn #wmAsk{display:none}
+body.nearOn #scout,body.safeOn #scout,body.plOn #scout,body.wxOn #scout,body.nearOn #scoutMark,body.safeOn #scoutMark,body.plOn #scoutMark,body.wxOn #scoutMark{display:none}
+.bsHead{display:flex;justify-content:space-between;align-items:center;padding-left:4px}.bsHead b{font-size:20px}
+.bsSec h3{margin:10px 4px 4px;font-size:13px;color:var(--muted)}
+.bsRow{width:100%;display:flex;align-items:center;gap:12px;min-height:56px;padding:6px 6px;text-align:left;border-bottom:1px solid var(--line)}.bsRow span{flex:1;min-width:0}
+.bsRow b{display:block;font-size:16px;line-height:1.25}.bsRow small{display:block;font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bsRow em{flex:none;font-style:normal;font-weight:700;color:#fff;background:var(--blue);border-radius:12px;padding:10px 16px;font-size:14.5px}
+.bsKeep{width:100%;min-height:48px;margin-top:8px;border-radius:14px;font-weight:700;background:light-dark(#eef1f5,#1b2029)}
+@media (min-width:760px){#scout,#backSheet{left:16px;right:auto;width:420px}#backSheet{max-height:calc(100vh - 120px)}}
+@media (orientation:landscape) and (max-height:500px) and (min-width:560px){
+  body #freeRow button{flex:1 1 calc(50% - 4px)}
+  body #scout,body #backSheet{left:8px;right:auto;bottom:8px;width:min(380px,48vw);padding:10px;max-height:calc(100vh - 16px);overflow:auto}
+  .android body #scout,.android body #backSheet{bottom:8px}
+  body.scoutOn #top,body.backOn #top{display:none}
+  .scRow{min-height:50px}.scRow button{min-height:48px}.scFoot{margin-top:8px}
+}
+.bsRow.wait{opacity:.6}
+@media (max-width:379px){.scFoot{gap:6px}.scPad button{width:42px}.scFoot .scGo,.scFoot .scMe{font-size:13px;padding:0 5px}}
+@media (max-width:349px){.scFoot{flex-wrap:wrap}.scPad{flex:1 1 100%}.scPad button{flex:1}.scRow{min-height:52px}.scRow button{min-height:50px}}

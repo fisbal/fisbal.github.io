@@ -497,5 +497,5 @@ document.addEventListener('visibilitychange', () => { const now = Date.now();
   if (document.hidden) awayAt = now; else if (awayAt && now - awayAt > 20 * 60e3) { smartDone = false; stillFrom = 0; drove = false; } });
 
 renderChips(); drawMarks();
-window.gpsPlaces = { went, match, avoids, avoiding, avoidText, planAvoid, open: openPanel, close: closePanel, home, all };
+window.gpsPlaces = { went, match, avoids, avoiding, avoidText, planAvoid, open: openPanel, close: closePanel, home, all, title, save: at => openSet({ at }) };
 })();

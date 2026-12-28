@@ -198,7 +198,7 @@ setInterval(() => tick(), 1000);
 /* ---------- start, stop ---------- */
 function start(mode, auto) {
   if (S.nav || S.free) return;
-  if (S.route) window.gpsEndRoute?.();
+  window.gpsScout?.forget(); if (S.route) window.gpsEndRoute?.();
   window.gpsHud?.stop();
   if (S.mode !== mode) window.gpsSetMode(mode);
   document.activeElement?.blur?.();
@@ -210,8 +210,8 @@ function start(mode, auto) {
 let quietTill = 0, fast = 0; // "End" is respected: no automatic start again until the car has been parked 2 minutes
 function stop(byHand) { F.resume = false; if (byHand) { quietTill = Infinity; F.from = 0; } if (S.free) window.gpsFreeCam(false); }
 const pause = () => { if (S.free) { stop(); F.resume = true; } };
-const resume = () => { if (F.resume && !S.route && !S.nav && !S.place) start(S.mode === 'foot' ? 'foot' : 'car', 'back'); };
-for (const b of document.querySelectorAll('#freeRow button')) b.addEventListener('click', () => start(b.dataset.free));
+const resume = () => { if (F.resume && !S.route && !S.nav && !S.place && !window.gpsScout?.state.on) start(S.mode === 'foot' ? 'foot' : 'car', 'back'); };
+for (const b of document.querySelectorAll('#freeRow [data-free]')) b.addEventListener('click', () => start(b.dataset.free));
 for (const b of $('freeMode').children) b.addEventListener('click', () => { if (S.mode === b.dataset.free) return; window.gpsSetMode(b.dataset.free); match.on = null; S.freeLn = null; F.road = null; window.gpsFollow(true); tick(true); });
 $('freeFind').addEventListener('click', () => { stop(); F.resume = true; setTimeout(() => $('q').focus(), 60); });
 // the search was opened from free mode and left empty: back to following
@@ -223,12 +223,12 @@ setInterval(() => {
   const v = S.pos?.spd || 0, now = Date.now();
   if (v < 1) { still ||= now; if (quietTill === Infinity && now - still > 120e3) quietTill = 0; } else still = 0;
   const busy = S.free || S.nav || S.route || S.place || !S.follow || S.mode !== 'car' || document.hidden || !$('layerMenu').hidden || !$('results').hidden || $('q').value.trim() || document.activeElement === $('q')
-    || ['nearOn', 'safeOn', 'plOn', 'wxOn'].some(c => document.body.classList.contains(c)) || (S.pos?.acc || 99) > 40 || now < quietTill;
+    || ['nearOn', 'safeOn', 'plOn', 'wxOn', 'scoutOn', 'backOn'].some(c => document.body.classList.contains(c)) || (S.pos?.acc || 99) > 40 || now < quietTill;
   fast = !busy && v > 6 ? fast + 1 : 0;
   if (fast >= 4) { fast = 0; start('car', true); }
 }, 1000);
 
 // a trip on foot chosen from free walk: free walk comes back on arrival
 const trip = () => { const on = S.mode === 'foot' && (S.free || F.resume); stop(); F.resume = on; };
-window.gpsFree = { SIGHT, trip, match, ahead, tick, road: () => F.road, start, stop, pause, resume, index: IX, state: F };
+window.gpsFree = { SIGHT, read: index, trip, match, ahead, tick, road: () => F.road, start, stop, pause, resume, index: IX, state: F };
 })();
