@@ -603,6 +603,7 @@ body.hudOn #wxRoadAlert{top:calc(var(--hudTop,170px) + 16px + var(--safe-t))}
 /* slower devices (perf.js): blurring what is behind each panel redraws the map under it every time */
 /* and in a trip on every device: the panels are 92 to 96 % solid, so the blur cannot be seen but costs at every picture */
 html.lite *,body.nav *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+body.nav #hudTop{background-color:rgb(16,22,30)}
 body.nav #hudBar{background-image:linear-gradient(var(--panel),var(--panel))} /* twice the same colour: big names on the map no longer show through */
 html.lite .me s,html.lite .wxBig,html.lite .wxNow::after{animation:none}
 
