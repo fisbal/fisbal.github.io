@@ -857,3 +857,6 @@ body.neon #nearPanel,body.neon #plPanel,body.neon #plSet,body.neon #safePanel,bo
 body.gpsLost #hudRoadChip{visibility:hidden}#hud.looking #gpsLost{bottom:calc(150px + var(--safe-b))}
 @media (min-width:760px){#gpsLost{left:50%;transform:translateX(-50%)}}
 @media (orientation:landscape) and (max-height:500px) and (min-width:560px){#gpsLost{left:calc((100vw + var(--lw) + 100px)/2);transform:translateX(-50%);bottom:calc(8px + var(--safe-b));font-size:13px;padding:7px 12px;max-width:calc(100vw - var(--lw) - 170px)}#hud.looking #gpsLost{bottom:calc(58px + var(--safe-b))}}
+
+/* satgps.js: the button that lets the phone use its satellites stays in reach when the position card is folded */
+body #gpsCard>#satRow:not([hidden]){display:flex!important}

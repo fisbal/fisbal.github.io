@@ -1352,7 +1352,7 @@ function grade(acc) {
   if (acc <= 5) return [gpsL('Very good', 'Très bon'), gpsL('Clear-sky multi-constellation GNSS.', 'Ciel dégagé, plusieurs familles de satellites.')];
   if (acc <= 15) return [gpsL('Good', 'Bon'), gpsL('Normal phone GNSS; buildings or trees may add error.', 'GPS normal d’un téléphone ; les immeubles ou les arbres peuvent nuire.')];
   if (acc <= 50) return [gpsL('Fair', 'Moyen'), gpsL('Weak satellite view. Move outside for a better fix.', 'Satellites mal captés. Sortez dehors pour une meilleure position.')];
-  return [gpsL('Rough', 'Approximatif'), gpsL('Estimated from Wi-Fi or cell towers, not satellites (typical on PCs).', 'Estimé par le Wi-Fi ou les antennes, pas par satellite (normal sur un PC).')];
+  return [gpsL('Rough', 'Approximatif'), window.gpsSat?.note() || gpsL('Estimated from Wi-Fi or cell towers until the satellites answer. Go outside or near a window.', 'Estimé par le Wi-Fi ou les antennes en attendant les satellites. Sortez dehors ou approchez-vous d’une fenêtre.')];
 }
 function fmtDist(m) { return m >= 1000 ? gpsDec((m / 1000).toFixed(m >= 10000 ? 0 : 1)) + ' km' : Math.round(m / 10) * 10 + ' m'; }
 function fmtTime(s) { const t = Math.round(s / 60), h = Math.floor(t / 60), m = t % 60; return h ? `${h} h ${m} min` : `${Math.max(m, 1)} min`; }

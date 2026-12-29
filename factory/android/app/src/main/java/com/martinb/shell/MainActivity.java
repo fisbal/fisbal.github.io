@@ -88,6 +88,7 @@ public class MainActivity extends Activity {
     private boolean vpn = false;
     // Apps that use the device position (mb-config.json location:true, e.g. GPS OS). Off for every other app.
     private boolean location = false;
+    private GpsBridge gps; // same apps: the satellite receiver itself, for phones without Google services (GpsBridge.java)
     private boolean background = false; // apps.json android.background: keep running out of sight while the page asks (MBKeepAlive)
     private volatile boolean keepAlive = false;
     private volatile String keepTitle = null, keepText = null;
@@ -368,6 +369,10 @@ public class MainActivity extends Activity {
         }
         // Apps that talk to a smartwatch only (mb-config.json watch:true): a live card the watch copies (WatchBridge.java).
         if (local && watch) web.addJavascriptInterface(new WatchBridge(this), "MBWatch");
+        if (local && location) {
+            gps = new GpsBridge(this, web);
+            web.addJavascriptInterface(gps, "MBGps");
+        }
         if (local && background) web.addJavascriptInterface(new KeepAliveBridge(), "MBKeepAlive");
         // Trial copies only (build.py MB_TEST): .github/scripts/tv-test.mjs drives the pages over USB debugging.
         if (getPackageName().endsWith(".test")) WebView.setWebContentsDebuggingEnabled(true);
@@ -687,6 +692,10 @@ public class MainActivity extends Activity {
             geoOrigin = null;
             return;
         }
+        if (requestCode == GpsBridge.REQ_PRECISE) {
+            if (gps != null) gps.answered();
+            return;
+        }
         if (requestCode == REQ_LANE_CAMERA) {
             PermissionRequest request = camRequest;
             camRequest = null;
@@ -764,6 +773,7 @@ public class MainActivity extends Activity {
             KeepAliveService.start(this, keepTitle != null ? keepTitle : appName, keepText != null ? keepText : "");
             return;
         }
+        if (gps != null) gps.front(false);
         if (web != null) { web.onPause(); web.pauseTimers(); }
     }
 
@@ -782,6 +792,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if (background) KeepAliveService.stop(this);
         if (web != null) { web.resumeTimers(); web.onResume(); relayoutWeb(); }
+        if (gps != null) gps.front(true);
         // set again on every return to the app, on the window and on the page view itself, so nothing can drop it
         if (keepOn) { getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); if (web != null) web.setKeepScreenOn(true); }
         if (immersive) applyImmersive();
@@ -820,6 +831,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (updater != null) updater.close();
         if (tv != null) { tv.close(); tv = null; }
+        if (gps != null) { gps.close(); gps = null; }
         if (background) KeepAliveService.stop(this);
         if (voiceBridge != null) { voiceBridge.shutdown(); voiceBridge = null; }
         if (web != null) { web.destroy(); web = null; }
