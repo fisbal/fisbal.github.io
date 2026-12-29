@@ -37,10 +37,15 @@ const LNG = -72.52197, LAT = 45.89253; // Drummondville
 let feeding = true;
 (async () => { for (let i = 0; ; i++) { if (feeding) try { adb('emu', 'geo', 'fix', String(LNG + (i % 2) * 1e-5), String(LAT), '90', '9'); } catch {} await wait(1000); } })();
 const near = (p) => p && Math.abs(p[0] - LAT) < 1e-3 && Math.abs(p[1] - LNG) < 1e-3;
-const listening = () => {
-  const d = adb('shell', 'dumpsys', 'location'), i = d.search(/gps provider/i);
-  return d.split('\n').some((l) => l.includes(PKG) && /gps/i.test(l) && /Reciever|Receiver|Request\[|UpdateRecord/i.test(l) && !/histor|ago/i.test(l)) || (i >= 0 && d.slice(i, i + 900).includes(PKG));
+// Android's own list: who is asking the gps receiver now (each version prints it its own way), history left out
+const askers = () => {
+  const d = adb('shell', 'dumpsys', 'location').split(/^\s*(?:Historical|Event Log|Location Settings History)/im)[0].split('\n');
+  if (API < 31) return d.filter((l) => /UpdateRecord\[gps/.test(l) && l.includes(PKG)).map((l) => l.trim());
+  const i = d.findIndex((l) => /^\s*gps provider/i.test(l)); if (i < 0) return ['?'];
+  const n = d.slice(i + 1).findIndex((l) => /^\s*\w+ provider\b/i.test(l));
+  return d.slice(i, n < 0 ? i + 30 : i + 1 + n).map((l) => l.trim()).filter((l) => /ProviderRequest|Request\[/.test(l));
 };
+const listening = () => { const a = askers(); say('   Android: ' + (a.join(' | ').slice(0, 400) || 'nobody')); return a.some((l) => l.includes(PKG)); };
 
 try {
   try { adb('root'); } catch {}
@@ -55,7 +60,7 @@ try {
   say('phone: ' + (await p.run('navigator.userAgent')) + ' ' + (await p.run('MBGps.state()')));
   check((await p.run('JSON.parse(MBGps.state()).google')) === false, 'the app sees that Google services are missing');
   // the old way: what the page alone would get
-  await p.run(`window.old=[];Geolocation.prototype.watchPosition.call(navigator.geolocation,p=>old.push(p.coords.accuracy),e=>old.push('error '+e.code+' '+e.message),{enableHighAccuracy:true,maximumAge:0,timeout:30000});0`);
+  await p.run(`window.old=[];Object.getPrototypeOf(navigator.geolocation).watchPosition.call(navigator.geolocation,p=>old.push(p.coords.accuracy),e=>old.push('error '+e.code+' '+e.message),{enableHighAccuracy:true,maximumAge:0,timeout:30000});0`);
   if (FULL) await p.run(`gpsS.watch==null&&document.getElementById('btnLocate').click();0`);
   else await p.run(`window.got=null;navigator.geolocation.watchPosition(p=>{got=p},()=>{},{enableHighAccuracy:true,maximumAge:0,timeout:30000});0`);
   const pos = FULL ? 'window.gpsS&&gpsS.pos&&[gpsS.pos.lat,gpsS.pos.lng,gpsS.pos.acc]' : 'window.got&&[got.coords.latitude,got.coords.longitude,got.coords.accuracy]';
