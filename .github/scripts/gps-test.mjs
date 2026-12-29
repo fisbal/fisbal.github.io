@@ -29,7 +29,7 @@ async function page() {
       open.set(id, (m) => { clearTimeout(t); const r = m.result; if (m.error || r.exceptionDetails) no(new Error(m.error?.message || r.exceptionDetails.exception?.description)); else ok(r.result.value); });
       ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: code, returnByValue: true } }));
     });
-    return (await run('document.readyState')) === 'complete' && { run };
+    return (await run(`location.href.includes('/www/')&&document.readyState==='complete'${FULL ? '&&!!window.gpsS' : ''}`)) && { run };
   }, 180);
 }
 const launch = () => adb('shell', 'am', 'start', '-n', `${PKG}/com.martinb.shell.MainActivity`);
