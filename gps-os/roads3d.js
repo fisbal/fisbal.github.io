@@ -1240,15 +1240,19 @@ function ENGINE() {
   let watch = 0;
   function stopWorker() { clearTimeout(watch); try { worker && worker.terminate(); } catch {} worker = false; busy = false; lastRun = 0; schedule(0); }
   let pending = null, lastRun = 0;
+  /* The map copies every point of what it is given, one by one, before it sends it to its own worker. For all the roads around
+     here that copy froze the picture (0.1 to 0.2 s, again and again while moving). It leaves dates alone: labelled as one, the
+     roads go over in the browser's own fast copy, and arrive as the same plain shapes. */
+  function hand(gj) { const src = map.getSource(SRC); try { src.setData(Object.setPrototypeOf(gj, Date.prototype)); } catch { src.setData(Object.setPrototypeOf(gj, Object.prototype)); } }
   function done(id, gj) {
     busy = false;
     if (!pending || id !== pending.id) return;
     const t0 = pending.t; pending = null;
     if (!gj || !map.getSource(SRC)) return;
-    map.getSource(SRC).setData(gj); DECKS = gj.decks || []; const nm = gj.names || [];
+    DECKS = gj.decks || []; const nm = gj.names || [], n = gj.features.length; hand({ type: gj.type, features: gj.features });
     setTimeout(() => { try { deckNames(nm); lowBuildings(); } catch (e) { console.warn('bridge names', e); } }, 0);
     setVisible(wanted());
-    window.gpsRoads3d.ms = Math.round(performance.now() - t0); window.gpsRoads3d.n = gj.features.length;
+    window.gpsRoads3d.ms = Math.round(performance.now() - t0); window.gpsRoads3d.n = n;
   }
   /* The decks cover the map's own street names, and cut the names of streets and rivers below in half. Along every deck lie
      invisible blocks that names keep clear of, and the bridge gets its own name on top, moved up to where the deck is seen. */
@@ -1349,8 +1353,9 @@ function ENGINE() {
     const st = map.getStyle(), src = Object.keys(st.sources).find(k => st.sources[k].type === 'vector' && k !== SRC);
     if (!src) return;
     const c = map.getCenter(), radius = window.gpsPerf?.level > 1 ? 450 : map.getPitch() > 55 ? 650 : 450;
-    const feats = [];
-    for (const f of map.querySourceFeatures(src, { sourceLayer: 'transportation' })) {
+    const feats = [], get = l => window.gpsPerf?.feats?.(src, l) || map.querySourceFeatures(src, { sourceLayer: l }); // shared shapes: read them, never change them
+    const streets = get('transportation');
+    for (const f of streets) {
       const p = f.properties || {}; if (!(CLASSES.includes(p.class) || p.class === 'rail' || p.class === 'transit') || p.brunnel === 'tunnel') continue;
       const g = f.geometry; const L = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : null;
       if (L) feats.push({ p: { class: p.class, subclass: p.subclass, oneway: p.oneway, ramp: p.ramp, brunnel: p.brunnel, layer: p.layer }, L, t: f.tile && f.tile.x >= 0 ? [f.tile.z, f.tile.x, f.tile.y] : null });
@@ -1360,12 +1365,12 @@ function ENGINE() {
     if (!photo || feats.some(f => f.p.brunnel === 'bridge')) {
       const kx = 111320 * Math.cos(c.lat * Math.PI / 180), close = l => { let a = 1e9, b = 1e9, x = -1e9, y = -1e9; for (const q of l) { a = Math.min(a, q[0]); x = Math.max(x, q[0]); b = Math.min(b, q[1]); y = Math.max(y, q[1]); }
         return (a - c.lng) * kx < radius && (c.lng - x) * kx < radius && (b - c.lat) * 110540 < radius && (c.lat - y) * 110540 < radius; };
-      for (const f of map.querySourceFeatures(src, { sourceLayer: 'transportation', filter: ['==', ['get', 'class'], 'path'] })) {
-        if (f.properties.brunnel || !/^(footway|sidewalk|pedestrian|path|steps|crossing|cycleway)$/.test(f.properties.subclass)) continue;
+      for (const f of streets) {
+        if (f.properties.class !== 'path' || f.properties.brunnel || !/^(footway|sidewalk|pedestrian|path|steps|crossing|cycleway)$/.test(f.properties.subclass)) continue;
         const g = f.geometry; for (const l of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []) if (close(l)) walks.push(l); }
-      for (const f of map.querySourceFeatures(src, { sourceLayer: 'water' })) { if (f.properties.brunnel === 'tunnel') continue;
+      for (const f of get('water')) { if (f.properties.brunnel === 'tunnel') continue;
         const g = f.geometry; for (const pg of g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []) if (close(pg[0])) water.push(pg); }
-      if (!photo) for (const [sourceLayer, ok] of [['landcover', p => /^(grass|wood)$/.test(p.class)], ['park', () => true]]) for (const f of map.querySourceFeatures(src, { sourceLayer })) { if (!ok(f.properties)) continue;
+      if (!photo) for (const [sourceLayer, ok] of [['landcover', p => /^(grass|wood)$/.test(p.class)], ['park', () => true]]) for (const f of get(sourceLayer)) { if (!ok(f.properties)) continue;
         const g = f.geometry; for (const pg of g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []) if (close(pg[0])) green.push(pg); }
     }
     // live traffic (slow parts only) from the TomTom flow layer, when it is on
@@ -1393,7 +1398,7 @@ function ENGINE() {
     else if (!window.ClipperLib) { // no workers: load the geometry library into the page once, then build here
       busy = false; lastRun = 0;
       if (!document.getElementById('clipperjs')) { const sc = document.createElement('script'); sc.id = 'clipperjs'; sc.src = 'clipper.js'; sc.onload = () => schedule(0); document.head.appendChild(sc); }
-    } else { try { local = local || ENGINE(); done(msg.id, local(msg)); window.gpsRoads3d.mode = 'page'; } catch (e) { console.error('roads3d: ' + e.message); busy = false; setVisible(false); } }
+    } else { try { local = local || ENGINE(); done(msg.id, local(structuredClone(msg))); window.gpsRoads3d.mode = 'page'; } catch (e) { console.error('roads3d: ' + e.message); busy = false; setVisible(false); } }
   }
   function schedule(ms) { if (!timer) timer = setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 600 }) : run()), ms); }
   map.on('moveend', () => {

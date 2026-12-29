@@ -919,12 +919,13 @@ function laneUpdate(force) {
   if (!force && R.doneTo >= i1 && R.raw.slice(i0, i1).every(v => v != null)) return;
   const all = map.getStyle()?.sources; if (!all) return; const vec = Object.keys(all).filter(s => all[s].type === 'vector'), src = vec.find(s => /openmaptiles|^ofm|omt/.test(s)) || vec[0];
   if (!src) return;
-  let fs; try { fs = map.querySourceFeatures(src, { sourceLayer: 'transportation' }); } catch { return; }
+  let fs; try { fs = window.gpsPerf?.feats?.(src, 'transportation') || map.querySourceFeatures(src, { sourceLayer: 'transportation' }); } catch { return; }
   let mnx = 180, mny = 90, mxx = -180, mxy = -90;
   for (let i = i0; i <= i1; i++) { mnx = Math.min(mnx, c[i][0]); mxx = Math.max(mxx, c[i][0]); mny = Math.min(mny, c[i][1]); mxy = Math.max(mxy, c[i][1]); }
   const pad = 0.0004, k = Math.cos(c[i0][1] * Math.PI / 180) * 111320, ky = 110540, segs = [];
   for (const f of fs) {
     const pr = f.properties; if (!LANE_W[pr.class]) continue;
+    if (f.box && (f.box[0] > mxx + pad || f.box[2] < mnx - pad || f.box[1] > mxy + pad || f.box[3] < mny - pad)) continue; // nowhere near the way ahead
     const g = f.geometry, Ls = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
     const off = laneFor(pr.class, pr.oneway === 1 || pr.oneway === -1, pr.ramp === 1);
     for (const l of Ls) for (let j = 0; j + 1 < l.length; j++) {
@@ -942,7 +943,9 @@ function laneUpdate(force) {
     const dx = (q[0] - o[0]) * k, dy = (q[1] - o[1]) * ky, dl = Math.hypot(dx, dy) || 1;
     let best = 6, off = null, on = null;
     for (const [a, b, so, pr] of segs) {
-      const ax = (a[0] - p[0]) * k, ay = (a[1] - p[1]) * ky, bx = (b[0] - p[0]) * k, by = (b[1] - p[1]) * ky, sx = bx - ax, sy = by - ay, sl = Math.hypot(sx, sy);
+      const ax = (a[0] - p[0]) * k, ay = (a[1] - p[1]) * ky, bx = (b[0] - p[0]) * k, by = (b[1] - p[1]) * ky;
+      if ((ax > 6 && bx > 6) || (ax < -6 && bx < -6) || (ay > 6 && by > 6) || (ay < -6 && by < -6)) continue; // more than 6 m away: most of them
+      const sx = bx - ax, sy = by - ay, sl = Math.hypot(sx, sy);
       if (sl < 0.01 || Math.abs((sx * dx + sy * dy) / (sl * dl)) < 0.8) continue; // not along our way
       let t = -(ax * sx + ay * sy) / (sl * sl); t = Math.max(0, Math.min(1, t));
       const dd = Math.hypot(ax + t * sx, ay + t * sy); if (dd < best) { best = dd; off = so; on = pr; }

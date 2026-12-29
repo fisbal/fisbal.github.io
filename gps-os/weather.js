@@ -187,8 +187,25 @@ const flake = (() => { const c = document.createElement('canvas'); c.width = c.h
 const sky = Array.from({ length: 7 }, () => ({ x: Math.random(), y: rand(0.02, 0.2), s: rand(0.6, 1.3), v: rand(0.6, 1.4) }));
 
 addEventListener('gps-perf', () => { if (!(window.gpsPerf?.level > 1)) wake(); });
+// a soft round shadow, made once: a new gradient for every cloud in every picture was the dearest part of a cloudy sky
+const shade = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgb(18,26,38)'); gr.addColorStop(1, 'rgba(18,26,38,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); return c; })();
 let running = false, last = 0, bolt = null, nextBolt = 3;
-function wake() { if (!running && !reduced && !(window.gpsPerf?.level > 1)) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
+/* Battery and smoothness rule: this picture covers the whole screen, so every redraw costs, also when nothing moves.
+   Rain, snow and storms: 30 pictures a second. Clouds, sun and fog only: while the map moves, slowly for 20 s after a
+   touch, then the sky rests. During a trip a sky without rain or snow only follows the map. */
+const FALL = ['rain', 'snow', 'hail', 'storm'], SEEN = [...FALL, 'fog', 'dark', 'sun', 'cloud'];
+let touched = performance.now(), moved = 0;
+function pace() { // ms until the next picture, 0 = rest
+  const now = performance.now(), lv = window.gpsPerf?.level || 0;
+  if (now - moved < 250 || FALL.some(k => FX[k] > 0.02 || target[k] > 0.02) || SEEN.some(k => Math.abs(FX[k] - target[k]) > 0.02)) return lv ? 60 : 33;
+  if (W.preview) return 100;
+  return !lv && !S.nav && now - touched < 20000 ? 100 : 0;
+}
+map.on('move', () => { moved = performance.now(); wake(); });
+addEventListener('pointerdown', () => { touched = performance.now(); wake(); }, { capture: true, passive: true });
+addEventListener('resize', () => wake()); // a new size wipes the canvas
+function wake() { if (!running && !reduced && !(window.gpsPerf?.level > 1) && SEEN.some(k => FX[k] > 0.02 || target[k] > 0.02)) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
 function frame(ts) {
   const real = clamp((ts - last) / 1000, 0, 1), dt = Math.min(0.05, real); last = ts;
   if (document.hidden) { running = false; return; }
@@ -198,9 +215,11 @@ function frame(ts) {
   if (W.preview && Date.now() > W.previewT) { W.preview = null; applyLive(); renderPreview(); }
   const nav = S.nav ? 0.6 : 1; // keep the road readable while driving
   draw(dt, nav);
-  const busy = ['rain', 'snow', 'hail', 'fog', 'dark', 'storm', 'sun', 'cloud'].some(k => FX[k] > 0.02 || target[k] > 0.02);
+  const busy = SEEN.some(k => FX[k] > 0.02 || target[k] > 0.02);
   const lv = window.gpsPerf?.level || 0; // slower devices: a calmer sky, then none (the forecast and road warnings stay)
-  if (busy && lv < 2) lv ? setTimeout(() => requestAnimationFrame(frame), 60) : requestAnimationFrame(frame); else { running = false; g.clearRect(0, 0, Wpx, Hpx); veil.style.opacity = '0'; }
+  const next = pace();
+  if (busy && lv < 2) next ? setTimeout(() => requestAnimationFrame(frame), next - 8) : running = false; // at rest the last picture stays
+  else { running = false; g.clearRect(0, 0, Wpx, Hpx); veil.style.opacity = '0'; }
 }
 
 function draw(dt, nav) {
@@ -226,11 +245,11 @@ function draw(dt, nav) {
       }
       const p = map.project([c.lng, c.lat]); if (p.y < Hpx * 0.18 * pk) continue;
       const rpx = c.r / mpp * (0.5 + p.y / Hpx); if (rpx < 8) continue;
-      const gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, rpx);
       const a = (night ? 0.1 : 0.2) * c.a * clamp(FX.cloud, 0, 1) * (1 - FX.fog * 0.5) * nav;
-      gr.addColorStop(0, `rgba(18,26,38,${a})`); gr.addColorStop(1, 'rgba(18,26,38,0)');
-      g.fillStyle = gr; g.save(); g.translate(p.x, p.y); g.scale(1.6, 0.6 + 0.4 * (1 - pk)); g.translate(-p.x, -p.y); g.fillRect(p.x - rpx, p.y - rpx, rpx * 2, rpx * 2); g.restore();
+      const rx = rpx * 1.6, ry = rpx * (0.6 + 0.4 * (1 - pk)); if (p.x + rx < 0 || p.x - rx > Wpx || p.y + ry < 0 || p.y - ry > Hpx) continue; // off the screen
+      g.globalAlpha = a; g.drawImage(shade, p.x - rx, p.y - ry, rx * 2, ry * 2);
     }
+    g.globalAlpha = 1;
   } else if (clouds.length && FX.cloud < 0.05) clouds = [];
 
   // 2. clouds drifting in the sky band when the view is tilted toward the horizon

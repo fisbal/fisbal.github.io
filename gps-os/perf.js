@@ -8,18 +8,19 @@
      - the very first start guesses from the memory and graphics chip,
      - every start then times a few real pictures of the map (the "speed test") and corrects the guess,
      - while you drive or move the map, the real pictures per second are counted: too few for 8 seconds → one level
-       lighter at once. Going back up only happens at a later start, never in the middle of a trip. */
+       lighter at once. Moves by hand are counted apart and add up, however short they are: they need more pictures
+       to feel smooth than the calm camera of a trip. Going back up only happens at a later start, never in the middle of a trip. */
 (() => {
 const store = {
   get(k, d) { try { const v = localStorage.getItem('gpsos.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('gpsos.' + k, JSON.stringify(v)); } catch {} }
 };
 const LEVELS = [
-  { ratio: 9, gap: 33, slow: 21, limit: 22 },
-  { ratio: 1.5, gap: 33, slow: 19, limit: 30 },
-  { ratio: 1.2, gap: 33, slow: 15, limit: 42 },
-  { ratio: 1, gap: 50, slow: 0, limit: Infinity }
-]; // sharpness (screen pixels per point), ms between pictures, too slow below this fps, longest picture in the speed test (ms)
+  { ratio: 9, gap: 33, slow: 21, hand: 34, limit: 22 },
+  { ratio: 1.5, gap: 33, slow: 19, hand: 24, limit: 30 },
+  { ratio: 1.2, gap: 33, slow: 15, hand: 16, limit: 42 },
+  { ratio: 1, gap: 50, slow: 0, hand: 0, limit: Infinity }
+]; // sharpness (screen pixels per point), ms between pictures, too slow below this fps (on a trip, by hand), longest picture in the speed test (ms)
 const MANUAL = { best: 0, balanced: 1, light: 2, fast: 3 };
 const WEEK = 7 * 864e5;
 
@@ -70,7 +71,7 @@ function apply() {
   if (Math.abs(map.getPixelRatio() - want) > 0.01) map.setPixelRatio(want);
   dress(); dispatchEvent(new Event('gps-perf')); show();
 }
-function set(n) { n = Math.max(0, Math.min(3, n)); if (n === level) return; level = n; if (mode === 'auto') { mem.level = n; keep(); } wins.length = 0; slowRun = 0; apply(); }
+function set(n) { n = Math.max(0, Math.min(3, n)); if (n === level) return; level = n; if (mode === 'auto') { mem.level = n; keep(); } wins.length = hand.length = 0; handSum = slowRun = 0; apply(); }
 
 /* ---------- the speed test: a few real pictures of the map, timed until the graphics chip has finished them ---------- */
 function time() {
@@ -91,17 +92,28 @@ function test() {
 }
 
 /* ---------- on the road: pictures per second, counted only while the map is moving ---------- */
-const wins = []; let last = 0, sum = 0, n = 0, slowRun = 0, lastDrop = 0;
+const wins = [], hand = []; let handSum = 0, view = ''; let last = 0, sum = 0, n = 0, slowRun = 0, lastDrop = 0;
 function frame() {
   const now = performance.now(), dt = now - last; last = now;
+  const trip = (S.nav || S.free) && S.follow && S.mode === 'car';
+  if (!trip) { // by hand: only pictures where the map really moved (a finger resting on the glass is not a slow phone)
+    const c = map.getCenter(), v = [c.lng, c.lat, map.getZoom(), map.getBearing(), map.getPitch()].join(), same = v === view; view = v; sum = n = 0;
+    if (same || !map.isMoving() || document.hidden || dt > 1500 || now < 15000) return;
+    hand.push(dt); handSum += Math.min(dt, 400); if (handSum < 4000) return;
+    const fps = 1000 / hand.sort((a, b) => a - b)[hand.length >> 1]; hand.length = handSum = 0; // the middle one: a single hitch does not count
+    return judge(fps, LEVELS[level].hand, now);
+  }
   const moving = map.isMoving() || ((S.nav || S.free) && S.follow && S.mode === 'car' && (S.pos?.spd || 0) > 2);
   if (!moving || document.hidden || dt > 1500 || now < 15000) { if (!moving) sum = n = 0; return; } // a pause, or still starting
   sum += dt; n++;
   if (sum < 4000) return;
-  const fps = n * 1000 / sum; sum = n = 0; wins.push(fps); if (wins.length > 30) wins.shift();
+  const fps = n * 1000 / sum; sum = n = 0; judge(fps, LEVELS[level].slow, now);
+}
+function judge(fps, slow, now) {
+  wins.push(fps); if (wins.length > 30) wins.shift();
   if (mode !== 'auto') return show();
   mem.fps = Math.round(fps);
-  slowRun = fps < LEVELS[level].slow ? slowRun + 1 : 0;
+  slowRun = fps < slow ? slowRun + 1 : 0;
   if (slowRun >= 2 && level < 3 && now - lastDrop > 12000) { lastDrop = now; mem.floor = level + 1; mem.floorAt = Date.now(); set(level + 1); }
   show();
 }
@@ -157,5 +169,22 @@ function panel() {
 }
 panel();
 document.documentElement.classList.toggle('lite', level > 0);
-window.gpsPerf = { attach, dress, test, get level() { return level; }, get gap() { return LEVELS[level].gap; }, camera() { pass = performance.now() + 6; }, info: () => ({ mode, level, ...mem, wins: wins.slice(-5).map(x => +x.toFixed(1)) }) };
+/* ---------- roads, water and parks as plain shapes ---------- */
+// Same answer as map.querySourceFeatures without a filter, but every map tile is unpacked once and kept as long as the map
+// keeps that tile. Several parts of the app ask for the same roads every few seconds, and each time cost a visible hitch.
+const SEEN = new WeakMap();
+const bound = (c, b) => { if (typeof c[0] !== 'number') { for (const q of c) bound(q, b); return; } if (c[0] < b[0]) b[0] = c[0]; if (c[0] > b[2]) b[2] = c[0]; if (c[1] < b[1]) b[1] = c[1]; if (c[1] > b[3]) b[3] = c[1]; };
+function feats(src, layer) {
+  try {
+    const tm = map.style.tileManagers[src], out = [], had = new Set();
+    for (const id of tm.getRenderableIds()) {
+      const t = tm.getTileByID(id), key = t.tileID.canonical.key, ix = t.latestFeatureIndex; if (had.has(key)) continue; had.add(key); if (!ix?.rawTileData) continue;
+      let per = SEEN.get(ix); if (!per) SEEN.set(ix, per = {});
+      if (!per[layer]) { const l = []; t.querySourceFeatures(l, { sourceLayer: layer }); per[layer] = l.map(f => { const g = f.geometry, box = [180, 90, -180, -90]; bound(g.coordinates, box); return { id: f.id, properties: f.properties, geometry: g, tile: f.tile, box }; }); }
+      for (const f of per[layer]) out.push(f);
+    }
+    return out;
+  } catch { return map.querySourceFeatures(src, { sourceLayer: layer }); } // another map engine version: the slower, official way
+}
+window.gpsPerf = { attach, feats, dress, test, get level() { return level; }, get gap() { return LEVELS[level].gap; }, camera() { pass = performance.now() + 6; }, info: () => ({ mode, level, ...mem, wins: wins.slice(-5).map(x => +x.toFixed(1)) }) };
 })();
