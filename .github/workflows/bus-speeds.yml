@@ -1,0 +1,53 @@
+name: GPS OS bus speeds
+
+# Twice an hour, 5 minutes: how fast the Montréal buses move on each street (STM open data, CC BY 4.0), added to the memory on the branch
+# "bus-speeds" for GPS OS (gps-os/buses.js). One single commit, main is never touched. Never merge or delete that branch: it is the memory.
+
+on:
+  schedule:
+    - cron: "12,42 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/bus-speeds.yml
+      - factory/gps-bus/**
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bus-speeds
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take the memory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          R="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # no answer from GitHub must stop the run here: starting from nothing would erase the memory
+          HAVE="$(git ls-remote "$R" refs/heads/bus-speeds)"
+          if [ -n "$HAVE" ]; then git clone -q --depth 1 -b bus-speeds "$R" ../memory; fi
+      - name: Watch the buses
+        env:
+          STM_KEY: ${{ secrets.STM_KEY }}
+        run: |
+          M=none; if [ -d ../memory ]; then M=../memory/state.json.gz; fi
+          node factory/gps-bus/collect.mjs out "$M" 5
+      - name: Keep the memory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          git init -q -b bus-speeds
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add state.json.gz bus.json
+          git commit -qm "Bus speeds for GPS OS"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" bus-speeds
