@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ShareTVOS</title>
+<meta name="description" content="Watch the same video at the same second, in any country. Up to 10 people, with chat.">
+<meta name="theme-color" content="#0b0a08">
+<!-- YouTube refuses to play in a page that does not say where it is (error 153). -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script src="vendor/peerjs.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

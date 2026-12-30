@@ -1,0 +1,55 @@
+name: ShareTVOS test
+
+# Rules and clock, then the real thing in real browsers: people who leave, reload, crash and come back,
+# ten people in one room, and films passed from device to device. Screenshots are kept for a week.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["sharetvos/**", ".github/workflows/sharetvos-test.yml"]
+  push:
+    branches: [main]
+    paths: ["sharetvos/**", ".github/workflows/sharetvos-test.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sharetvos-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cd sharetvos && npm test
+  live:
+    name: Live (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [back, keeper, crash, remote, youtube, files, faces]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+          cd sharetvos && npm install --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: Watch together
+        run: cd sharetvos && PART=${{ matrix.part }} SHOTS=../screens node tests/live.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sharetvos-${{ matrix.part }}
+          path: screens/*.png
+          if-no-files-found: ignore
+          retention-days: 7

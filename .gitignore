@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+node_modules/
+/sharetvos/package-lock.json
+/sharetvos/screens/
+/screens/

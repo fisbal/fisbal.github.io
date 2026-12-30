@@ -339,13 +339,13 @@
       "os": true,
       "file": "ShareTVOS",
       "pkg": "com.martinb.sharetvos",
-      "desc": "Synchronized YouTube watch parties.",
+      "desc": "Watch the same video at the same second, in any country: YouTube, or your own videos and photos. Up to 10 people, with a room code and chat, EN/FR.",
       "factory": true,
       "source": {
-        "url": "https://sharetvos.vercel.app"
+        "url": "https://fisbal.github.io/sharetvos/"
       },
-      "web": "https://sharetvos.vercel.app",
-      "code": null,
+      "web": "/sharetvos/",
+      "code": "https://github.com/fisbal/fisbal.github.io/tree/main/sharetvos",
       "icon": "icons/sharetvos.png",
       "bg": "#0b0a08",
       "iconBg": "#060605"
