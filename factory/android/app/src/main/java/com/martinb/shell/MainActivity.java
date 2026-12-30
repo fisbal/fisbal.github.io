@@ -599,8 +599,10 @@ public class MainActivity extends Activity {
             keepAlive = on;
             keepTitle = title;
             keepText = text;
-            if (!on) KeepAliveService.stop(MainActivity.this);
-            runOnUiThread(MainActivity.this::placeUpdateStrip);
+            runOnUiThread(() -> {
+                if (!on) KeepAliveService.stop(MainActivity.this);
+                placeUpdateStrip();
+            });
         }
     }
 

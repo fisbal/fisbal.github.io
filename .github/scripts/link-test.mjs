@@ -133,6 +133,14 @@ try {
     await until('seated at once', () => app(has('seats')), 90);
     say('Closed app: one tap and she sits at the table');
 
+    // away and back within a moment, again and again: this once ended the whole app (KeepAliveService.java)
+    const pid = adb('shell', 'pidof', PKG).trim();
+    for (let i = 0; i < 12; i++) adb('shell', `am start -n ${PKG}/com.martinb.shell.MainActivity >/dev/null; input keyevent KEYCODE_HOME; am start -n ${PKG}/com.martinb.shell.MainActivity >/dev/null`), tapLink(PLAY + code, PKG);
+    await wait(12000); // Android gives a service ten seconds to show itself
+    if (adb('shell', 'pidof', PKG).trim() !== pid) throw new Error('the app ended when she left and came back quickly');
+    if (/KeepAliveService/.test(adb('shell', 'dumpsys', 'activity', 'services', PKG))) throw new Error('the notification of the table stays while the app is in front');
+    say('Away and back twelve times, quickly: the app is still there');
+
     // a stranger's links change nothing
     for (const bad of [SITE + 'play/?t=%3Cb%3E', SITE + 'play/', SITE + 'play/?t=ABCDEFGHIJ']) {
       tapLink(bad, PKG);

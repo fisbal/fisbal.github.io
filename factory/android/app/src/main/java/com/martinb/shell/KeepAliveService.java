@@ -21,17 +21,26 @@ public class KeepAliveService extends Service {
     private static final String CHANNEL = "mb_keepalive";
     private static final int ID = 7301;
 
+    // Android ends the whole app when a service it promised to show is stopped before it could show itself: leaving the app and coming
+    // back within a moment did that (a link, a question of Android's, a quick look elsewhere). So a stop waits for the start. Main thread only.
+    private static int starting = 0;
+    private static boolean wanted = false;
+
     static void start(Context c, String title, String text) {
         Intent i = new Intent(c, KeepAliveService.class).putExtra("title", title).putExtra("text", text);
         try {
+            wanted = true;
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
             else c.startService(i);
+            starting++;
         } catch (Exception ignored) {
             // Android refused (e.g. background start limits): the app simply pauses as before.
         }
     }
 
     static void stop(Context c) {
+        wanted = false;
+        if (starting > 0) return; // onStartCommand sees that nobody wants it any more
         try { c.stopService(new Intent(c, KeepAliveService.class)); } catch (Exception ignored) { }
     }
 
@@ -65,6 +74,8 @@ public class KeepAliveService extends Service {
         } catch (Exception e) {
             stopSelf();
         }
+        if (starting > 0) starting--;
+        if (!wanted && starting == 0) stopSelf();
         return START_NOT_STICKY;
     }
 
@@ -72,6 +83,12 @@ public class KeepAliveService extends Service {
     public void onTaskRemoved(Intent rootIntent) {
         // Swiped away from recent apps: the user closed it, so let it go.
         stopSelf();
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        starting = 0;
     }
 
     @Override
