@@ -56,7 +56,8 @@ try {
   await until('a position', () => p.run('!!gpsS.pos'), 90);
   check(!service(), 'no trip: nothing runs out of sight');
   await p.run(`gpsRouteTo({name:'Goal',lng:-72.3100,lat:45.7700});0`);
-  const c = await until('a route', () => p.run('gpsS.route&&gpsS.route.geometry.coordinates'), 60);
+  await p.run(`window.__e=[];addEventListener('error',e=>__e.push(e.message));addEventListener('unhandledrejection',e=>__e.push(String(e.reason)));0`);
+  const c = await until('a route', () => p.run('gpsS.route&&gpsS.route.geometry.coordinates'), 90).catch(async (e) => { photo('no-route'); say('   page: ' + (await p.run(`JSON.stringify([navigator.onLine,__e.slice(0,5),document.getElementById('toast').textContent,gpsS.pos])`))); throw e; });
   await p.run(`document.getElementById('btnGo').click();0`); await wait(3000);
   line = steps(c, 12); moving = true; say(`route: ${line.length} seconds of driving`);
   await until('the service', () => service(), 15); say('ok: trip started, service: ' + service());

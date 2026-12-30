@@ -50,7 +50,7 @@
   function tick() {
     if (!watch) return;
     if (document.hidden) { // a page out of sight gets no normal position: on a trip behind the music app the satellites give it (away.js)
-      if (!asked && window.gpsAway?.kept) { st = read(); if (st.fine) { asked = true; B.start(); } }
+      if (!asked && window.gpsAway && window.gpsAway.kept) { st = read(); if (st.fine) { asked = true; B.start(); } }
       return;
     }
     const t = now(), weak = t - Math.max(webGood, satAt) > 5000;
