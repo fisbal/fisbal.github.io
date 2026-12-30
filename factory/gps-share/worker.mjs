@@ -1,6 +1,6 @@
 /* GPS OS shared road speeds, the server side (Cloudflare Workers, one Durable Object that holds all 0.25° squares of the map:
    the free plan keeps about one object awake all day, not one for each square).
-   NOT PUT ONLINE. It waits for the yes of the owner of the app, see README.md.
+   Online for a test between known phones, see README.md. No GPS OS talks to it without the hidden test switch of share.js.
    It holds the last 30 minutes in memory only: nothing is written on a disk, no address, no device, no path. A road is told to others only
    when at least three notes agree on its place and direction, so one car alone is never shown. */
 const KEEP = 30, MIN = 3, MAX = 20000, T = .25, HEAD = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
@@ -38,19 +38,24 @@ export class Roads {
   }
 }
 export class Hub {
-  constructor(state) { this.state = state; this.squares = new Map(); }
+  constructor(state) { this.state = state; this.squares = new Map(); this.timer = null; }
+  clean() { for (const [k, r] of this.squares) { r.clean(Date.now()); if (!r.notes.length) this.squares.delete(k); } return this.squares.size; }
+  /* Memory only, so the object must not sleep while notes are young. Cloudflare puts an object with nothing to do to sleep after 10 seconds
+     and it forgets; a running timer stops that, and the alarm each minute stops the second limit (about 70 to 140 seconds without a call). */
+  async awake() {
+    if (!this.timer) { this.timer = setInterval(() => { if (!this.clean()) { clearInterval(this.timer); this.timer = null; } }, 20e3); this.timer.unref?.(); }
+    if (this.state.storage && await this.state.storage.getAlarm() == null) await this.state.storage.setAlarm(Date.now() + 60e3);
+  }
   async fetch(req) {
     if (req.method === 'POST') {
       const n = await req.json(), k = square(n.x, n.y); let r = this.squares.get(k); if (!r) this.squares.set(k, r = new Roads()); r.add(n);
-      // memory only: an idle object is put to sleep and forgets, so it is woken each minute while notes are still young
-      if (this.state.storage && await this.state.storage.getAlarm() == null) await this.state.storage.setAlarm(Date.now() + 60e3);
+      await this.awake();
       return new Response(null, { status: 204 });
     }
     return Response.json({ roads: this.squares.get(new URL(req.url).pathname.slice(1))?.live() || [] });
   }
   async alarm() {
-    for (const [k, r] of this.squares) { r.clean(Date.now()); if (!r.notes.length) this.squares.delete(k); }
-    if (this.squares.size) await this.state.storage.setAlarm(Date.now() + 60e3);
+    if (this.clean()) await this.state.storage.setAlarm(Date.now() + 60e3);
   }
 }
 export default {

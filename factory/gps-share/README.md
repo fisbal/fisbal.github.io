@@ -1,15 +1,17 @@
-# Shared road speeds (GPS OS): built, not online
+# Shared road speeds (GPS OS): in test, not open
 
-- `gps-os/share.js`: the driver's side. `SERVER` is empty, so no choice is shown and nothing is asked or sent.
+- `gps-os/share.js`: the driver's side. `OPEN` is false, so no choice is shown and nothing is asked or sent, except on a phone chosen for the test (five quick taps on the title "Drive report" in the settings).
 - `gps-os/privacy.html`: what drivers are told, in English and French.
-- `worker.mjs`, `wrangler.toml`: the server (Cloudflare Workers, free plan). Not deployed.
+- `worker.mjs`, `wrangler.toml`: the server (Cloudflare Workers, free plan), online since 2026-12-30 at https://gps-os-roads.gpsos-app.workers.dev
 
 ## Before it opens
 1. The owner has read `privacy.html` and says yes.
 2. The title and contact of the person in charge are in `privacy.html` (done). The "not open" texts are taken out on the day it opens.
 3. The study below is reread and signed by that person, because notes may be handled outside Québec.
-4. The owner makes a free Cloudflare account (steps below). The workflow `gps-share-server.yml`, started by hand, puts the server online with request logs off. Its address goes into `SERVER`.
-5. A test between two or three known phones, then everyone.
+4. The owner makes a free Cloudflare account (done). The workflow `gps-share-server.yml`, started by hand, puts the server online with request logs off.
+5. A test between two or three known phones, whose drivers know it.
+6. Cloudflare's data agreement (version 6.4, https://www.cloudflare.com/cloudflare-customer-dpa/) is part of the free terms, but section 6.1 of those terms names European, British and Californian data only. Ask Cloudflare in writing that it covers people in Québec.
+7. The owner says yes: `OPEN` becomes true.
 
 ## The account (only the owner can do this)
 1. Make a free account at https://dash.cloudflare.com/sign-up
