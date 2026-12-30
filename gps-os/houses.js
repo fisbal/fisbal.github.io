@@ -103,12 +103,18 @@ function layers() {
 const hereTile = () => { const p = (S.nav || S.free) && S.pos ? [S.pos.lng, S.pos.lat] : map.getCenter().toArray(), [x, y] = tileOf(p[0], p[1]); return TILES.get(Math.floor(x) + '/' + Math.floor(y)); };
 let shown = '';
 const circle = (c, m) => { const k = Math.cos(c[1] * Math.PI / 180) * 111320; return poly(Array.from({ length: 24 }, (_, i) => { const a = i * Math.PI / 12; return [c[0] + Math.sin(a) * m / k, c[1] + Math.cos(a) * m / 110540]; }), {}); };
+// on a trip, numbers show near the destination, and around the car anywhere while it is slow or stopped (up to about 30 km/h),
+// so the road stays easy to read at speed. They stay 6 s after speeding up: no blinking in stop-and-go traffic.
+let slowAt = 0, ring = null;
 function show() {
-  // while driving, numbers only appear near the destination, so the road stays easy to read
-  const near = !S.nav || (tgt && S.pos && M([S.pos.lng, S.pos.lat], tgt.at) < 500), v = on && near, own = hereTile()?.a.length > 0;
-  // and only the houses around it (250 m), not the whole neighbourhood
-  const f = S.nav && tgt ? tgt.key : ''; if (map.getLayer('house-nums') && f !== shown) { shown = f;
-    const w = f ? ['within', circle(tgt.at, 250)] : null; for (const id of ['house-nums', 'house-nums-map']) if (map.getLayer(id)) map.setFilter(id, w); }
+  const me = S.nav && S.pos && [S.pos.lng, S.pos.lat], v0 = S.pos?.spd || 0, near = me && tgt && M(me, tgt.at) < 500;
+  if (me && v0 < (slowAt ? 9.5 : 8)) slowAt = Date.now(); else if (!me || Date.now() - slowAt > 6000) slowAt = 0;
+  const v = on && (!S.nav || !!near || !!slowAt), own = hereTile()?.a.length > 0;
+  // only the houses close by, not the whole neighbourhood; the circle around the car follows in steps of 60 m
+  ring = !me || !slowAt ? null : ring && M(me, ring) < 60 ? ring : me;
+  const f = S.nav && v ? (near ? tgt.key : '') + '|' + (ring || '') : ''; if (map.getLayer('house-nums') && f !== shown) { shown = f;
+    const at = f ? [near && circle(tgt.at, 250), ring && circle(ring, 180)].filter(Boolean).map(c => c.geometry.coordinates) : [];
+    const w = at.length ? ['within', { type: 'MultiPolygon', coordinates: at }] : null; for (const id of ['house-nums', 'house-nums-map']) if (map.getLayer(id)) map.setFilter(id, w); }
   for (const [id, x] of [['house-nums', v], ['house-nums-map', v && !own]]) if (map.getLayer(id)) { const w = x ? 'visible' : 'none'; if ((map.getLayoutProperty(id, 'visibility') || 'visible') !== w) map.setLayoutProperty(id, 'visibility', w); }
 }
 map.on('style.load', () => { try { layers(); } catch (e) { console.warn('houses', e); } });
