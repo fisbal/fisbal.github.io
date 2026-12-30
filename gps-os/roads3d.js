@@ -938,7 +938,22 @@ function ENGINE() {
     }
     let M = Mfill.length ? diff(union(Mfill), A) : [];
     M = M.filter(r => Math.abs(C.Clipper.Area(r)) > 4 * SC * SC); // drop slivers
-    const SA = slim(inter(union(A.concat(M)), disc));
+    let SA = slim(inter(union(A.concat(M)), disc)), LOT = [];
+    // parking lots (lots.js): one paved surface, so its lanes have no kerbs of their own. A strip of ground stays between a
+    // lot and the street, except where a lane goes through and where the stalls lie along the street itself
+    const stalls = [];
+    if (msg.lots && msg.lots.length) {
+      const a = [], b = [];
+      for (const l of msg.lots) { const [o, ...isles] = l.c.map(r => P(r.slice(0, -1).map(q => toM(q[0], q[1])))); if (l.k === 1) continue; const g = isles.length ? diff([ccw(o)], isles.map(ccw)) : [ccw(o)];
+        if (l.k === 3) { stalls.push(l.c[0].map(q => toM(q[0], q[1]))); b.push(...g); } else (l.k === 2 ? b : a).push(...g); }
+      const main = S.filter(s => s.rank < 5), small = S.filter(s => s.rank === 5), street = main.length ? union([].concat(...main.map(s => s.strip))) : [];
+      let L = a.length ? diff(inter(union(a), disc), street.length ? offClosed(street, 1.6) : []) : [];
+      // a lane drawn along the very edge of its lot belongs to it: no sawtooth where it leaves and comes back
+      if (L.length && small.length) { const lane = inter(union([].concat(...small.map(s => s.strip))), offClosed(L, 2.5)); if (lane.length) L = diff(union(L.concat(lane)), street); }
+      if (b.length) L = union(L.concat(diff(inter(offClosed(union(b), 0.3), disc), street)));
+      LOT = slim(offClosed(offClosed(L, 1), -1)).filter(r => Math.abs(C.Clipper.Area(r)) > 8 * SC * SC);
+      if (LOT.length) { if (street.length) LOT = diff(LOT, A.length ? inter(A, offClosed(street, 0.05)) : []); A = diff(A, LOT); SA = slim(union(SA.concat(LOT))); if (M.length) M = diff(M, LOT); }
+    }
     A = inter(A, disc); M = M.length ? inter(M, disc) : [];
     // the flat map roads underneath follow the raw, unsmoothed lines: wherever they would stick out past the smoothed
     // slab (outside of bends, cut corners) they are covered with the ground colour, so no dark slivers show
@@ -980,6 +995,7 @@ function ENGINE() {
     const inner = offClosed(SA, -0.35);
     const K = inter(diff(SA, inner), circle(R - 2));
     const { walk: FW, wall: FB } = flatRails(FL, SA, R);
+    if (LOT.length) LOT = inter(LOT, inner);
     A = inter(A, inner); // asphalt stops where the kerb starts, so the two never overlap (no flicker)
     // 4. markings, generated per road and cut out where they enter other roads
     const yellow = [], white = [];
@@ -1106,7 +1122,7 @@ function ENGINE() {
       for (const l of lines) for (let i = 0; i < l.length - 1; i += 40) { const seg = l.slice(i, i + 41); if (seg.length < 2) continue;
         const L = offset(seg, w / 2), Rr = offset(seg, -w / 2), ring = L.concat(Rr.reverse()).map(toLL); ring.push(ring[0]); out.push([ring]); }
       return out; };
-    const Yp = stripes(yellow, 0.12).concat(flatY), Wp = stripes(white, 0.15).concat(flatW);
+    const Yp = stripes(yellow, 0.12).concat(flatY), Wp = stripes(white, 0.15).concat(flatW, stripes(stalls.filter(l => l.every(p => p[0] * p[0] + p[1] * p[1] < R2)), 0.1));
     const fc = (paths, k, raw) => { const ps = raw ? paths : polys(paths); return ps.length ? [{ type: 'Feature', properties: { k }, geometry: { type: 'MultiPolygon', coordinates: ps } }] : []; };
     // 5. live traffic painted onto the road itself: the slow part of the lane turns orange, a jam red, a closure dark red.
     //    TomTom's lines are not OSM's, so each slow stretch is matched to our road (within 9 m, same heading) and
@@ -1141,7 +1157,7 @@ function ENGINE() {
         flush();
       });
     }
-    return { type: 'FeatureCollection', decks: DK.meta, names: D.names.concat(FL.map(s => ({ low: 1, c: [toLL(s.a), toLL(s.b)], w: +(halfW(s.cls, s.one, s.ramp) + 1.5).toFixed(1) }))), features: [...DK.out, ...fc(MASK, 'gm'), ...fc(VERGE, 'gv'), ...fc(GRAVEL, 'gg'), ...fc(UNDER, 'gu'), ...fc(WALK, 'gp'), ...fc(WET, 'gw'), ...fc(A, 'a'), ...fc(M, 'm'), ...fc(FW.length ? union(K.concat(FW)) : K, 'k'), ...fc(FB, 'mb'), ...fc(stripes(wall, 0.6), 'mb', true), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
+    return { type: 'FeatureCollection', decks: DK.meta, names: D.names.concat(FL.map(s => ({ low: 1, c: [toLL(s.a), toLL(s.b)], w: +(halfW(s.cls, s.one, s.ramp) + 1.5).toFixed(1) }))), features: [...DK.out, ...fc(MASK, 'gm'), ...fc(VERGE, 'gv'), ...fc(GRAVEL, 'gg'), ...fc(UNDER, 'gu'), ...fc(WALK, 'gp'), ...fc(WET, 'gw'), ...fc(A, 'a'), ...fc(LOT, 'l'), ...fc(M, 'm'), ...fc(FW.length ? union(K.concat(FW)) : K, 'k'), ...fc(FB, 'mb'), ...fc(stripes(wall, 0.6), 'mb', true), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
   }
   if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope)
     self.onmessage = e => { let gj = null, err = null; try { gj = compute(e.data); } catch (x) { err = String(x && x.stack || x); } self.postMessage({ id: e.data.id, gj, err }); };
@@ -1173,6 +1189,7 @@ function ENGINE() {
       map.addLayer({ id: 'r3d-shade', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gw'], paint: { 'fill-color': N ? '#082c52' : '#0d4a61', 'fill-antialias': false } }, low); // a little darker than the water in water.js
       map.addLayer({ id: 'r3d-walk', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gp'], paint: { 'fill-color': N ? '#141c30' : '#e6e3dc', 'fill-antialias': false } }, low);
       ex('r3d-asph', 'a', N ? '#161d2e' : '#45494f', 0, H, true);
+      ex('r3d-lot', 'l', N ? '#1f273b' : '#5c6066', 0, H, true);
       ex('r3d-median', 'm', N ? '#0f1a22' : '#bdbab1', 0, H + 0.1, true);
       ex('r3d-barrier', 'mb', N ? '#3b4a7a' : '#d9d6cf', H, H + 0.8, true);
       ex('r3d-kerb', 'k', N ? '#2a3a66' : '#d9d5cc', 0, H + KERB, false);
@@ -1212,7 +1229,7 @@ function ENGINE() {
   function setVisible(v) {
     if (on !== v) setTimeout(() => routeTop(), 0);
     const was = on; on = v; window.gpsRoadLift = v ? H : 0; if (was !== v) dispatchEvent(new Event('gps-roads3d'));
-    for (const id of ['r3d-mask', 'r3d-verge', 'gpsos-verge', 'r3d-gravel', 'r3d-under', 'r3d-shade', 'r3d-walk', 'r3d-asph', 'r3d-median', 'r3d-barrier', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...nameLayers, ...BRIDGE_IDS]) show(id, v && !(styleName() === 'hybrid' && /^r3d-(mask|verge|gravel|under|shade|walk)$/.test(id)));
+    for (const id of ['r3d-mask', 'r3d-verge', 'gpsos-verge', 'r3d-gravel', 'r3d-under', 'r3d-shade', 'r3d-walk', 'r3d-asph', 'r3d-lot', 'r3d-median', 'r3d-barrier', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...nameLayers, ...BRIDGE_IDS]) show(id, v && !(styleName() === 'hybrid' && /^r3d-(mask|verge|gravel|under|shade|walk)$/.test(id)));
     // the flat ground roads stay underneath as a fallback far away, but their kerb and curb lines would show as
     // extra lines beside the raised slab, so those step aside while the 3D roads are up
     // the flat band drawn under the route is hidden too: it lay on top of the slab and hid its lane lines and kerbs
@@ -1390,7 +1407,7 @@ function ENGINE() {
     if (lanes) { const kx = 111320 * Math.cos(c.lat * Math.PI / 180); lanes.x = lanes.x.map(p => [...p, window.gpsStops?.word(p) === 'ARRÊT' ? 1 : 0]); // Québec paints them yellow where there are no lights
       lanes.stops = window.gpsStops ? gpsStops.list().filter(s => s.dir != null && !s.hidden && Math.abs(s.p[0] - c.lng) * kx < radius && Math.abs(s.p[1] - c.lat) * 110540 < radius).map(s => [s.p[0], s.p[1], s.dir]) : []; }
     busy = true; lastRun = performance.now(); origin = c;
-    const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow, lanes, walks, water, green, bs: bridgeTypes(c) }; window.gpsRoads3d && (window.gpsRoads3d.types = msg.bs.length);
+    const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow, lanes, walks, water, green, lots: window.gpsLots ? gpsLots.near(c.lng, c.lat, radius).map(l => ({ k: l.k, c: l.c })) : [], bs: bridgeTypes(c) }; window.gpsRoads3d && (window.gpsRoads3d.types = msg.bs.length);
     pending = { id: msg.id, t: performance.now() };
     startWorker();
     if (worker === null) { busy = false; lastRun = 0; return; } // the library is still on its way: run again when it is here
@@ -1411,6 +1428,7 @@ function ENGINE() {
   // weather) refresh every second, and rebuilding all the roads for each of them never let the phone rest.
   map.on('sourcedata', e => { if (e.sourceId !== SRC && e.isSourceLoaded && e.tile && map.getSource(e.sourceId)?.type === 'vector' && wanted()) schedule(700); });
   addEventListener('gps-lanes', () => { origin = null; schedule(200); });
+  addEventListener('gps-lots', () => { origin = null; schedule(200); });
   map.on('style.load', () => { nameKey = ''; origin = null; on = false; busy = false; pending = null; lastRun = 0; window.gpsRoadLift = 0; schedule(400); });
   // the driving camera changes zoom a little all the time with the speed: only crossing street level (15) needs a rebuild
   map.on('zoomend', () => { if (wanted() !== !!on || (wanted() && !origin)) schedule(200); });
