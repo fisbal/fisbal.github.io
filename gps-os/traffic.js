@@ -479,7 +479,7 @@ const qcData = () => fc(drawn().filter(f => !f.point).map(f => ({ type: 'Feature
 const qcPts = () => fc(drawn().map(f => ({ type: 'Feature', properties: { kind: f.kind, id: f.id }, geometry: { type: 'Point', coordinates: f.coords[Math.floor(f.coords.length / 2)] } })));
 function drawQC() { map.getSource('tq')?.setData(qcData()); map.getSource('tq-pt')?.setData(qcPts()); }
 map.on('style.load', addLayers);
-if (map.isStyleLoaded()) addLayers();
+if (map.style?._loaded) addLayers(); // not isStyleLoaded(): that waits for the first map pieces, and 'style.load' may be past already
 for (const id of ['tq-pt', 'tq-line']) {
   map.on('click', id, e => {
     const f = drawn().find(x => x.id === e.features?.[0]?.properties?.id); if (!f) return;

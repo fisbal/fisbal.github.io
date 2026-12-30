@@ -86,6 +86,8 @@ function layers() {
   // same walls as the map's own buildings, so added houses look like the rest of the street
   if (S.style !== 'satellite') map.addLayer({ id: 'houses-3d', type: 'fill-extrusion', source: 'houses', minzoom: 14.5, layout: { visibility: S.buildings ? 'visible' : 'none' },
     paint: { ...wall, 'fill-extrusion-color': (ext && map.getPaintProperty(ext.id, 'fill-extrusion-color')) || '#dcd8d0', 'fill-extrusion-opacity': (ext && map.getPaintProperty(ext.id, 'fill-extrusion-opacity')) ?? 0.85 } }, sym);
+  // the lightest picture draws houses flat on the ground (perf.js picks which of the two shows)
+  if (S.style !== 'satellite') map.addLayer({ id: 'houses-flat', type: 'fill', source: 'houses', minzoom: 14.5, layout: { visibility: 'none' }, paint: { 'fill-color': N ? '#1d2947' : '#cfc8bb', 'fill-outline-color': N ? '#34436e' : '#a8a193' } }, ext?.id || sym);
   map.addLayer({ id: 'house-target-line', type: 'line', source: 'house-target', layout: { 'line-join': 'round' }, paint: { 'line-color': N ? '#ffd23f' : '#ff7a00', 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 3, 18, 9], 'line-opacity': 0.9, 'line-blur': 1 } }, sym);
   map.addLayer({ id: 'house-target-3d', type: 'fill-extrusion', source: 'house-target', layout: { visibility: S.buildings ? 'visible' : 'none' },
     paint: { ...wall, 'fill-extrusion-color': N ? '#ffd070' : '#ffc870', 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': false } }, sym);
@@ -235,5 +237,7 @@ body.houseOn #hudAlert,body.houseOn #hudThen:not([hidden])~#hudAlert{top:calc(va
 document.head.append(css);
 window.gpsPerf?.dress();
 window.gpsHouses = { refine, arriveText, address, get target() { return tgt; }, tiles: TILES };
-if (map.isStyleLoaded()) layers();
+// the map style is ready before its first pieces are: isStyleLoaded() still says no then, and on a quick start the houses were
+// never added until the map colours changed. Style there = add them now; not there yet = 'style.load' does it.
+if (map.style?._loaded) layers();
 })();
