@@ -61,7 +61,9 @@ function dress() { // map layers that depend on the level; called again whenever
     } catch {}
   }
   // the map's own flat footprints normally stop where the 3D buildings begin
-  try { const b = map.getLayer('building'); if (b?.type === 'fill') { const max = level > 2 ? 24 : 14; if (b.maxzoom !== max) map.setLayerZoomRange('building', 13, max); } } catch {}
+  try { const b = map.getLayer('building'); if (b?.type === 'fill') { const max = level > 2 ? 24 : 14; if (b.maxzoom !== max) { map.setLayerZoomRange('building', 13, max);
+    if (level > 2) { map.setPaintProperty('building', 'fill-color', S.style === 'neon' ? '#1d2947' : '#cfc8bb'); map.setPaintProperty('building', 'fill-outline-color', S.style === 'neon' ? '#34436e' : '#a8a193'); } } } } catch {} // darker than the ground: readable without walls
+  try { const vis = S.buildings && level > 2 ? 'visible' : 'none'; if (map.getLayer('houses-flat') && map.getLayoutProperty('houses-flat', 'visibility') !== vis) map.setLayoutProperty('houses-flat', 'visibility', vis); } catch {}
 }
 function apply() {
   document.documentElement.classList.toggle('lite', level > 0);
