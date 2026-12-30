@@ -4,6 +4,7 @@
      asked for one: TomTom's terms want a written agreement for navigation apps. The key box is hidden; five taps on the
      "Live traffic" title open it, for tests.
    - Speeds learned from your own drives, by road, direction, weekday/weekend and hour (speeds.js, stays on this device).
+   - More closures and road works: Ville de Québec, Montréal, British Columbia (roadinfo.js).
    Every trip gets up to 3 OSRM alternatives (+ TomTom's traffic-optimal path rebuilt on OSRM for turn-by-turn,
    + a Valhalla detour when every option crosses a closure). Each one is timed with traffic and the fastest wins.
    While driving it re-checks every few minutes and switches to a faster route, like Waze/Google. */
@@ -20,7 +21,10 @@ const VALHALLA = 'https://valhalla1.openstreetmap.de/route';
 const MTQ = L => `https://ws.mapserver.transports.gouv.qc.ca/swtq?service=wfs&version=2.0.0&request=GetFeature&typeNames=ms:${L}&outputFormat=geojson&srsName=EPSG:4326`;
 const TT = 'https://api.tomtom.com';
 const QC_BOX = [-79.9, 44.9, -56.9, 62.7];
-const cfg = { show: store.get('trafficShow', true), key: store.get('ttKey', ''), keyOk: null };
+const cfg = { show: store.get('trafficShow', true), key: '', keyOk: null };
+// TomTom can be switched off for every device at once (roadinfo.js): a key saved here is then left alone, unused
+const savedKey = () => window.gpsRoads?.tomtom === false ? '' : store.get('ttKey', '');
+cfg.key = savedKey();
 
 /* ---------- words ---------- */
 const W = {
@@ -28,13 +32,13 @@ const W = {
     fastest: 'Fastest', slower: m => `+${m} min`, delay: m => `${m} min traffic`, clear: 'traffic clear', works: 'road works', closure: 'closed road avoided', closedOn: 'road closed on this route', closedShort: 'closed', via: 'via',
     head: 'Live traffic', show: 'Show traffic, closures and road works', key: 'TomTom key', keyPh: 'for tests only',
     on: 'Live speeds on every road: ON (TomTom).', bad: 'Live speeds are off: TomTom refused the key saved on this device. Closures, road works and speeds learned from your drives still work.',
-    off: 'Now using: closures and road works (Québec 511) and speeds learned from your drives.', learned: n => `${n} road spots learned from your drives.`, askTitle: m => `Faster route: save ${m} min`, askClosedT: 'Road closed ahead', rJam: (m, r) => `Heavy traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rSlow: (m, r) => `Slow traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rAcc: r => `Accident or incident ahead${r ? ' on ' + r : ''}.`, rWorks: r => `Road works ahead${r ? ' on ' + r : ''}.`, rClosed: r => `The road ahead is closed${r ? ': ' + r : ''}.`, rBetter: 'Traffic is moving better on another way.',
+    off: 'Now using: closures and road works (Québec 511, Québec City, Montréal, British Columbia) and speeds learned from your drives.', learned: n => `${n} road spots learned from your drives.`, askTitle: m => `Faster route: save ${m} min`, askClosedT: 'Road closed ahead', rJam: (m, r) => `Heavy traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rSlow: (m, r) => `Slow traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rAcc: r => `Accident or incident ahead${r ? ' on ' + r : ''}.`, rWorks: r => `Road works ahead${r ? ' on ' + r : ''}.`, rClosed: r => `The road ahead is closed${r ? ': ' + r : ''}.`, rBetter: 'Traffic is moving better on another way.',
     take: 'Take it', keep: 'Keep my route', save: m => `−${m} min`, sayAsk: (why, m) => `${why} Another way saves ${m} minutes. Tap Take it to switch.`, sayClosed: why => `${why} Tap Take it for the detour.`, switched: 'New route set.', kept: 'Keeping your route.', fJam: 'Heavy traffic (stop and go)', fSlow: 'Slow traffic', fOk: 'Traffic moving normally', fClosed: 'Road closed', fPct: n => `Cars are moving at about ${n}% of the usual speed here, right now.`, legend: ['Moving', 'Slow', 'Heavy', 'Closed', 'Tap a coloured road to see what it means.'] },
   fr: { faster: m => `Itinéraire plus rapide trouvé. Vous gagnez ${m} minutes.`, closed: 'Route fermée devant. Recherche d’un détour.', jam: m => `Circulation dense devant, environ ${m} minutes de retard.`,
     fastest: 'Le plus rapide', slower: m => `+${m} min`, delay: m => `${m} min de trafic`, clear: 'circulation fluide', works: 'travaux', closure: 'fermeture évitée', closedOn: 'route fermée sur ce trajet', closedShort: 'fermé', via: 'par',
     head: 'Trafic en direct', show: 'Afficher le trafic, les fermetures et les travaux', key: 'Clé TomTom', keyPh: 'pour les essais seulement',
     on: 'Vitesses en direct sur toutes les routes : ACTIVÉ (TomTom).', bad: 'Vitesses en direct désactivées : TomTom a refusé la clé de cet appareil. Les fermetures, les travaux et les vitesses apprises de vos trajets fonctionnent toujours.',
-    off: 'En ce moment : fermetures et travaux (Québec 511) et vitesses apprises de vos trajets.', learned: n => `${n} endroits appris de vos trajets.`, askTitle: m => `Itinéraire plus rapide : ${m} min de moins`, askClosedT: 'Route fermée devant', rJam: (m, r) => `Circulation très dense devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rSlow: (m, r) => `Circulation lente devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rAcc: r => `Accident ou incident devant${r ? ' sur ' + r : ''}.`, rWorks: r => `Travaux devant${r ? ' sur ' + r : ''}.`, rClosed: r => `La route devant est fermée${r ? ' : ' + r : ''}.`, rBetter: 'La circulation est plus fluide par un autre chemin.',
+    off: 'En ce moment : fermetures et travaux (Québec 511, Ville de Québec, Montréal, Colombie-Britannique) et vitesses apprises de vos trajets.', learned: n => `${n} endroits appris de vos trajets.`, askTitle: m => `Itinéraire plus rapide : ${m} min de moins`, askClosedT: 'Route fermée devant', rJam: (m, r) => `Circulation très dense devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rSlow: (m, r) => `Circulation lente devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rAcc: r => `Accident ou incident devant${r ? ' sur ' + r : ''}.`, rWorks: r => `Travaux devant${r ? ' sur ' + r : ''}.`, rClosed: r => `La route devant est fermée${r ? ' : ' + r : ''}.`, rBetter: 'La circulation est plus fluide par un autre chemin.',
     take: 'Je le prends', keep: 'Garder mon trajet', save: m => `−${m} min`, sayAsk: (why, m) => `${why} Un autre chemin vous fait gagner ${m} minutes. Touchez Je le prends pour changer.`, sayClosed: why => `${why} Touchez Je le prends pour le détour.`, switched: 'Nouvel itinéraire.', kept: 'Vous gardez votre trajet.', fJam: 'Circulation très dense (arrêts fréquents)', fSlow: 'Circulation lente', fOk: 'Circulation normale', fClosed: 'Route fermée', fPct: n => `Les autos roulent à environ ${n} % de la vitesse habituelle ici, en ce moment.`, legend: ['Fluide', 'Lent', 'Dense', 'Fermé', 'Touchez une route colorée pour savoir ce que ça veut dire.'] }
 };
 const w = k => (W[String(window.gpsI18n?.lang || navigator.language || 'en').slice(0, 2)] || W.en)[k] ?? W.en[k];
@@ -134,15 +138,46 @@ async function loadQC(force) {
   })().finally(() => { qc.busy = null; });
   return qc.busy;
 }
+/* every official list for a part of the map: Québec 511 here, the cities and other provinces in roadinfo.js.
+   ms: how long a trip may wait for it. What is late is there for the next look. */
+const roadBox = p => { const b = bbox(p); return [b[0] - .02, b[1] - .02, b[2] + .02, b[3] + .02]; };
+const meets = (a, b) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+const boxed = l => { for (const f of l || []) f.box ||= bbox(f.coords); return l || []; };
+const known = box => [...(meets(box, QC_BOX) ? qc.feats : []), ...boxed(window.gpsRoads?.feats(box))];
+async function roadsFor(box, ms) {
+  await Promise.all([meets(box, QC_BOX) && loadQC(), window.gpsRoads?.load(box)].map(p => p && soon(p, ms).catch(() => {})));
+  return known(box);
+}
+function nearSeg(p, c) { // the piece of a line next to a point: how far, and which way the line runs there
+  const k = Math.cos(p[1] * Math.PI / 180) * 111320, ky = 110540; let d = Infinity, brg = 0;
+  for (let i = 0; i < c.length - 1; i++) {
+    const ax = (c[i][0] - p[0]) * k, ay = (c[i][1] - p[1]) * ky, dx = (c[i + 1][0] - c[i][0]) * k, dy = (c[i + 1][1] - c[i][1]) * ky, l = dx * dx + dy * dy; if (!l) continue;
+    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)), q = Math.hypot(ax + t * dx, ay + t * dy); if (q < d) { d = q; brg = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360; }
+  }
+  return { d, brg };
+}
+const plainName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\b(rue|avenue|av|boulevard|boul|chemin|place|cote|street|road|highway|hwy|route|de la|de|des|du|d|la|le|les|l|est|ouest|nord|sud)\b/g, ' ').replace(/ +/g, ' ').trim();
+function onStreet(r, p, street) { // does the trip run on a street with this name at this place?
+  const want = plainName(street); if (!want) return false; let best = null, d = 40;
+  for (const st of r?.steps || (r?.legs || []).flatMap(l => l.steps || [])) { const c = st.geometry?.coordinates; if (!c || c.length < 2) continue; const x = nearSeg(p, c).d; if (x < d) { d = x; best = st; } }
+  return !!best && [best.name, best.ref].some(n => String(n || '').split(';').some(m => plainName(m) === want));
+}
 // which closures / works does a route run through (not just cross over or under)
-function hits(coords, feats) {
+function hits(coords, feats, r) {
   if (!feats.length) return [];
   const rb = bbox(coords), out = [];
   for (const f of feats) {
     if (!meet(rb, f.box, 0.002)) continue;
-    const len = lineLen(f.coords), pts = sample(f.coords, Math.max(8, Math.min(25, len / 4)));
-    let n = 0; for (const p of pts) if (nearLine(p, coords, 18)) n++;
-    if (n >= 2 && (n / pts.length >= 0.5 || n * 25 >= 120)) out.push(f);
+    if (f.point) { // only its place is known: the trip must pass there, on that street
+      if (!nearLine(f.coords[0], coords, 25) || !onStreet(r, f.coords[0], f.street)) continue;
+    } else {
+      const len = lineLen(f.coords), pts = sample(f.coords, Math.max(8, Math.min(25, len / 4)));
+      let n = 0; for (const p of pts) if (nearLine(p, coords, 18)) n++;
+      if (!(n >= 2 && (n / pts.length >= 0.5 || n * 25 >= 120))) continue;
+    }
+    // closed one way only: the other way is free
+    if (f.brg != null && Math.abs((nearSeg(f.coords[f.coords.length >> 1], coords).brg - f.brg + 540) % 360 - 180) > 80) continue;
+    out.push(f);
   }
   return out;
 }
@@ -258,10 +293,12 @@ async function osrm(pts, extra = '', via = null) { // via: direction and radius 
   if (j.code !== 'Ok') throw new Error(j.message || j.code);
   return j;
 }
+// seconds lost at works. An unsure closing (soft) sends the trip around when that is easy, but is not counted in the arrival time
+const waits = h => h.reduce((s, x) => s + (x.kind === 'closed' || x.soft ? 0 : x.pen), 0), doubt = h => h.reduce((s, x) => s + (x.soft ? x.pen : 0), 0);
 // a route from the second server (places.js), given the same closures, road works and later checks as the others
 function dress(j) {
-  const routes = j.routes.map(r => { const h = hits(r.geometry.coordinates, qc.feats || []), block = h.filter(x => x.kind === 'closed').length * 3600;
-    return finish({ r, src: 'valhalla', hits: h, block, time: r.duration + block + h.reduce((s, x) => s + (x.kind === 'closed' ? 0 : x.pen), 0) }); });
+  const routes = j.routes.map(r => { const h = hits(r.geometry.coordinates, known(roadBox(r.geometry.coordinates)), r), block = h.filter(x => x.kind === 'closed').length * 3600;
+    return finish({ r, src: 'valhalla', hits: h, block, time: r.duration + block + waits(h) }); });
   return { code: 'Ok', routes, traffic: { live: false } };
 }
 // TomTom's traffic-optimal path, rebuilt on OSRM through 3 via points so turn-by-turn works the same
@@ -277,7 +314,9 @@ async function guided(tb, n = 3) {
 }
 // a Valhalla route that steers around closed roads (OSRM can't avoid an area)
 async function aroundClosures(a, b, closed) {
-  const polys = closed.slice(0, 20).map(f => { const [x0, y0, x1, y1] = f.box, p = 0.0004; return [[x0 - p, y0 - p], [x1 + p, y0 - p], [x1 + p, y1 + p], [x0 - p, y1 + p], [x0 - p, y0 - p]]; });
+  // a long closure is a few small gates across the road: a box around all of it would close the roads beside it too
+  const gates = closed.slice(0, 20).flatMap(f => { const c = f.coords; if (lineLen(c) < 400) return [f.box]; const q = sample(c, lineLen(c) / 6); return [1, 3, 5].map(i => q[Math.min(i, q.length - 1)]).map(p => [...p, ...p]); });
+  const polys = gates.map(([x0, y0, x1, y1]) => { const p = 0.0004; return [[x0 - p, y0 - p], [x1 + p, y0 - p], [x1 + p, y1 + p], [x0 - p, y1 + p], [x0 - p, y0 - p]]; });
   const body = { locations: [{ lon: a[0], lat: a[1] }, { lon: b[0], lat: b[1] }], costing: 'auto', format: 'osrm', shape_format: 'geojson', exclude_polygons: polys, directions_options: { units: 'kilometers', language: String(window.gpsI18n?.lang || 'en').startsWith('fr') ? 'fr-FR' : 'en-US' } };
   const j = await (await fetch(VALHALLA + '?json=' + encodeURIComponent(JSON.stringify(body)))).json();
   if (j.code !== 'Ok' || !j.routes?.length) throw new Error('no detour');
@@ -286,7 +325,7 @@ async function aroundClosures(a, b, closed) {
 function trafficFeatures(c) {
   const f = [];
   if (c.tt) for (const s of c.tt.secs) f.push({ type: 'Feature', properties: { cat: s.cat }, geometry: { type: 'LineString', coordinates: c.tt.pts.slice(s.a, s.b + 1) } });
-  for (const h of c.hits) if (h.kind !== 'closed') f.push({ type: 'Feature', properties: { cat: h.kind === 'lane' ? 'slow' : 'works' }, geometry: { type: 'LineString', coordinates: h.coords } });
+  for (const h of c.hits) if (h.kind !== 'closed' && !h.point) f.push({ type: 'Feature', properties: { cat: h.kind === 'lane' ? 'slow' : 'works' }, geometry: { type: 'LineString', coordinates: h.coords } });
   return f;
 }
 function finish(c) { // traffic time into the route itself, so every ETA in the app includes traffic
@@ -311,13 +350,13 @@ function onward(a, b) {
    regular check every few minutes does the rest. */
 async function plan(from, dest, { quick = false } = {}) {
   const a = [from.lng, from.lat], b = [dest.lng, dest.lat];
-  const quebec = inBox(a, QC_BOX) || inBox(b, QC_BOX);
+  const quebec = inBox(a, QC_BOX) || inBox(b, QC_BOX), area = roadBox([a, b]);
   const live = !!cfg.key && cfg.keyOk !== false && navigator.onLine;
   const back = r => window.gpsBack?.(r.geometry.coordinates, dest) || 0;
   const own = S.nav && !quick ? Promise.resolve(null) : ownWay(a, b, quick).catch(() => null), t0 = Date.now();
   const [j, feats, tb] = await Promise.all([
     osrm([a, b], hav(a, b) > FAR ? '' : '&alternatives=3'),
-    !quebec ? [] : quick && Date.now() - qc.t < 18e5 ? (loadQC().catch(() => {}), qc.feats) : quick ? soon(loadQC(), 1200).catch(() => qc.feats) : soon(loadQC(), 5000).catch(() => qc.feats), // a service that does not answer must not hold the route
+    roadsFor(area, quick ? 1200 : 5000), // a service that does not answer must not hold the route
     live ? soon(ttBest(a, b), quick ? 1200 : 8000).catch(() => null) : null
   ]);
   const cands = j.routes.map(r => ({ r, src: 'osrm' }));
@@ -332,28 +371,28 @@ async function plan(from, dest, { quick = false } = {}) {
     if (o && !cands.some(c => share(o.pts, c.r.geometry.coordinates) > 0.92)) cands.push({ r: await soon(guided(o, Math.max(3, Math.min(12, Math.round(o.dist / 1200)))), quick ? 1200 : 3000), src: 'own' });
   } catch {}
   for (const c of cands) openRoad(c.r); // after gpsStayOnMain, which compares the server's own times
-  for (const c of cands) c.hits = hits(c.r.geometry.coordinates, feats);
+  for (const c of cands) c.hits = hits(c.r.geometry.coordinates, feats, c.r);
   if (cands.every(c => c.hits.some(h => h.kind === 'closed'))) {
     const closed = [...new Set(cands.flatMap(c => c.hits.filter(h => h.kind === 'closed')))];
-    try { const r = await aroundClosures(a, b, closed); cands.push({ r, src: 'valhalla', hits: hits(r.geometry.coordinates, feats), avoided: true }); } catch {}
+    try { const r = await aroundClosures(a, b, closed); cands.push({ r, src: 'valhalla', hits: hits(r.geometry.coordinates, feats, r), avoided: true }); } catch {}
   }
   const score = async c => {
     c.block = c.hits.filter(h => h.kind === 'closed').length * 3600;
     if (live) { try { c.tt = await soon(ttScore(c.r.geometry.coordinates), quick ? 1500 : 8000); c.time = c.tt.time + c.block; return; } catch {} }
     const k = keylessTime(c.r); c.learned = k.learned;
-    c.time = k.time + c.block + c.hits.reduce((s, h) => s + (h.kind === 'closed' ? 0 : h.pen), 0);
+    c.time = k.time + c.block + waits(c.hits);
   };
   await Promise.all(cands.map(score));
   // live times for some and not for others can't be compared: all of them without, then
-  if (cands.some(c => c.tt) && !cands.every(c => c.tt)) for (const c of cands) { c.tt = null; const k = keylessTime(c.r); c.learned = k.learned; c.time = k.time + c.block + c.hits.reduce((s, h) => s + (h.kind === 'closed' ? 0 : h.pen), 0); }
+  if (cands.some(c => c.tt) && !cands.every(c => c.tt)) for (const c of cands) { c.tt = null; const k = keylessTime(c.r); c.learned = k.learned; c.time = k.time + c.block + waits(c.hits); }
   if (tb) {
     const best = Math.min(...cands.map(c => c.time));
     if (!quick && tb.time < best - Math.max(60, best * 0.04) && !cands.some(c => share(tb.pts, c.r.geometry.coordinates) > 0.92)) {
-      try { const r = openRoad(await guided(tb)); const c = { r, src: 'tomtom', hits: hits(r.geometry.coordinates, feats) }; await score(c); cands.push(c); } catch {}
+      try { const r = openRoad(await guided(tb)); const c = { r, src: 'tomtom', hits: hits(r.geometry.coordinates, feats, r) }; await score(c); cands.push(c); } catch {}
     }
   }
   // fastest first; between two that take about the same time, the shorter one (10 s for each km more)
-  for (const c of cands) c.rank = c.time - (c.stay || 0) + back(c.r) + c.r.distance * .01;
+  for (const c of cands) c.rank = c.time + doubt(c.hits) - (c.stay || 0) + back(c.r) + c.r.distance * .01;
   cands.sort((x, y) => x.rank - y.rank);
   // drop near-duplicates of a faster route
   const keep = [];
@@ -430,17 +469,19 @@ function vis() {
   const a = S.nav && !askOpen ? 'none' : 'visible';
   for (const id of ['route-alts', 'route-alts-casing', 'route-alts-label']) put(id, a);
 }
-const qcData = () => fc(qc.feats.map(f => ({ type: 'Feature', properties: { kind: f.kind, id: f.id }, geometry: { type: 'LineString', coordinates: f.coords } })));
-const qcPts = () => fc(qc.feats.map(f => ({ type: 'Feature', properties: { kind: f.kind, id: f.id }, geometry: { type: 'Point', coordinates: f.coords[Math.floor(f.coords.length / 2)] } })));
+let others = []; // the lists of roadinfo.js for the map on screen
+const drawn = () => [...qc.feats, ...others];
+const qcData = () => fc(drawn().filter(f => !f.point).map(f => ({ type: 'Feature', properties: { kind: f.kind, id: f.id }, geometry: { type: 'LineString', coordinates: f.coords } })));
+const qcPts = () => fc(drawn().map(f => ({ type: 'Feature', properties: { kind: f.kind, id: f.id }, geometry: { type: 'Point', coordinates: f.coords[Math.floor(f.coords.length / 2)] } })));
 function drawQC() { map.getSource('tq')?.setData(qcData()); map.getSource('tq-pt')?.setData(qcPts()); }
 map.on('style.load', addLayers);
 if (map.isStyleLoaded()) addLayers();
 for (const id of ['tq-pt', 'tq-line']) {
   map.on('click', id, e => {
-    const f = qc.feats.find(x => x.id === e.features?.[0]?.properties?.id); if (!f) return;
+    const f = drawn().find(x => x.id === e.features?.[0]?.properties?.id); if (!f) return;
     const d = document.createElement('div'); d.className = 'tqPop';
     const b = document.createElement('b'); b.textContent = f.title; const p = document.createElement('p'); p.textContent = f.text;
-    const s = document.createElement('small'); s.textContent = 'Québec 511 · MTMD';
+    const s = document.createElement('small'); s.textContent = f.src || 'Québec 511 · MTMD';
     d.append(b, p, s); new maplibregl.Popup({ maxWidth: '300px' }).setLngLat(e.lngLat).setDOMContent(d).addTo(map);
   });
   map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -464,9 +505,17 @@ function bindTaps() { for (const id of TAP_IDS) { if (tapBound.has(id) || !map.g
 } }
 setInterval(bindTaps, 3000); map.on('styledata', () => setTimeout(bindTaps, 500));
 // keep the Québec layer fresh when the map is in Québec
-let lastQC = 0;
+let lastQC = 0, lastOthers = 0;
+async function maybeOthers() { // 'moveend' fires at every picture of a drive: looked at once every 5 s
+  if (Date.now() - lastOthers < 5000 || !window.gpsRoads) return; lastOthers = Date.now();
+  let l = []; if (map.getZoom() >= 7) { const b = map.getBounds(); l = await window.gpsRoads.load([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]).catch(() => []); }
+  if (l.length === others.length && l.every((f, i) => f.id === others[i].id && f.kind === others[i].kind)) return;
+  others = l; drawQC();
+}
 function maybeQC() {
-  if (!cfg.show || !navigator.onLine || Date.now() - lastQC < 5 * 60e3) return;
+  if (!cfg.show || !navigator.onLine) return;
+  maybeOthers();
+  if (Date.now() - lastQC < 5 * 60e3) return;
   const c = map.getCenter();
   if (inBox([c.lng, c.lat], QC_BOX)) { lastQC = Date.now(); loadQC(true).catch(() => {}); }
 }
@@ -527,10 +576,10 @@ async function recheck() {
     if (rest.length < 3 || lineLen(rest) < 1500) return;
     const restBase = timeLeft(r);
     const live = !!cfg.key && cfg.keyOk !== false;
-    const feats = inBox(me, QC_BOX) ? await loadQC().catch(() => []) : [];
-    const blocked = hits(rest, feats).filter(h => h.kind === 'closed' && !sawClosed.has(h.id));
+    const feats = await roadsFor(roadBox(rest), 8000);
+    const blocked = hits(rest, feats, S.route).filter(h => h.kind === 'closed' && !sawClosed.has(h.id));
     let cur = restBase, curTT = null;
-    if (live) { try { curTT = await ttScore(rest); cur = curTT.time; setTraffic(trafficFeatures({ tt: curTT, hits: hits(rest, feats) })); } catch {} }
+    if (live) { try { curTT = await ttScore(rest); cur = curTT.time; setTraffic(trafficFeatures({ tt: curTT, hits: hits(rest, feats, S.route) })); } catch {} }
     // same road, new traffic: the time left becomes the live time. The factor must come from the steps it is applied to:
     // measured any other way it is applied again at every check and the arrival time runs away (45 min for 24 km, 2026-12-23)
     if (curTT && restBase > 0 && S.route === r) { const k = cur / restBase; for (const s of r.steps.slice(Math.max(0, (S.stepIdx || 1) - 1))) s.duration *= k; r.duration += cur - restBase; }
@@ -568,7 +617,7 @@ function reason(tt, rest, feats, blocked) {
       return s.cat === 'jam' ? w('rJam')(m, road) : s.cat === 'works' ? w('rWorks')(road) : s.cat === 'closed' ? w('rClosed')(road) : w('rSlow')(m, road);
     }
   }
-  const h = hits(rest, feats).find(x => x.kind !== 'closed');
+  const h = hits(rest, feats, S.route).find(x => x.kind !== 'closed');
   if (h) return w('rWorks')(h.title);
   return w('rBetter');
 }
@@ -638,18 +687,19 @@ function settings() {
     <p id="trafficStatus" class="muted small"></p>
     <p class="tLegend small">${[TCOL.green, TCOL.yellow, TCOL.red, TCOL.closed].map((c, i) => `<i style="background:${c}"></i>${esc(w('legend')[i])}`).join(' ')}<br><span class="muted">${esc(w('legend')[4])}</span></p>`;
   menu.insertBefore(box, anchor || null);
-  $('optTraffic').checked = cfg.show; $('optTTKey').value = cfg.key;
+  $('optTraffic').checked = cfg.show; $('optTTKey').value = store.get('ttKey', '');
   let taps = 0, tapT = 0;
   box.querySelector('h3').addEventListener('click', () => { taps = Date.now() - tapT < 1500 ? taps + 1 : 1; tapT = Date.now(); if (taps === 5) $('ttKeyRow').style.display = ''; });
   $('optTraffic').addEventListener('change', e => { cfg.show = e.target.checked; store.set('trafficShow', cfg.show); addLayers(); if (cfg.show) { lastQC = 0; maybeQC(); } });
   $('optTTKey').addEventListener('change', async e => {
-    cfg.key = e.target.value.trim(); store.set('ttKey', cfg.key); cfg.keyOk = null; status();
+    store.set('ttKey', e.target.value.trim()); cfg.key = savedKey(); cfg.keyOk = null; status();
     if (cfg.key) { try { const r = await fetch(`${TT}/traffic/map/4/tile/flow/relative0/0/0/0.png?key=${encodeURIComponent(cfg.key)}`); cfg.keyOk = r.ok; } catch { cfg.keyOk = null; } }
     status(); addLayers();
   });
   status();
 }
 settings();
+window.addEventListener('gps-tomtom', () => { cfg.key = savedKey(); cfg.keyOk = null; status(); addLayers(); if (!cfg.key) setTraffic([]); });
 if (cfg.key) fetch(`${TT}/traffic/map/4/tile/flow/relative0/0/0/0.png?key=${encodeURIComponent(cfg.key)}`).then(r => { cfg.keyOk = r.ok; status(); if (!r.ok) addLayers(); }).catch(() => {});
 
 const css = document.createElement('style');
@@ -671,5 +721,5 @@ css.textContent = `#altBox{display:flex;flex-direction:column;gap:6px;margin:8px
 .tqPop b{display:block;margin-bottom:4px}.tqPop p{margin:0 0 6px;white-space:pre-line;font-size:13px}.tqPop small{color:#667}`;
 document.head.appendChild(css);
 
-window.gpsTraffic = { plan, openRoad, townTime, dress, heard: 0, show, loadQC, _ask: ask, get live() { return !!cfg.key && cfg.keyOk !== false; } };
+window.gpsTraffic = { plan, openRoad, townTime, dress, heard: 0, show, loadQC, _ask: ask, _hits: hits, get live() { return !!cfg.key && cfg.keyOk !== false; } };
 })();
