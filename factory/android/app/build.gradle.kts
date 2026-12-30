@@ -31,6 +31,7 @@ android {
         manifestPlaceholders["mbCamPerm"] = prop("mbCamPerm", "com.martinb.shell.permission.UNUSED13")
         manifestPlaceholders["mbAvEnabled"] = prop("mbAvEnabled", "false")
         manifestPlaceholders["mbTfJob"] = prop("mbTfJob", "false")
+        manifestPlaceholders["mbFgType"] = prop("mbFgType", "specialUse")
         manifestPlaceholders["mbFgEnabled"] = prop("mbFgEnabled", "false")
     }
 

@@ -442,6 +442,31 @@ function setStyle(name) {
   map.setStyle(name === 'satellite' ? SAT_STYLE : STREETS, { diff: false });
 }
 if (S.style !== 'streets') setStyle(S.style);
+/* A phone can take the map's picture memory away while another app (music, a call) is used, and give it back later.
+   MapLibre then throws the whole map style away at once: every part of the app that touched the map failed until it came
+   back, and it came back without the car. Here the map only stops drawing, the guidance goes on, and when the memory is
+   back the picture is made again the same way as a change of style. If it does not come back, the app opens again by
+   itself, and the trip goes on from where it was. */
+if (map._contextLost && map._contextRestored && map._setupPainter && map._render) {
+  const cv = map.getCanvas(), draw = map._render.bind(map); let lost = false, timer = 0;
+  cv.removeEventListener('webglcontextlost', map._contextLost, false); cv.removeEventListener('webglcontextrestored', map._contextRestored, false);
+  map._render = t => (lost ? map : draw(t));
+  const wait = () => { clearTimeout(timer); if (lost && !document.hidden) timer = setTimeout(() => { if (lost && !document.hidden) again(); }, 5000); };
+  const again = () => { // not over and over on a phone that has none left
+    let at = 0; try { at = +sessionStorage.getItem('gpsos.again') || 0; } catch {}
+    if (Date.now() - at < 120e3) return;
+    try { sessionStorage.setItem('gpsos.again', Date.now()); } catch {}
+    saveLastPos(); location.reload();
+  };
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; map._frameRequest?.abort(); map._frameRequest = null; wait(); });
+  cv.addEventListener('webglcontextrestored', () => {
+    try {
+      try { map.setTerrain(null); } catch {}
+      map._setupPainter(); lost = false; map.resize(); setStyle(S.style); map.triggerRepaint();
+    } catch (e) { console.warn('map picture', e); lost = true; wait(); }
+  });
+  document.addEventListener('visibilitychange', wait);
+}
 
 /* ---------- location ---------- */
 /* Original top-down vehicle icons, drawn in code (pointing up, rotated to your heading). */

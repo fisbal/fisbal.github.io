@@ -1,0 +1,95 @@
+name: Away test
+
+# GPS OS on emulated phones with Google services (like a Pixel): a trip goes on while another app (Spotify, a call) is in
+# front, and the map is there again on return (away.js, KeepAliveService.java, VoiceBridge.java). Nothing is published.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - factory/android/app/src/main/AndroidManifest.xml
+      - factory/android/app/src/main/java/com/martinb/shell/MainActivity.java
+      - factory/android/app/src/main/java/com/martinb/shell/KeepAliveService.java
+      - factory/android/app/src/main/java/com/martinb/shell/VoiceBridge.java
+      - gps-os/away.js
+      - gps-os/satgps.js
+      - .github/scripts/away-test.*
+      - .github/workflows/away-test.yml
+
+permissions:
+  contents: read
+
+env:
+  PKG: com.martinb.gpsos.test
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build the trial app
+        run: |
+          pip install --quiet pillow
+          MB_TEST=1 python3 factory/build.py source gps-os src
+          python3 factory/build.py android gps-os src build-android
+          cd build-android && gradle assembleRelease --no-daemon -q
+          cp app/build/outputs/apk/release/app-release.apk ../app.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-app
+          path: app.apk
+          retention-days: 3
+
+  phone:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 34]
+    env:
+      API: ${{ matrix.api }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Test behind another app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: node .github/scripts/away-test.mjs
+      - name: Report
+        if: always()
+        run: |
+          [ -f away-result.txt ] && echo "::notice title=Away result Android API ${{ matrix.api }}::$(tail -60 away-result.txt | sed -e ':a' -e 'N' -e '$!ba' -e 's/%/%25/g' -e 's/\n/%0A/g')" || echo "::notice title=Away result::(none)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: away-${{ matrix.api }}
+          path: |
+            away-*.png
+            away-*.txt

@@ -20,7 +20,7 @@
     <!-- Apps that download on Wi-Fi only (GPS OS): lets the page see Wi-Fi, mobile data or no signal. No prompt. -->
     <uses-permission android:name="${mbNetPerm}" />
     <!-- Apps that keep running out of sight (apps.json android.background, e.g. Table Games OS, whose host phone runs
-         the game table): a foreground service while the page asks for it (KeepAliveService.java). No prompt. -->
+         the game table, and GPS OS, whose directions go on behind the music app): a foreground service while the page asks for it (KeepAliveService.java). No prompt. -->
     <uses-permission android:name="${mbFgPerm1}" />
     <uses-permission android:name="${mbFgPerm2}" />
     <!-- Apps whose page uses the microphone (apps.json android.microphone, e.g. Table Games OS voice chat): RECORD_AUDIO, asked
@@ -58,7 +58,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:screenOrientation="${mbOrientation}"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:configChanges="keyboard|navigation|touchscreen|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -85,7 +85,7 @@
             android:name=".KeepAliveService"
             android:enabled="${mbFgEnabled}"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="${mbFgType}">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps a live multiplayer game table running for the other players while the host briefly uses another app" />

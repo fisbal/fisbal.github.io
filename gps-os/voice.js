@@ -79,6 +79,6 @@
       clearTimeout(timer); timer = setTimeout(() => { if (cur !== m) return; cur = null; queue.unshift(m); next(); }, 500);
     }
   };
-  // Android stops the voice when the app leaves the screen, without a word to the page
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && window.MBVoice && cur?.t0) end(cur); });
+  // Android stops the voice when the app leaves the screen, without a word to the page (not on a trip that goes on: away.js)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && window.MBVoice && !window.gpsAway?.kept && cur?.t0) end(cur); });
 })();
