@@ -1,0 +1,2 @@
+# GitHub Pages leaves out folders that start with a dot: this one tells Android that Table Games OS may open its own links (LinkBridge.java).
+include: [".well-known"]

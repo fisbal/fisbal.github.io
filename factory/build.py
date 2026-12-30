@@ -179,7 +179,7 @@ def cmd_source(app_id, out):
     label = app.get("label") or app["name"]
     meta = {"id": app["id"], "name": app["name"], "label": label, "file": app["file"], "pkg": app["pkg"], "desc": app.get("desc", "")}
     cfg = {"name": label, "entry": app.get("entry", "index.html"), "bg": app.get("bg", "#0B0A08")}
-    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch", "background", "antivirus", "vpn", "microphone", "camera", "tv")})
+    cfg.update({k: v for k, v in app.get("android", {}).items() if k in ("immersive", "keepScreenOn", "mail", "voice", "location", "watch", "background", "antivirus", "vpn", "microphone", "camera", "tv", "link")})
     # Opt-in native bridge for the Electron build only (main.js requires ./diagnostics when this
     # is true). Absent for every app except the ones that declare `electron.diagnostics` in
     # apps.json, so this changes nothing for any other app's mb-config.json.
@@ -322,6 +322,23 @@ def cmd_android(app_id, src, work):
                 shutil.copytree(os.path.join(src, "android-res", name), os.path.join(res, name), dirs_exist_ok=True)
     else:
         make_mipmaps(src, res, app.get("iconBg", app.get("bg", "#0B0A08")), crest="iconBg" in app)
+    # An address of the website that opens the app (Table Games OS: the link to a table, LinkBridge.java). Written in that app's manifest only.
+    # The website answers for it in .well-known/assetlinks.json; without that, Android 12 and later open the browser.
+    link = app.get("android", {}).get("link")
+    if link:
+        manifest = os.path.join(main, "AndroidManifest.xml")
+        with open(manifest, encoding="utf-8") as f:
+            xml = f.read()
+        mark = "<!-- mbLink -->"
+        if xml.count(mark) != 1:
+            sys.exit("AndroidManifest.xml: the place for the link filter is gone")
+        with open(manifest, "w", encoding="utf-8") as f:
+            f.write(xml.replace(mark, f'''<intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="fisbal.github.io" android:path="{link}" />
+            </intent-filter>'''))
     # The app name goes into strings.xml (XML-escaped: "Alpha & Omega", apostrophes), the rest into gradle.properties.
     name = meta.get("label", meta["name"]).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "\\'").replace('"', '\\"')
     with open(os.path.join(res, "values", "strings.xml"), "w", encoding="utf-8") as f:
