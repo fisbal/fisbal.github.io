@@ -1,7 +1,8 @@
 /* GPS OS live traffic and fastest routes.
    - Road closures and road works, live and keyless: Québec 511 open data (MTQ WFS, CC BY 4.0).
-   - Live speeds on every road (optional): TomTom Traffic + Routing free plan, with the person's own free key
-     (no card). The key stays on this device (localStorage), never in the code.
+   - Live speeds on every road: TomTom, only on a device that already holds a key (localStorage, never in the code). Nobody is
+     asked for one: TomTom's terms want a written agreement for navigation apps. The key box is hidden; five taps on the
+     "Live traffic" title open it, for tests.
    - Speeds learned from your own drives, by place, weekday/weekend and hour (stays on this device).
    Every trip gets up to 3 OSRM alternatives (+ TomTom's traffic-optimal path rebuilt on OSRM for turn-by-turn,
    + a Valhalla detour when every option crosses a closure). Each one is timed with traffic and the fastest wins.
@@ -25,15 +26,15 @@ const cfg = { show: store.get('trafficShow', true), key: store.get('ttKey', ''),
 const W = {
   en: { faster: m => `Faster route found. You save ${m} minutes.`, closed: 'Road closed ahead. Finding a way around.', jam: m => `Heavy traffic ahead, about ${m} minutes of delay.`,
     fastest: 'Fastest', slower: m => `+${m} min`, delay: m => `${m} min traffic`, clear: 'traffic clear', works: 'road works', closure: 'closed road avoided', closedOn: 'road closed on this route', closedShort: 'closed', via: 'via',
-    head: 'Live traffic', show: 'Show traffic, closures and road works', key: 'TomTom key (free)', keyPh: 'optional: paste your free key',
-    on: 'Live speeds on every road: ON (TomTom).', bad: 'This TomTom key does not work. Check it and paste it again.',
-    off: 'Now using: closures and road works (Québec 511) and speeds learned from your drives. For live speeds on every road like Google and Waze, get a free TomTom key (no card) at ', learned: n => `${n} road spots learned from your drives.`, askTitle: m => `Faster route: save ${m} min`, askClosedT: 'Road closed ahead', rJam: (m, r) => `Heavy traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rSlow: (m, r) => `Slow traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rAcc: r => `Accident or incident ahead${r ? ' on ' + r : ''}.`, rWorks: r => `Road works ahead${r ? ' on ' + r : ''}.`, rClosed: r => `The road ahead is closed${r ? ': ' + r : ''}.`, rBetter: 'Traffic is moving better on another way.',
+    head: 'Live traffic', show: 'Show traffic, closures and road works', key: 'TomTom key', keyPh: 'for tests only',
+    on: 'Live speeds on every road: ON (TomTom).', bad: 'Live speeds are off: TomTom refused the key saved on this device. Closures, road works and speeds learned from your drives still work.',
+    off: 'Now using: closures and road works (Québec 511) and speeds learned from your drives.', learned: n => `${n} road spots learned from your drives.`, askTitle: m => `Faster route: save ${m} min`, askClosedT: 'Road closed ahead', rJam: (m, r) => `Heavy traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rSlow: (m, r) => `Slow traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rAcc: r => `Accident or incident ahead${r ? ' on ' + r : ''}.`, rWorks: r => `Road works ahead${r ? ' on ' + r : ''}.`, rClosed: r => `The road ahead is closed${r ? ': ' + r : ''}.`, rBetter: 'Traffic is moving better on another way.',
     take: 'Take it', keep: 'Keep my route', save: m => `−${m} min`, sayAsk: (why, m) => `${why} Another way saves ${m} minutes. Tap Take it to switch.`, sayClosed: why => `${why} Tap Take it for the detour.`, switched: 'New route set.', kept: 'Keeping your route.', fJam: 'Heavy traffic (stop and go)', fSlow: 'Slow traffic', fOk: 'Traffic moving normally', fClosed: 'Road closed', fPct: n => `Cars are moving at about ${n}% of the usual speed here, right now.`, legend: ['Moving', 'Slow', 'Heavy', 'Closed', 'Tap a coloured road to see what it means.'] },
   fr: { faster: m => `Itinéraire plus rapide trouvé. Vous gagnez ${m} minutes.`, closed: 'Route fermée devant. Recherche d’un détour.', jam: m => `Circulation dense devant, environ ${m} minutes de retard.`,
     fastest: 'Le plus rapide', slower: m => `+${m} min`, delay: m => `${m} min de trafic`, clear: 'circulation fluide', works: 'travaux', closure: 'fermeture évitée', closedOn: 'route fermée sur ce trajet', closedShort: 'fermé', via: 'par',
-    head: 'Trafic en direct', show: 'Afficher le trafic, les fermetures et les travaux', key: 'Clé TomTom (gratuite)', keyPh: 'facultatif : collez votre clé gratuite',
-    on: 'Vitesses en direct sur toutes les routes : ACTIVÉ (TomTom).', bad: 'Cette clé TomTom ne fonctionne pas. Vérifiez-la et collez-la de nouveau.',
-    off: 'En ce moment : fermetures et travaux (Québec 511) et vitesses apprises de vos trajets. Pour la vitesse en direct sur toutes les routes comme Google et Waze, obtenez une clé TomTom gratuite (sans carte) sur ', learned: n => `${n} endroits appris de vos trajets.`, askTitle: m => `Itinéraire plus rapide : ${m} min de moins`, askClosedT: 'Route fermée devant', rJam: (m, r) => `Circulation très dense devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rSlow: (m, r) => `Circulation lente devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rAcc: r => `Accident ou incident devant${r ? ' sur ' + r : ''}.`, rWorks: r => `Travaux devant${r ? ' sur ' + r : ''}.`, rClosed: r => `La route devant est fermée${r ? ' : ' + r : ''}.`, rBetter: 'La circulation est plus fluide par un autre chemin.',
+    head: 'Trafic en direct', show: 'Afficher le trafic, les fermetures et les travaux', key: 'Clé TomTom', keyPh: 'pour les essais seulement',
+    on: 'Vitesses en direct sur toutes les routes : ACTIVÉ (TomTom).', bad: 'Vitesses en direct désactivées : TomTom a refusé la clé de cet appareil. Les fermetures, les travaux et les vitesses apprises de vos trajets fonctionnent toujours.',
+    off: 'En ce moment : fermetures et travaux (Québec 511) et vitesses apprises de vos trajets.', learned: n => `${n} endroits appris de vos trajets.`, askTitle: m => `Itinéraire plus rapide : ${m} min de moins`, askClosedT: 'Route fermée devant', rJam: (m, r) => `Circulation très dense devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rSlow: (m, r) => `Circulation lente devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rAcc: r => `Accident ou incident devant${r ? ' sur ' + r : ''}.`, rWorks: r => `Travaux devant${r ? ' sur ' + r : ''}.`, rClosed: r => `La route devant est fermée${r ? ' : ' + r : ''}.`, rBetter: 'La circulation est plus fluide par un autre chemin.',
     take: 'Je le prends', keep: 'Garder mon trajet', save: m => `−${m} min`, sayAsk: (why, m) => `${why} Un autre chemin vous fait gagner ${m} minutes. Touchez Je le prends pour changer.`, sayClosed: why => `${why} Touchez Je le prends pour le détour.`, switched: 'Nouvel itinéraire.', kept: 'Vous gardez votre trajet.', fJam: 'Circulation très dense (arrêts fréquents)', fSlow: 'Circulation lente', fOk: 'Circulation normale', fClosed: 'Route fermée', fPct: n => `Les autos roulent à environ ${n} % de la vitesse habituelle ici, en ce moment.`, legend: ['Fluide', 'Lent', 'Dense', 'Fermé', 'Touchez une route colorée pour savoir ce que ça veut dire.'] }
 };
 const w = k => (W[String(window.gpsI18n?.lang || navigator.language || 'en').slice(0, 2)] || W.en)[k] ?? W.en[k];
@@ -212,7 +213,7 @@ function keylessTime(r) { // OSRM time, with your learned speeds where you have 
   return { time: t, learned: any };
 }
 
-/* ---------- TomTom (optional free key) ---------- */
+/* ---------- TomTom (only on a device that holds a key) ---------- */
 const ttQ = () => `key=${encodeURIComponent(cfg.key)}&traffic=true&travelMode=car&routeType=fastest&sectionType=traffic&computeTravelTimeFor=all&routeRepresentation=polyline`;
 function ttParse(j) {
   const r = j?.routes?.[0]; if (!r) throw new Error('no TomTom route');
@@ -629,9 +630,7 @@ function status() {
   if (cfg.key && cfg.keyOk === false) { p.textContent = w('bad'); p.className = 'muted small bad'; return; }
   p.className = 'muted small';
   if (cfg.key) { p.textContent = w('on') + (n ? ' ' + w('learned')(n) : ''); return; }
-  p.textContent = w('off');
-  const a = document.createElement('a'); a.href = 'https://developer.tomtom.com/'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'developer.tomtom.com';
-  p.append(a, '.' + (n ? ' ' + w('learned')(n) : ''));
+  p.textContent = w('off') + (n ? ' ' + w('learned')(n) : '');
 }
 function settings() {
   const menu = $('layerMenu'); if (!menu || $('trafficBox')) return;
@@ -640,11 +639,13 @@ function settings() {
   const box = document.createElement('div'); box.id = 'trafficBox';
   box.innerHTML = `<h3>${esc(w('head'))}</h3>
     <label class="row"><input type="checkbox" id="optTraffic"> ${esc(w('show'))}</label>
-    <label class="field"><span>${esc(w('key'))}</span><input id="optTTKey" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(w('keyPh'))}"></label>
+    <label class="field" id="ttKeyRow" style="display:none"><span>${esc(w('key'))}</span><input id="optTTKey" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(w('keyPh'))}"></label>
     <p id="trafficStatus" class="muted small"></p>
     <p class="tLegend small">${[TCOL.green, TCOL.yellow, TCOL.red, TCOL.closed].map((c, i) => `<i style="background:${c}"></i>${esc(w('legend')[i])}`).join(' ')}<br><span class="muted">${esc(w('legend')[4])}</span></p>`;
   menu.insertBefore(box, anchor || null);
   $('optTraffic').checked = cfg.show; $('optTTKey').value = cfg.key;
+  let taps = 0, tapT = 0;
+  box.querySelector('h3').addEventListener('click', () => { taps = Date.now() - tapT < 1500 ? taps + 1 : 1; tapT = Date.now(); if (taps === 5) $('ttKeyRow').style.display = ''; });
   $('optTraffic').addEventListener('change', e => { cfg.show = e.target.checked; store.set('trafficShow', cfg.show); addLayers(); if (cfg.show) { lastQC = 0; maybeQC(); } });
   $('optTTKey').addEventListener('change', async e => {
     cfg.key = e.target.value.trim(); store.set('ttKey', cfg.key); cfg.keyOk = null; status();

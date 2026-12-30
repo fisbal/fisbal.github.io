@@ -2,7 +2,7 @@
    - Where they are: world/ev-ca.pack and ev-us.pack, every public station of Canada and the United States with plugs, speed,
      price and hours (official government list + Open Charge Map, built by factory/gps-ev/build.mjs). Works with no signal.
      A newer list, made every week by GitHub on the branch "ev-stations", replaces them by itself. Elsewhere: OpenStreetMap.
-   - Which are available right now: TomTom, with the person's own free key (the one of Live traffic). The free plan gives about
+   - Which are available right now: TomTom, only on a device that holds a key (see traffic.js; nobody is asked for one). The free plan gives about
      2,500 questions a month, so only the closest stations are asked, answers are kept 3 minutes, and a counter stops before the end.
    Rule: what is not known is shown as not known. Never call a station available without a fresh answer. */
 (() => {
@@ -124,7 +124,7 @@ function price(it) {
   return c === 'Free' ? { t: L('No charge', 'Gratuit') + y, free: !y } : { t: (it.brief = c.split(';')[0].slice(0, 40)) + y, more: c.length > it.brief.length ? c : '' };
 }
 
-/* ---------------- available right now (TomTom, free key) ---------------- */
+/* ---------------- available right now (TomTom, only with a key on the device) ---------------- */
 const TT = 'https://api.tomtom.com/search/2/', KEEP = 3 * 60e3, MONTH = 2300, AUTO = 1900;
 const ids = new Map(), asked = new Map(), answers = new Map(); // station → TomTom's id, places already searched, id → { t, r }
 let refused = ''; // the key that TomTom said no to
