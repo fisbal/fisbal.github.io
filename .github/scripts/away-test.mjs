@@ -41,8 +41,8 @@ const sound = () => adb('shell', 'dumpsys', 'audio').split('\n').filter((l) => /
 let at = [-72.4843, 45.8830], line = null, i = 0, moving = false;
 (async () => { for (;;) { if (line && moving && i < line.length - 1) at = line[++i]; try { adb('emu', 'geo', 'fix', at[0].toFixed(6), at[1].toFixed(6), '90', '9', moving ? '23' : '0'); } catch {} await wait(1000); } })();
 const steps = (c, g) => { const o = [c[0]]; let acc = 0; for (let k = 1; k < c.length; k++) { const a = c[k - 1], b = c[k], d = Math.hypot((b[0] - a[0]) * 77500, (b[1] - a[1]) * 111000); let p = 0; while (acc + d - p >= g) { p += g - acc; acc = 0; o.push([a[0] + (b[0] - a[0]) * p / d, a[1] + (b[1] - a[1]) * p / d]); } acc += d - p; } return o; };
-const state = (p) => p.run(`(()=>({t:gpsS.pos&&gpsS.pos.t,ll:gpsS.pos&&[gpsS.pos.lng,gpsS.pos.lat],nav:gpsS.nav,hidden:document.hidden,step:gpsS.stepIdx,left:document.getElementById('hudKm')?.textContent,said:(window.__v||[]).length}))()`);
-const listen = (p) => p.run(`window.__v=[];(()=>{const f=window.__mbVoice;window.__mbVoice=w=>{if(w==='start')__v.push(Date.now());f(w)}})();window.__same=1;0`);
+const state = (p) => p.run(`(()=>({t:gpsS.pos&&gpsS.pos.t,ll:gpsS.pos&&[gpsS.pos.lng,gpsS.pos.lat],hdg:gpsS.pos&&gpsS.pos.hdg,spd:gpsS.pos&&gpsS.pos.spd,nav:gpsS.nav,hidden:document.hidden,step:gpsS.stepIdx,left:document.getElementById('hudKm')?.textContent,said:(window.__v||[]).length}))()`);
+const listen = (p) => p.run(`window.__v=[];window.__w=[];(()=>{const g=gpsVoice.say;gpsVoice.say=(t,h)=>g(typeof t==='function'?()=>{const x=t();if(x)__w.push(x);return x}:t,h);const f=window.__mbVoice;window.__mbVoice=w=>{if(w==='start')__v.push(Date.now());f(w)}})();window.__same=1;0`);
 
 try {
   try { adb('root'); } catch {}
@@ -75,6 +75,7 @@ try {
   check(b.t > a.t + 12000 && b.nav, `still guiding after ${LONG} s`);
   check(late < 8000, `sentences still come in time out of sight: five short waits took ${late} ms`);
   check(b.step > 1 || b.said > 0, `turns passed: step ${b.step}, sentences really spoken: ${b.said}`);
+  say('   last words: ' + (await p.run('JSON.stringify(__w.slice(-8))')));
   const f = sound(); say('   focus: ' + (f.slice(-3).map((l) => l.trim()).join(' | ') || 'none asked'));
   if (await p.run('MBVoice.ready()') && b.said) {
     check(f.length && f.every((l) => /req=3/.test(l)), 'the music is only turned down (never stopped) for a sentence');
@@ -89,9 +90,9 @@ try {
   await wait(4000); a = await state(p);
   check(a.nav && !a.hidden && (await p.run('window.__same')) === 1 && service(), 'eight quick changes of app: still the same trip');
 
-  // a car dock or a car's Bluetooth buttons change the phone's settings: the page must not start again
-  adb('shell', 'cmd', 'uimode', 'car', 'yes'); await wait(4000); adb('shell', 'cmd', 'uimode', 'car', 'no'); await wait(3000);
-  check((await p.run('window.__same')) === 1, 'car mode on and off: the page did not start again');
+  // the car turns the phone to its night look: the page must not start again
+  adb('shell', 'cmd', 'uimode', 'night', 'yes'); await wait(3000); adb('shell', 'cmd', 'uimode', 'night', 'no'); await wait(2000);
+  check((await p.run('window.__same')) === 1, 'day and night look changed: the page did not start again');
 
   // memory taken by another app: Android ends the page's process
   const pids = adb('shell', 'ps', '-A', '-o', 'PID,NAME').split('\n').filter((l) => /webview.*sandboxed|sandboxed_process/.test(l)).map((l) => l.trim().split(/\s+/)[0]);
