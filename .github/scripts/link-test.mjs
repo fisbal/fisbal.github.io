@@ -152,7 +152,9 @@ try {
 
   // the button of the page, in the real Chrome: our app by its package, and back to the page when it is not there
   const button = (pkg) => `intent://fisbal.github.io/TableGamesOS/play/?t=${code}#Intent;scheme=https;action=android.intent.action.VIEW;package=${pkg};S.browser_fallback_url=${encodeURIComponent('http://127.0.0.1:8123/back')};end`;
+  let back = 0; // the page's own server sees Chrome come back: more certain than asking a tab that has just changed
   http.createServer((q, r) => {
+    if (q.url === '/back') back++;
     r.writeHead(200, { 'content-type': 'text/html' });
     const pkg = q.url === '/yes' ? PKG : 'com.martinb.notthere';
     r.end(q.url === '/back' ? '<title>back</title><h1>back' : `<title>${q.url}</title><meta name=viewport content="width=device-width"><a href="${button(pkg)}" style="position:fixed;inset:0;background:#246;color:#fff;font:40px sans-serif">open the app`);
@@ -171,9 +173,11 @@ try {
   };
   await inChrome('/yes');
   await until('the app opened by the button', inFront, 30);
+  if (back) throw new Error('Chrome went back to the page although the app is there');
   say('The button on the page opens the app');
   await inChrome('/no');
-  await until('back on the page', () => run(9333, (u) => u.endsWith('/back'), 'true'), 30);
+  await until('back on the page', async () => back > 0 && front().includes(CHROME), 30);
+  await wait(1500);
   photo('no-app');
   say('Without the app, the browser stays on the page');
   say('LINK TEST PASSED');
