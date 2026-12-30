@@ -98,6 +98,7 @@ try {
     await app(type('name', 'Aline'));
     await app(click('join'));
     await until('Aline at the table', async () => (await seated()).includes('Aline'), 90);
+    await until('the table on her phone', () => app(has('seats')), 60);
     await wait(1500);
     photo('seated');
     say('First time: the code is filled in, a name, and Aline sits down');
@@ -165,7 +166,8 @@ try {
   say('FAIL ' + e.message + ' · ' + (() => { try { return front(); } catch { return ''; } })());
   try {
     photo('fail');
-    fs.writeFileSync('link-log.txt', adb('logcat', '-d', '-t', '3000'));
+    fs.writeFileSync('link-log.txt', adb('logcat', '-d', '-t', '6000'));
+    say(fs.readFileSync('link-log.txt', 'utf8').split('\n').filter((l) => /AndroidRuntime|DEBUG  |ActivityManager|ActivityTaskManager|MBShell/.test(l)).slice(-45).join('\n').slice(-6000));
   } catch {}
   process.exitCode = 1;
 }
