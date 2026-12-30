@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GPS OS: shared road speeds and privacy / vitesses partagées et vie privée</title>
+<style>:root{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;margin:0}main{max-width:720px;margin:auto;padding:28px 20px 60px}h1{font-size:28px}h2{margin-top:30px}h3{margin:24px 0 6px}li{margin:6px 0}pre{padding:14px;border-radius:10px;background:#8883;overflow:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:7px 8px;border-bottom:1px solid #8886;vertical-align:top}section+section{border-top:1px solid #8886;margin-top:44px}.note{padding:12px 14px;border-radius:10px;background:#fb03}</style>
+</head>
+<body>
+<main>
+<h1>GPS OS: shared road speeds</h1>
+<p><a href="#en">English</a> · <a href="#fr">Français</a></p>
+
+<section id="en" lang="en">
+<h2>Privacy: sharing road speeds</h2>
+<p class="note"><b>This sharing is not open.</b> No GPS OS sends road speeds today. This page shows what it would do if it opens.</p>
+<p>Drivers who choose it tell each other how fast the roads go. It is off until you turn it on in the settings, and GPS OS works the same without it.</p>
+<h3>Exactly what is sent</h3>
+<p>One small note for about each 400 metres of road, for example:</p>
+<pre>{"v":1,"p":[-71.2437,46.8012],"d":90,"s":45,"t":29870150}</pre>
+<table>
+<tr><th>Part</th><th>What it means</th></tr>
+<tr><td>v</td><td>The version of the note, the same for everyone</td></tr>
+<tr><td>p</td><td>A place on the road, to about 10 metres</td></tr>
+<tr><td>d</td><td>The way the road runs there (90 = east), to 10 degrees</td></tr>
+<tr><td>s</td><td>The speed, to 5 km/h</td></tr>
+<tr><td>t</td><td>The time, to 5 minutes</td></tr>
+</table>
+<h3>What is never sent</h3>
+<ul>
+<li>Your name, your phone number, an account, a number for your device or your trip.</li>
+<li>Your path. Each note goes alone, at a random moment, and nothing says that two notes come from the same car.</li>
+<li>The start and the end of a trip: at least 800 metres, and never within 600 metres of where you started, where you are, or your saved places (home, work, school, friends).</li>
+<li>Your destination, your searches, your saved places.</li>
+</ul>
+<h3>What happens to a note</h3>
+<ul>
+<li>It stays in the memory of the server for 30 minutes, then it is gone. It is not written on a disk.</li>
+<li>Other drivers see a road speed only when at least three notes agree. One note alone is never shown. A note has no owner, so the server cannot tell whether the three come from three cars.</li>
+<li>Your internet address reaches the server's company, as with every website. GPS OS does not read it, keep it or join it to a note.</li>
+</ul>
+<h3>Who handles it</h3>
+<p>The server would be run by Cloudflare, an American company, so notes may be handled outside Quebec and Canada. Nothing is sold, used for advertising or used to build a profile.</p>
+<h3>Your rights</h3>
+<ul>
+<li><b>Stop:</b> turn the choice off at any time. Notes still waiting are thrown away at once.</li>
+<li><b>See or delete:</b> since a note says nothing about who sent it, we cannot find yours. All of them are gone after 30 minutes.</li>
+<li>If something is wrong, you can complain to the <a href="https://www.cai.gouv.qc.ca/">Commission d'accès à l'information du Québec</a>.</li>
+</ul>
+<h3>Person in charge of personal information</h3>
+<p>Person in charge of the protection of personal information, GPS OS<br>Write to <a href="mailto:gpsos.app@gmail.com">gpsos.app@gmail.com</a>. You get an answer within 30 days.</p>
+</section>
+
+<section id="fr" lang="fr">
+<h2>Vie privée : partager la vitesse des routes</h2>
+<p class="note"><b>Ce partage n’est pas ouvert.</b> Aucun GPS OS n’envoie de vitesses aujourd’hui. Cette page montre ce qu’il ferait s’il ouvre.</p>
+<p>Les conducteurs qui le choisissent se disent entre eux à quelle vitesse roulent les routes. C’est coupé tant que vous ne l’activez pas dans les réglages, et GPS OS fonctionne pareil sans lui.</p>
+<h3>Exactement ce qui est envoyé</h3>
+<p>Une petite note pour environ chaque 400 mètres de route, par exemple :</p>
+<pre>{"v":1,"p":[-71.2437,46.8012],"d":90,"s":45,"t":29870150}</pre>
+<table>
+<tr><th>Partie</th><th>Ce que cela veut dire</th></tr>
+<tr><td>v</td><td>La version de la note, la même pour tous</td></tr>
+<tr><td>p</td><td>Un endroit sur la route, à environ 10 mètres près</td></tr>
+<tr><td>d</td><td>Le sens de la route à cet endroit (90 = est), à 10 degrés près</td></tr>
+<tr><td>s</td><td>La vitesse, à 5 km/h près</td></tr>
+<tr><td>t</td><td>L’heure, à 5 minutes près</td></tr>
+</table>
+<h3>Ce qui n’est jamais envoyé</h3>
+<ul>
+<li>Votre nom, votre numéro de téléphone, un compte, un numéro pour votre appareil ou votre trajet.</li>
+<li>Votre chemin. Chaque note part seule, à un moment choisi au hasard, et rien ne dit que deux notes viennent de la même auto.</li>
+<li>Le début et la fin d’un trajet : au moins 800 mètres, et jamais à moins de 600 mètres de votre départ, de l’endroit où vous êtes, ni de vos lieux enregistrés (maison, travail, école, amis).</li>
+<li>Votre destination, vos recherches, vos lieux enregistrés.</li>
+</ul>
+<h3>Ce que devient une note</h3>
+<ul>
+<li>Elle reste 30 minutes dans la mémoire du serveur, puis elle disparaît. Elle n’est pas écrite sur un disque.</li>
+<li>Les autres conducteurs voient la vitesse d’une route seulement quand au moins trois notes concordent. Une note seule n’est jamais montrée. Une note n’a pas de propriétaire : le serveur ne peut donc pas savoir si les trois viennent de trois autos.</li>
+<li>Votre adresse internet arrive à l’entreprise du serveur, comme pour tout site web. GPS OS ne la lit pas, ne la garde pas et ne la joint pas à une note.</li>
+</ul>
+<h3>Qui s’en occupe</h3>
+<p>Le serveur serait tenu par Cloudflare, une entreprise américaine : les notes peuvent donc être traitées hors du Québec et du Canada. Rien n’est vendu, ni utilisé pour la publicité, ni pour créer un profil.</p>
+<h3>Vos droits</h3>
+<ul>
+<li><b>Arrêter :</b> coupez ce choix quand vous voulez. Les notes qui attendent encore sont jetées tout de suite.</li>
+<li><b>Voir ou effacer :</b> comme une note ne dit rien sur la personne qui l’a envoyée, nous ne pouvons pas retrouver les vôtres. Elles disparaissent toutes après 30 minutes.</li>
+<li>Si quelque chose ne va pas, vous pouvez porter plainte à la <a href="https://www.cai.gouv.qc.ca/">Commission d’accès à l’information du Québec</a>.</li>
+</ul>
+<h3>Personne responsable des renseignements personnels</h3>
+<p>Responsable de la protection des renseignements personnels, GPS OS<br>Écrivez à <a href="mailto:gpsos.app@gmail.com">gpsos.app@gmail.com</a>. Vous recevez une réponse dans les 30 jours.</p>
+</section>
+</main>
+</body>
+</html>

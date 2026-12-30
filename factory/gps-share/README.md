@@ -1,0 +1,33 @@
+# Shared road speeds (GPS OS): built, not online
+
+- `gps-os/share.js`: the driver's side. `SERVER` is empty, so no choice is shown and nothing is asked or sent.
+- `gps-os/privacy.html`: what drivers are told, in English and French.
+- `worker.mjs`, `wrangler.toml`: the server (Cloudflare Workers, free plan). Not deployed.
+
+## Before it opens
+1. The owner has read `privacy.html` and says yes.
+2. The title and contact of the person in charge are in `privacy.html` (done). The "not open" texts are taken out on the day it opens.
+3. The study below is reread and signed by that person, because notes may be handled outside Québec.
+4. The owner makes a free Cloudflare account (steps below). The workflow `gps-share-server.yml`, started by hand, puts the server online with request logs off. Its address goes into `SERVER`.
+5. A test between two or three known phones, then everyone.
+
+## The account (only the owner can do this)
+1. Make a free account at https://dash.cloudflare.com/sign-up
+2. Open https://dash.cloudflare.com/?to=/:account/api-tokens, press Create Token, choose the template "Edit Cloudflare Workers", limit it to this one account, create it and copy it once.
+3. Save it on GitHub (repository, Settings, Secrets and variables, Actions) as `CLOUDFLARE_API_TOKEN`.
+4. Copy the Account ID from the Cloudflare dashboard and save it the same way as `CLOUDFLARE_ACCOUNT_ID`.
+
+Never put either one in a chat or a file.
+
+Free plan limits (Cloudflare docs, read 2026-12-30): 100,000 requests a day, 13,000 GB-s of object time a day, about 28 hours of one object. That is why one object holds all squares.
+
+## Privacy study, first version
+| Risk | What is done | What is left |
+| --- | --- | --- |
+| Finding where someone lives or works | First and last 800 to 1,400 m never sent; nothing within 600 m of the start, the car or a saved place | A place not saved, passed without stopping, can be in a note |
+| Following one car | No id, each note alone, random wait, 5-minute time | On an empty road at night, neighbouring notes can be guessed to be one car. The server sees each note, other drivers only see roads with 3 notes |
+| Internet address | Not read, not kept, logs off | The server's company sees it while the note travels |
+| Data outside Québec | Only road notes, 30 minutes, memory only | Cloudflare is American |
+| False notes | Exact shape checked, middle value of 3 or more | Many false notes from one place could still paint a false jam. A limit per address would need the server to read the address: change `privacy.html` first |
+
+Location is hard to make anonymous. Treat the notes as personal information until the person in charge decides otherwise.

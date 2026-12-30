@@ -4,7 +4,7 @@
      works without a trip open. During a trip the position on the route is used, which is exact.
    - One drive counts once, however long it stood at the light. A speed is used after two drives around the same hour.
    - It holds seconds and metres, not an average of speeds: that gives the time a road really takes, red lights included.
-   Only this device's own GPS feeds it, never a traffic service. Nothing leaves the device. */
+   Only this device's own GPS feeds it, never a traffic service. This memory never leaves the device. */
 (() => {
 'use strict';
 const S = window.gpsS; if (!S) return;
@@ -56,6 +56,7 @@ function close(now, all) {
   }
 }
 function add(lng, lat, b, m, t, when) {
+  window.gpsShare?.road(lng, lat, b, m, t, when); // off for everyone, see share.js
   let r = null;
   // the piece being driven, also when it is new and not in the memory yet
   const c = cell(lng, lat);

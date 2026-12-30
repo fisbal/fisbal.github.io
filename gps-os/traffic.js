@@ -234,9 +234,10 @@ function keylessTime(r) { // OSRM time, with your learned speeds where you have 
       let hit = 0;
       for (let k = 0; k < n; k++) {
         const f = (k + 0.5) / n, x = p[0] + (q[0] - p[0]) * f, y = p[1] + (q[1] - p[1]) * f, v = window.gpsSpeeds?.at(x, y, brg, d);
-        const ls = v || learned(x, y, d), usual = ls ? null : window.gpsBuses?.at(x, y, brg, +d + gone * 1000); // Montréal: how slow it usually is at the hour the car gets there
+        const now = gone < 1500 ? window.gpsShare?.at(x, y, brg) : null, ls = now || v || learned(x, y, d); // what others tell counts for the next 25 minutes only
+        const usual = ls ? null : window.gpsBuses?.at(x, y, brg, +d + gone * 1000); // Montréal: how slow it usually is at the hour the car gets there
         if (usual) { t += base / n / usual - base / n; }
-        if (ls) { hit = 1; t += dist / n / Math.max(v ? 0.3 : 1.5, Math.min(ls, top)) - base / n; }
+        if (ls) { hit = 1; t += dist / n / Math.max(now || v ? 0.3 : 1.5, Math.min(ls, top)) - base / n; }
       }
       any += hit; gone += base;
     }
@@ -355,10 +356,11 @@ async function plan(from, dest, { quick = false } = {}) {
   const live = !!cfg.key && cfg.keyOk !== false && navigator.onLine;
   const back = r => window.gpsBack?.(r.geometry.coordinates, dest) || 0;
   const own = S.nav && !quick ? Promise.resolve(null) : ownWay(a, b, quick).catch(() => null), t0 = Date.now();
-  const [j, feats, , tb] = await Promise.all([
+  const [j, feats, , , tb] = await Promise.all([
     osrm([a, b], hav(a, b) > FAR ? '' : '&alternatives=3'),
     roadsFor(area, quick ? 1200 : 5000), // a service that does not answer must not hold the route
     window.gpsBuses ? soon(window.gpsBuses.load(area), quick ? 300 : 2500).catch(() => {}) : null,
+    window.gpsShare?.on ? soon(window.gpsShare.load(area), quick ? 800 : 2500).catch(() => {}) : null,
     live ? soon(ttBest(a, b), quick ? 1200 : 8000).catch(() => null) : null
   ]);
   const cands = j.routes.map(r => ({ r, src: 'osrm' }));
