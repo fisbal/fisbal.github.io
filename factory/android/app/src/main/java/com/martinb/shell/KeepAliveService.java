@@ -23,6 +23,7 @@ public class KeepAliveService extends Service {
 
     // Android ends the whole app when a service it promised to show is stopped before it could show itself: leaving the app and coming
     // back within a moment did that (a link, a question of Android's, a quick look elsewhere). So a stop waits for the start. Main thread only.
+    // Never reset the count when the service ends: the end of the old one can arrive after the start of the next one.
     private static int starting = 0;
     private static boolean wanted = false;
 
@@ -82,13 +83,7 @@ public class KeepAliveService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         // Swiped away from recent apps: the user closed it, so let it go.
-        stopSelf();
-    }
-
-    @Override
-    public void onDestroy() {
-        super.onDestroy();
-        starting = 0;
+        stop(this);
     }
 
     @Override
