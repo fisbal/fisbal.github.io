@@ -4,7 +4,7 @@
      asked for one: TomTom's terms want a written agreement for navigation apps. The key box is hidden; five taps on the
      "Live traffic" title open it, for tests.
    - Speeds learned from your own drives, by road, direction, weekday/weekend and hour (speeds.js, stays on this device).
-   - More closures and road works: Ville de Québec, Montréal, British Columbia (roadinfo.js).
+   - More closures and road works: Ville de Québec, Montréal, Ontario, British Columbia (roadinfo.js).
    Every trip gets up to 3 OSRM alternatives (+ TomTom's traffic-optimal path rebuilt on OSRM for turn-by-turn,
    + a Valhalla detour when every option crosses a closure). Each one is timed with traffic and the fastest wins.
    While driving it re-checks every few minutes and switches to a faster route, like Waze/Google. */
@@ -32,13 +32,13 @@ const W = {
     fastest: 'Fastest', slower: m => `+${m} min`, delay: m => `${m} min traffic`, clear: 'traffic clear', works: 'road works', closure: 'closed road avoided', closedOn: 'road closed on this route', closedShort: 'closed', via: 'via',
     head: 'Live traffic', show: 'Show traffic, closures and road works', key: 'TomTom key', keyPh: 'for tests only',
     on: 'Live speeds on every road: ON (TomTom).', bad: 'Live speeds are off: TomTom refused the key saved on this device. Closures, road works and speeds learned from your drives still work.',
-    off: 'Now using: closures and road works (Québec 511, Québec City, Montréal, British Columbia) and speeds learned from your drives.', learned: n => `${n} road spots learned from your drives.`, askTitle: m => `Faster route: save ${m} min`, askClosedT: 'Road closed ahead', rJam: (m, r) => `Heavy traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rSlow: (m, r) => `Slow traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rAcc: r => `Accident or incident ahead${r ? ' on ' + r : ''}.`, rWorks: r => `Road works ahead${r ? ' on ' + r : ''}.`, rClosed: r => `The road ahead is closed${r ? ': ' + r : ''}.`, rBetter: 'Traffic is moving better on another way.',
+    off: 'Now using: closures and road works (Québec 511, Québec City, Montréal, Ontario, British Columbia) and speeds learned from your drives.', learned: n => `${n} road spots learned from your drives.`, askTitle: m => `Faster route: save ${m} min`, askClosedT: 'Road closed ahead', rJam: (m, r) => `Heavy traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rSlow: (m, r) => `Slow traffic ahead${r ? ' on ' + r : ''}${m ? `, about ${m} min of delay` : ''}.`, rAcc: r => `Accident or incident ahead${r ? ' on ' + r : ''}.`, rWorks: r => `Road works ahead${r ? ' on ' + r : ''}.`, rClosed: r => `The road ahead is closed${r ? ': ' + r : ''}.`, rBetter: 'Traffic is moving better on another way.',
     take: 'Take it', keep: 'Keep my route', save: m => `−${m} min`, sayAsk: (why, m) => `${why} Another way saves ${m} minutes. Tap Take it to switch.`, sayClosed: why => `${why} Tap Take it for the detour.`, switched: 'New route set.', kept: 'Keeping your route.', fJam: 'Heavy traffic (stop and go)', fSlow: 'Slow traffic', fOk: 'Traffic moving normally', fClosed: 'Road closed', fPct: n => `Cars are moving at about ${n}% of the usual speed here, right now.`, legend: ['Moving', 'Slow', 'Heavy', 'Closed', 'Tap a coloured road to see what it means.'] },
   fr: { faster: m => `Itinéraire plus rapide trouvé. Vous gagnez ${m} minutes.`, closed: 'Route fermée devant. Recherche d’un détour.', jam: m => `Circulation dense devant, environ ${m} minutes de retard.`,
     fastest: 'Le plus rapide', slower: m => `+${m} min`, delay: m => `${m} min de trafic`, clear: 'circulation fluide', works: 'travaux', closure: 'fermeture évitée', closedOn: 'route fermée sur ce trajet', closedShort: 'fermé', via: 'par',
     head: 'Trafic en direct', show: 'Afficher le trafic, les fermetures et les travaux', key: 'Clé TomTom', keyPh: 'pour les essais seulement',
     on: 'Vitesses en direct sur toutes les routes : ACTIVÉ (TomTom).', bad: 'Vitesses en direct désactivées : TomTom a refusé la clé de cet appareil. Les fermetures, les travaux et les vitesses apprises de vos trajets fonctionnent toujours.',
-    off: 'En ce moment : fermetures et travaux (Québec 511, Ville de Québec, Montréal, Colombie-Britannique) et vitesses apprises de vos trajets.', learned: n => `${n} endroits appris de vos trajets.`, askTitle: m => `Itinéraire plus rapide : ${m} min de moins`, askClosedT: 'Route fermée devant', rJam: (m, r) => `Circulation très dense devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rSlow: (m, r) => `Circulation lente devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rAcc: r => `Accident ou incident devant${r ? ' sur ' + r : ''}.`, rWorks: r => `Travaux devant${r ? ' sur ' + r : ''}.`, rClosed: r => `La route devant est fermée${r ? ' : ' + r : ''}.`, rBetter: 'La circulation est plus fluide par un autre chemin.',
+    off: 'En ce moment : fermetures et travaux (Québec 511, Ville de Québec, Montréal, Ontario, Colombie-Britannique) et vitesses apprises de vos trajets.', learned: n => `${n} endroits appris de vos trajets.`, askTitle: m => `Itinéraire plus rapide : ${m} min de moins`, askClosedT: 'Route fermée devant', rJam: (m, r) => `Circulation très dense devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rSlow: (m, r) => `Circulation lente devant${r ? ' sur ' + r : ''}${m ? `, environ ${m} min de retard` : ''}.`, rAcc: r => `Accident ou incident devant${r ? ' sur ' + r : ''}.`, rWorks: r => `Travaux devant${r ? ' sur ' + r : ''}.`, rClosed: r => `La route devant est fermée${r ? ' : ' + r : ''}.`, rBetter: 'La circulation est plus fluide par un autre chemin.',
     take: 'Je le prends', keep: 'Garder mon trajet', save: m => `−${m} min`, sayAsk: (why, m) => `${why} Un autre chemin vous fait gagner ${m} minutes. Touchez Je le prends pour changer.`, sayClosed: why => `${why} Touchez Je le prends pour le détour.`, switched: 'Nouvel itinéraire.', kept: 'Vous gardez votre trajet.', fJam: 'Circulation très dense (arrêts fréquents)', fSlow: 'Circulation lente', fOk: 'Circulation normale', fClosed: 'Route fermée', fPct: n => `Les autos roulent à environ ${n} % de la vitesse habituelle ici, en ce moment.`, legend: ['Fluide', 'Lent', 'Dense', 'Fermé', 'Touchez une route colorée pour savoir ce que ça veut dire.'] }
 };
 const w = k => (W[String(window.gpsI18n?.lang || navigator.language || 'en').slice(0, 2)] || W.en)[k] ?? W.en[k];
@@ -158,7 +158,7 @@ function nearSeg(p, c) { // the piece of a line next to a point: how far, and wh
 }
 const plainName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\b(rue|avenue|av|boulevard|boul|chemin|place|cote|street|road|highway|hwy|route|de la|de|des|du|d|la|le|les|l|est|ouest|nord|sud)\b/g, ' ').replace(/ +/g, ' ').trim();
 function onStreet(r, p, street) { // does the trip run on a street with this name at this place?
-  const want = plainName(street); if (!want) return false; let best = null, d = 40;
+  const want = plainName(street); if (!want) return false; let best = null, d = 50;
   for (const st of r?.steps || (r?.legs || []).flatMap(l => l.steps || [])) { const c = st.geometry?.coordinates; if (!c || c.length < 2) continue; const x = nearSeg(p, c).d; if (x < d) { d = x; best = st; } }
   return !!best && [best.name, best.ref].some(n => String(n || '').split(';').some(m => plainName(m) === want));
 }
@@ -169,7 +169,7 @@ function hits(coords, feats, r) {
   for (const f of feats) {
     if (!meet(rb, f.box, 0.002)) continue;
     if (f.point) { // only its place is known: the trip must pass there, on that street
-      if (!nearLine(f.coords[0], coords, 25) || !onStreet(r, f.coords[0], f.street)) continue;
+      if (!nearLine(f.coords[0], coords, f.reach || 25) || !onStreet(r, f.coords[0], f.street)) continue;
     } else {
       const len = lineLen(f.coords), pts = sample(f.coords, Math.max(8, Math.min(25, len / 4)));
       let n = 0; for (const p of pts) if (nearLine(p, coords, 18)) n++;
