@@ -276,7 +276,7 @@ function evInfo() { // the line above the list: what is known about "available n
   const E = EV(); if (!E || !T.items.length || !T.items[0].ev) return '';
   const st = E.state(), all = T.items.length, ok = T.items.filter(it => E.live(it)?.s === 'free').length;
   if (T.live) return `<span class="spin"></span> ${L('Checking which are available…', 'Vérification des bornes disponibles…')}`;
-  if (st === 'nokey') return `${L('To see which ones are available right now, add the free TomTom key on this device.', 'Pour voir lesquelles sont disponibles en ce moment, ajoutez la clé TomTom gratuite sur cet appareil.')} <button class="chip" id="evKey">${L('Add the key', 'Ajouter la clé')}</button>`;
+  if (st === 'nokey') return L('Which ones are available right now is not known. Check the network\'s app before you go.', 'On ne sait pas lesquelles sont disponibles en ce moment. Vérifiez dans l’appli du réseau avant de partir.');
   if (st === 'refused') return L('TomTom refused to give the live status with this key. The stations below are right, but not if they are available.', 'TomTom a refusé de donner l\'état en direct avec cette clé. Les stations ci-dessous sont bonnes, mais pas leur disponibilité.');
   if (st === 'offline') return L('No signal: stations from the saved list. Available or not needs a connection.', 'Pas de signal : stations de la liste enregistrée. La disponibilité demande une connexion.');
   if (st === 'spent') return L('This month\'s free live checks are used up. They come back on the 1st.', 'Les vérifications gratuites du mois sont épuisées. Elles reviennent le 1er.');
@@ -514,10 +514,10 @@ function renderOpts() {
     for (const b of o.querySelectorAll('.npSubs [data-v]')) b.addEventListener('click', () => { T.sub = b.dataset.v; renderOpts(); render(); draw(); frame(); });
   } else if (T.cat === 'ev' && EV()) {
     const E = EV(), c = E.cfg; c.fast = T.evFast ?? T.ctx === 'route'; // on a trip, slow plugs are of little use unless asked for
-    o.innerHTML = `<div class="npSubs"><button class="chip ${c.free ? 'on' : ''}" data-e="free">${L('Available now', 'Disponible')}</button><button class="chip ${c.fast ? 'on' : ''}" data-e="fast">${L('Fast only', 'Rapide seulement')}</button>${Object.entries(E.PLUG).filter(([k]) => !/[tw]/.test(k)).map(([k, t]) => `<button class="chip ${c.plug === k ? 'on' : ''}" data-p="${k}">${esc(t)}</button>`).join('')}</div>`;
+    o.innerHTML = `<div class="npSubs">${E.state() === 'nokey' ? '' : `<button class="chip ${c.free ? 'on' : ''}" data-e="free">${L('Available now', 'Disponible')}</button>`}<button class="chip ${c.fast ? 'on' : ''}" data-e="fast">${L('Fast only', 'Rapide seulement')}</button>${Object.entries(E.PLUG).filter(([k]) => !/[tw]/.test(k)).map(([k, t]) => `<button class="chip ${c.plug === k ? 'on' : ''}" data-p="${k}">${esc(t)}</button>`).join('')}</div>`;
     for (const b of o.querySelectorAll('[data-p]')) b.addEventListener('click', () => { E.setPlug(c.plug === b.dataset.p ? 'any' : b.dataset.p); renderOpts(); search(); });
     o.querySelector('[data-e=fast]').addEventListener('click', () => { c.fast = !c.fast; T.evFast = c.fast; renderOpts(); search(); });
-    o.querySelector('[data-e=free]').addEventListener('click', () => { c.free = !c.free; if (c.free && E.state() === 'nokey') { c.free = false; toast(L('Add the free TomTom key first: it tells which stations are available.', 'Ajoutez d\'abord la clé TomTom gratuite : elle dit quelles stations sont disponibles.'), 6000); } renderOpts(); search(); });
+    o.querySelector('[data-e=free]')?.addEventListener('click', () => { c.free = !c.free; renderOpts(); search(); });
   } else o.innerHTML = '';
 }
 
@@ -570,7 +570,6 @@ function where(it) {
 }
 function render() {
   $('npInfo').innerHTML = T.cat === 'driver' ? '' : (T.busy ? `<span class="spin"></span> ` : '') + esc(T.info) + (T.cat === 'ev' && !T.busy ? evInfo() : '') + (T.cat === 'gas' && T.min != null && T.avg - T.min > 0.4 ? ` <b class="save">${L('Cheapest saves', 'Le moins cher économise')} ${money((T.avg - T.min) * T.fill / 100)} ${L('on', 'sur')} ${T.fill} L ${L('vs. average', 'vs la moyenne')}</b>` : '');
-  $('evKey')?.addEventListener('click', e => { e.stopPropagation(); close(); $('layerMenu').hidden = false; $('trafficBox')?.scrollIntoView({ block: 'start' }); $('optTTKey')?.focus(); });
   if (T.cat === 'driver') return;
   const I = visible();
   $('npList').innerHTML = I.map((it, i) => {
