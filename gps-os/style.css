@@ -767,6 +767,7 @@ body.free #freeTrip{display:flex;flex-direction:column;flex:1;min-width:0;text-a
 #freeTrip b{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}#freeTrip span{font-size:13px;color:var(--muted)}
 body.free #hudBar #freeFind{display:grid}
 body.free #hudSpeed{bottom:calc(98px + var(--safe-b))}
+@media (max-width:759px) and (orientation:portrait){body.free:not(.guideOn):not([data-mode=foot]) #hud.looking #hudBack{bottom:calc(174px + var(--safe-b))}} /* above the speed circle, not on it */
 body.free[data-mode=foot] #hudLimit{display:none}
 body:not(.free) #hudBar #freeMode{display:none}
 /* the city guide (guide.js): one-tap basics, and one small card at a time */
