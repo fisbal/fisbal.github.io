@@ -92,6 +92,8 @@ public class MainActivity extends Activity {
     private boolean background = false; // apps.json android.background: keep running out of sight while the page asks (MBKeepAlive)
     private volatile boolean keepAlive = false;
     private volatile String keepTitle = null, keepText = null;
+    private boolean front = false; // the app is on the screen
+    private static long pageGoneAt = 0; // when the page's process last ended by itself (GPS OS)
     private boolean keepOn = false; // keepScreenOn: the screen never sleeps while the app is in front (GPS on the road)
     private GeolocationPermissions.Callback geoCallback;
     private String geoOrigin;
@@ -252,8 +254,8 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         // Leaving the app: a downloaded update installs quietly (Android 12+, after the first confirmed update).
-        // Not while the page keeps running out of sight: installing closes the app (it would end a game table).
-        if (background && keepAlive) return;
+        // Not while the page keeps running out of sight: installing closes the app (it would end a game table, or a trip in GPS OS).
+        if (staying()) return;
         if (updater != null && updater.hasUpdate() && !isChangingConfigurations() && updater.canInstallSilently()) updater.install();
     }
 
@@ -370,7 +372,7 @@ public class MainActivity extends Activity {
         if (local && mail) web.addJavascriptInterface(new MailBridge(web), "MBMail");
         // Apps with a narrator only (mb-config.json voice:true): reads text aloud with the phone's text-to-speech.
         if (local && voice) {
-            voiceBridge = new VoiceBridge(this, web);
+            voiceBridge = new VoiceBridge(this, web, location);
             web.addJavascriptInterface(voiceBridge, "MBVoice");
         }
         // Apps that talk to a smartwatch only (mb-config.json watch:true): a live card the watch copies (WatchBridge.java).
@@ -411,10 +413,15 @@ public class MainActivity extends Activity {
                 return true;
             }
 
-            /** VirusFix OS only: the page's process ended (memory, or PageWatch ended it because it was stuck): open the page in a new one. */
+            /** VirusFix OS and GPS OS: the page's process ended (memory, or PageWatch ended it because it was stuck): open the page in a new one. */
             @Override
             public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
-                if (!antivirus) return false; // Android's own way: the app closes
+                if (!antivirus && !location) return false; // Android's own way: the app closes
+                // GPS OS: a map that closes on the road is worse than one that loads again; the page finds its trip back by
+                // itself. Twice within 20 seconds is no accident any more: then Android closes the app.
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (!antivirus && pageGoneAt != 0 && now - pageGoneAt < 20000) return false;
+                pageGoneAt = now;
                 newPage(view);
                 return true;
             }
@@ -502,7 +509,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** VirusFix OS only: gives up a page whose process ended or can't be ended, and opens a new window with a new page. */
+    /** VirusFix OS and GPS OS: gives up a page whose process ended or can't be ended, and opens a new window with a new page. */
     void newPage(WebView view) {
         if (view != web) return;
         web = null;
@@ -601,7 +608,10 @@ public class MainActivity extends Activity {
             keepText = text;
             runOnUiThread(() -> {
                 if (!on) KeepAliveService.stop(MainActivity.this);
+                else if (location && front) stay(); // a trip: from its start, while Android surely allows it
                 placeUpdateStrip();
+                // the trip ended out of sight: a moment for the last words, then the app rests like any other
+                if (!on && location && !front && web != null) web.postDelayed(() -> { if (!front && !staying()) rest(); }, 20000);
             });
         }
     }
@@ -771,16 +781,32 @@ public class MainActivity extends Activity {
         else moveTaskToBack(true);
     }
 
+    /** The page keeps running out of sight. An app that follows the position (GPS OS on a trip) needs the permission for it. */
+    private boolean staying() {
+        return background && keepAlive && (!location || hasLocationPermission());
+    }
+
+    private void stay() {
+        if (staying()) KeepAliveService.start(this, keepTitle != null ? keepTitle : appName, keepText != null ? keepText : "", location);
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
-        if (voiceBridge != null) voiceBridge.stop();
-        if (background && keepAlive) {
-            // The page keeps running (game table, live links); a foreground service keeps Android from freezing it.
-            // Started here, while the app is still visible, which Android allows.
-            KeepAliveService.start(this, keepTitle != null ? keepTitle : appName, keepText != null ? keepText : "");
+        front = false;
+        if (staying()) {
+            // The page keeps running (game table, live links, a trip in GPS OS behind the music app); a foreground service
+            // keeps Android from freezing it. Started here, while the app is still visible, which Android allows.
+            // On a trip the directions go on too: the voice is not stopped.
+            if (voiceBridge != null && !location) voiceBridge.stop();
+            stay();
             return;
         }
+        rest();
+    }
+
+    private void rest() {
+        if (voiceBridge != null) voiceBridge.stop();
         if (gps != null) gps.front(false);
         if (web != null) { web.onPause(); web.pauseTimers(); }
     }
@@ -799,7 +825,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (background) KeepAliveService.stop(this);
+        front = true;
+        if (location && staying()) stay(); // a trip goes on, in front or not
+        else if (background) KeepAliveService.stop(this);
         if (web != null) { web.resumeTimers(); web.onResume(); relayoutWeb(); }
         if (gps != null) gps.front(true);
         // set again on every return to the app, on the window and on the page view itself, so nothing can drop it

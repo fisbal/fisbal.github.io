@@ -286,7 +286,8 @@
         "voice": true,
         "watch": true,
         "network": true,
-        "camera": true
+        "camera": true,
+        "background": true
       },
       "web": "/gps-os/",
       "code": "https://github.com/fisbal/fisbal.github.io/tree/main/gps-os",

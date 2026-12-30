@@ -368,6 +368,9 @@ def cmd_android(app_id, src, work):
     if app.get("android", {}).get("background"):
         props.update({"mbFgPerm1": "android.permission.FOREGROUND_SERVICE",
                       "mbFgPerm2": "android.permission.FOREGROUND_SERVICE_SPECIAL_USE", "mbFgEnabled": "true"})
+        # GPS OS: what goes on out of sight is a trip, so Android wants the "location" kind of service
+        if app["android"].get("location"):
+            props.update({"mbFgPerm2": "android.permission.FOREGROUND_SERVICE_LOCATION", "mbFgType": "location"})
     # Apps whose page uses the microphone (Table Games OS voice chat): asked when the player first wants to talk.
     if app.get("android", {}).get("microphone"):
         props.update({"mbMicPerm1": "android.permission.RECORD_AUDIO", "mbMicPerm2": "android.permission.MODIFY_AUDIO_SETTINGS"})

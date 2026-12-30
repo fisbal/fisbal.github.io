@@ -14,7 +14,7 @@ import android.os.IBinder;
 /**
  * Keeps an app alive while it is in the background, for apps that set apps.json android.background
  * (Table Games OS: the host's phone runs the game table for everyone, so it must not stop when the
- * host glances at another app). Started only while the page says it needs it (MBKeepAlive.set(true)),
+ * host glances at another app; GPS OS: a trip goes on behind the music app or a phone call). Started only while the page says it needs it (MBKeepAlive.set(true)),
  * and only for as long as the app is out of sight; it shows a quiet notification that brings the app back.
  */
 public class KeepAliveService extends Service {
@@ -27,11 +27,13 @@ public class KeepAliveService extends Service {
     private static int starting = 0;
     private static boolean wanted = false;
 
-    static void start(Context c, String title, String text) {
-        Intent i = new Intent(c, KeepAliveService.class).putExtra("title", title).putExtra("text", text);
+    /** location: the app follows the position (GPS OS). Android then wants a service of the "location" kind. It is started the plain
+     *  way, the app being in front: if Android ever refuses to show it, the app goes on and only rests out of sight. */
+    static void start(Context c, String title, String text, boolean location) {
+        Intent i = new Intent(c, KeepAliveService.class).putExtra("title", title).putExtra("text", text).putExtra("location", location);
         try {
             wanted = true;
-            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
+            if (Build.VERSION.SDK_INT >= 26 && !location) c.startForegroundService(i);
             else c.startService(i);
             starting++;
         } catch (Exception ignored) {
@@ -70,9 +72,13 @@ public class KeepAliveService extends Service {
                 .setOngoing(true)
                 .build();
         try {
-            if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            if (intent != null && intent.getBooleanExtra("location", false)) {
+                if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+                else startForeground(ID, n);
+            } else if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(ID, n);
         } catch (Exception e) {
+            android.util.Log.w("MBShell", "keep alive refused", e);
             stopSelf();
         }
         if (starting > 0) starting--;

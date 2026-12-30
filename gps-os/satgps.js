@@ -3,6 +3,7 @@
    (Huawei) the phone's maker decides what comes back, and it can stay on a Wi-Fi or cell tower guess, hundreds of
    metres off. So the app also listens to the satellite receiver itself:
    - no Google services: always;
+   - any phone: while a trip goes on behind another app;
    - any other phone: only when the normal position has been missing or rough for 20 s, until it is good again.
    The rest of the app sees one position, through the same navigator.geolocation.watchPosition as before.
    Loaded before drivelog.js, so the drive report records what the app really used. */
@@ -47,7 +48,11 @@
   };
 
   function tick() {
-    if (!watch || document.hidden) return;
+    if (!watch) return;
+    if (document.hidden) { // a page out of sight gets no normal position: on a trip behind the music app the satellites give it (away.js)
+      if (!asked && window.gpsAway && window.gpsAway.kept) { st = read(); if (st.fine) { asked = true; B.start(); } }
+      return;
+    }
     const t = now(), weak = t - Math.max(webGood, satAt) > 5000;
     if (weak || !asked) st = read(); // the permission or the switch may have changed; not read while all is well
     if (!asked && st.fine && (!st.google || t - webGood > HELP)) { asked = true; B.start(); }
@@ -56,7 +61,7 @@
   }
   setInterval(tick, 1000);
   // back in front: the wait starts again, the normal position gets its chance first
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { webGood = now(); tick(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) webGood = now(); tick(); });
 
   const row = () => document.getElementById('satRow');
   const need = () => st.coarse && !st.fine ? 'precise' : st.fine && st.gps === false ? 'switch' : '';
