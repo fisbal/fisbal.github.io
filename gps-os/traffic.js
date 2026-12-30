@@ -3,7 +3,7 @@
    - Live speeds on every road: TomTom, only on a device that already holds a key (localStorage, never in the code). Nobody is
      asked for one: TomTom's terms want a written agreement for navigation apps. The key box is hidden; five taps on the
      "Live traffic" title open it, for tests.
-   - Speeds learned from your own drives, by place, weekday/weekend and hour (stays on this device).
+   - Speeds learned from your own drives, by road, direction, weekday/weekend and hour (speeds.js, stays on this device).
    Every trip gets up to 3 OSRM alternatives (+ TomTom's traffic-optimal path rebuilt on OSRM for turn-by-turn,
    + a Valhalla detour when every option crosses a closure). Each one is timed with traffic and the fastest wins.
    While driving it re-checks every few minutes and switches to a faster route, like Waze/Google. */
@@ -147,29 +147,16 @@ function hits(coords, feats) {
   return out;
 }
 
-/* ---------- speeds learned from your own drives (stay on this device) ---------- */
-let learn = store.get('learn', {}), learnDirty = false;
+/* ---------- speeds learned from your own drives (stay on this device) ----------
+   speeds.js learns each road in each direction. The first memory below mixed both directions of a road and the roads beside it:
+   it learns nothing new and only answers where speeds.js knows nothing yet. */
+const learn = store.get('learn', {});
 const cell = (lng, lat) => Math.round(lat * 900) + ':' + Math.round(lng * 650); // ~120 m squares
-const bucket = (d = new Date()) => (d.getDay() % 6 === 0 ? 'e' : 'w') + d.getHours();
 function learned(lng, lat, d) {
   const c = cell(lng, lat), h = d.getHours(), we = d.getDay() % 6 === 0 ? 'e' : 'w';
   for (const hh of [h, (h + 23) % 24, (h + 1) % 24]) { const v = learn[c + '|' + we + hh]; if (v && v[1] >= 3) return v[0]; }
   return null;
 }
-let lastRec = null;
-setInterval(() => {
-  const p = S.pos; if (!p || p === lastRec || p.spd == null || isNaN(p.spd) || (p.acc || 99) > 35) return;
-  lastRec = p;
-  if (!(S.nav || p.spd >= 1.5)) return; // count red lights and queues while driving a route, not a parked phone
-  const k = cell(p.lng, p.lat) + '|' + bucket(), v = learn[k] || [0, 0], n = Math.min(v[1] + 1, 25);
-  learn[k] = [+(v[0] + (p.spd - v[0]) / n).toFixed(2), n]; learnDirty = true;
-}, 3000);
-setInterval(() => {
-  if (!learnDirty) return; learnDirty = false;
-  const keys = Object.keys(learn);
-  if (keys.length > 40000) for (const k of keys) if (learn[k][1] < 2) delete learn[k];
-  store.set('learn', learn);
-}, 30000);
 /* The route server counts every road at 80% of its speed limit (its "speed_reduction"). Too slow in the open:
    100 km/h highways are counted at 80, so Québec to Rimouski came out 40 minutes too long. Open-road steps get the limit back.
    Too fast in town: it counts almost no red lights, stop signs or slow corners. Two real drives (2026-12) took 1.26 and 1.36
@@ -206,8 +193,16 @@ function keylessTime(r) { // OSRM time, with your learned speeds where you have 
     if (!a?.distance) continue;
     for (let i = 0; i < a.distance.length; i++, j++) { // annotation i spans overview points j..j+1
       const dist = a.distance[i], base = a.duration[i], sp = dist / Math.max(base, 0.1), p = pts[Math.min(j, pts.length - 1)];
-      const ls = p ? learned(p[0], p[1], d) : null;
-      if (ls) { any++; t += dist / Math.max(1.5, Math.min(ls, sp * (sp < 15 ? 1.7 : 1.3))) - base; }
+      const q = pts[Math.min(j + 1, pts.length - 1)], top = sp * (sp < 15 ? 1.7 : 1.3); if (!p || !dist) continue;
+      const brg = (Math.atan2((q[0] - p[0]) * Math.cos(p[1] * Math.PI / 180), q[1] - p[1]) * 180 / Math.PI + 360) % 360;
+      const n = Math.max(1, Math.ceil(dist / 50)); // long straight pieces are asked every 50 m
+      let hit = 0;
+      for (let k = 0; k < n; k++) {
+        const f = (k + 0.5) / n, x = p[0] + (q[0] - p[0]) * f, y = p[1] + (q[1] - p[1]) * f, v = window.gpsSpeeds?.at(x, y, brg, d);
+        const ls = v || learned(x, y, d);
+        if (ls) { hit = 1; t += dist / n / Math.max(v ? 0.3 : 1.5, Math.min(ls, top)) - base / n; }
+      }
+      any += hit;
     }
   }
   return { time: t, learned: any };
@@ -626,7 +621,7 @@ document.addEventListener('click', e => { if (e.target.closest?.('#btnGo')) _sta
 /* ---------- settings ---------- */
 function status() {
   const p = $('trafficStatus'); if (!p) return;
-  const n = Object.keys(learn).length;
+  const n = Object.keys(learn).length + (window.gpsSpeeds?.count || 0);
   if (cfg.key && cfg.keyOk === false) { p.textContent = w('bad'); p.className = 'muted small bad'; return; }
   p.className = 'muted small';
   if (cfg.key) { p.textContent = w('on') + (n ? ' ' + w('learned')(n) : ''); return; }
