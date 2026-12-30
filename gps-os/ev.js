@@ -128,7 +128,7 @@ function price(it) {
 const TT = 'https://api.tomtom.com/search/2/', KEEP = 3 * 60e3, MONTH = 2300, AUTO = 1900;
 const ids = new Map(), asked = new Map(), answers = new Map(); // station → TomTom's id, places already searched, id → { t, r }
 let refused = ''; // the key that TomTom said no to
-const key = () => store.get('ttKey', '') || '';
+const key = () => window.gpsRoads?.tomtom === false ? '' : store.get('ttKey', '') || ''; // the switch: roadinfo.js
 const used = () => { const m = new Date().toISOString().slice(0, 7), u = store.get('evUse', null); return u?.m === m ? u.n : 0; };
 const spend = () => store.set('evUse', { m: new Date().toISOString().slice(0, 7), n: used() + 1 });
 const state = () => !navigator.onLine ? 'offline' : !key() ? 'nokey' : refused === key() ? 'refused' : used() >= MONTH ? 'spent' : 'on';
