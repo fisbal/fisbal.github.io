@@ -65,6 +65,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- mbLink -->
         </activity>
         <receiver android:name=".UpdateReceiver" android:exported="false" />
         <!-- VirusFix OS only: compares newly installed apps with the known-malware list, about every 15 minutes. -->

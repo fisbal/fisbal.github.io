@@ -101,6 +101,7 @@ public class MainActivity extends Activity {
     private PermissionRequest camRequest;
     private boolean tvAllowed = false;
     private VoiceBridge voiceBridge;
+    private LinkBridge link; // apps.json android.link: an address of the website that opens this app (Table Games OS)
     private TvBridge tv; // apps.json android.tv: a second page on the TV the phone is connected to (Table Games OS)
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraPhoto;
@@ -136,6 +137,10 @@ public class MainActivity extends Activity {
         microphone = cfg.optBoolean("microphone", false);
         camera = cfg.optBoolean("camera", false);
         tvAllowed = cfg.optBoolean("tv", false);
+        if (local && !cfg.optString("link", "").isEmpty()) {
+            link = new LinkBridge(cfg.optString("link"));
+            if (state == null) link.put(getIntent()); // a window that Android recreates has followed its link already
+        }
         if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         LinearLayout root = new LinearLayout(this);
@@ -360,6 +365,7 @@ public class MainActivity extends Activity {
             PageWatch.start(this, web);
         }
         if (partner != null) web.addJavascriptInterface(partner, "MBPartner");
+        if (link != null) web.addJavascriptInterface(link, "MBLink");
         // Office In 1 only (mb-config.json mail:true): In 1 Mail reads and sends real mail by IMAP/SMTP (app password).
         if (local && mail) web.addJavascriptInterface(new MailBridge(web), "MBMail");
         // Apps with a narrator only (mb-config.json voice:true): reads text aloud with the phone's text-to-speech.
@@ -593,8 +599,10 @@ public class MainActivity extends Activity {
             keepAlive = on;
             keepTitle = title;
             keepText = text;
-            if (!on) KeepAliveService.stop(MainActivity.this);
-            runOnUiThread(MainActivity.this::placeUpdateStrip);
+            runOnUiThread(() -> {
+                if (!on) KeepAliveService.stop(MainActivity.this);
+                placeUpdateStrip();
+            });
         }
     }
 
@@ -781,6 +789,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (link != null && link.put(i) && web != null) web.evaluateJavascript("window.MBLinkTake&&MBLinkTake()", null);
         String w = partner == null ? "" : PartnerBridge.word(i);
         if (w.isEmpty()) return;
         partner.put(w); // it waits here: a page still loading takes it when it is ready
