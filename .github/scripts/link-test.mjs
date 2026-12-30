@@ -61,6 +61,13 @@ try {
   await until('the emulator listens', () => (adb('root'), true));
   await wait(3000);
   adb('wait-for-device');
+  // On a fresh emulated phone Google's own services renew themselves in the middle of the test, and Android then ends every app that used one of
+  // them (exit reason "DEPENDENCY DIED"). The trial copy does not need them; the published app does, for Android's own check of the link.
+  if (!REAL) adb('shell', 'pm', 'disable-user', '--user', '0', 'com.google.android.gms');
+  // half as many dots: a whole table at full size can stop the emulator itself (its software graphics)
+  adb('shell', 'wm', 'size', '540x1200');
+  adb('shell', 'wm', 'density', '210');
+  await wait(2000);
   adb('install', '-r', 'app.apk');
 
   // the filter: this address, and no other of the website
@@ -146,7 +153,7 @@ try {
   adb('shell', 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line');
   adb('shell', 'am', 'set-debug-app', '--persistent', CHROME);
   adb('shell', 'pm', 'grant', CHROME, 'android.permission.POST_NOTIFICATIONS');
-  const [w, h] = adb('shell', 'wm', 'size').match(/(\d+)x(\d+)/).slice(1).map(Number);
+  const [w, h] = adb('shell', 'wm', 'size').match(/(\d+)x(\d+)\s*$/).slice(1).map(Number);
   const inChrome = async (page) => {
     adb('shell', 'am', 'start', '-n', CHROME + '/com.google.android.apps.chrome.Main', '-a', 'android.intent.action.VIEW', '-d', 'http://127.0.0.1:8123' + page);
     adb('forward', 'tcp:9333', 'localabstract:chrome_devtools_remote');
@@ -166,8 +173,10 @@ try {
   say('FAIL ' + e.message + ' · ' + (() => { try { return front(); } catch { return ''; } })());
   try {
     photo('fail');
+    say('How the app ended before: ' + adb('shell', 'dumpsys', 'activity', 'exit-info', PKG).split('\n').filter((l) => /timestamp|reason|description/.test(l)).slice(0, 12).join(' ').slice(0, 1500));
+    say(adb('logcat', '-b', 'crash', '-d').slice(-2500));
     fs.writeFileSync('link-log.txt', adb('logcat', '-d', '-t', '6000'));
-    say(fs.readFileSync('link-log.txt', 'utf8').split('\n').filter((l) => /AndroidRuntime|DEBUG  |ActivityManager|ActivityTaskManager|MBShell/.test(l)).slice(-45).join('\n').slice(-6000));
+    say(fs.readFileSync('link-log.txt', 'utf8').split('\n').filter((l) => /AndroidRuntime|DEBUG  |MBShell|martinb|has died|Killing/.test(l)).slice(-45).join('\n').slice(-6000));
   } catch {}
   process.exitCode = 1;
 }
