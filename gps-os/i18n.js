@@ -128,7 +128,7 @@ const PAGE = {
   'Precision grade appears once your position is found.': 'La précision s’affiche dès que votre position est trouvée.', 'Set my exact spot': 'Placer ma position exacte', 'Remove my spot': 'Retirer ma position',
   'Car': 'Auto', 'Walk': 'À pied', 'Bike': 'Vélo', 'Transit': 'Transport', 'Plane': 'Avion', 'Directions': 'Itinéraire', 'Close': 'Fermer',
   'Map data ©': 'Données de carte ©', 'contributors · Tiles': '(contributeurs) · Tuiles', '· Imagery': '· Images', 'Sentinel-2 cloudless by EOX': 'Sentinel-2 cloudless par EOX', '· Routes': '· Itinéraires', '& Valhalla · Closures and road works': 'et Valhalla · Fermetures et travaux',
-  '(Open Government Licence – British Columbia),': '(Licence du gouvernement ouvert – Colombie-Britannique),',
+  '(Open Government Licence – British Columbia),': '(Licence du gouvernement ouvert – Colombie-Britannique),', '(Open Government Licence – Ontario),': '(Licence du gouvernement ouvert – Ontario),',
   '(CC BY 4.0) · Live traffic © TomTom · Charging stations': '(CC BY 4.0) · Trafic en direct © TomTom · Bornes de recharge', '(CC BY 4.0), US Department of Energy and Natural Resources Canada · Transit': '(CC BY 4.0), département de l’Énergie des États-Unis et Ressources naturelles Canada · Transport en commun', '(MOTIS) · House numbers and outlines': '(MOTIS) · Numéros et contours des maisons',
   ', Données Québec (CC BY 4.0), Statistics Canada, Microsoft · Airports': ', Données Québec (CC BY 4.0), Statistique Canada, Microsoft · Aéroports', '(public domain) · Search': '(domaine public) · Recherche'
 };

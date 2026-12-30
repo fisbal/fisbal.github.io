@@ -1,5 +1,5 @@
 /* GPS OS closures and road works outside the Québec 511 service (traffic.js), all official, free and without a key for the driver:
-   - Ville de Québec (live, twice an hour here) and Ville de Montréal (street permits, daily): the small copy made by
+   - Ville de Québec (live, twice an hour here) and Ville de Montréal (street permits, daily) and Ontario 511 (highways, live): the small copy made by
      factory/gps-roads on the branch "road-closures".
    - British Columbia: DriveBC's Open511 service, asked directly.
    Each one is asked only when the map or the trip is there. What can't be read is left as it was: a road list never holds a trip.
@@ -13,10 +13,10 @@ const L = (en, fr) => window.gpsL ? window.gpsL(en, fr) : en;
 const COMPASS = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
 const T = {
   closed: () => L('Road closed', 'Rue fermée'), alt: () => L('One lane, traffic takes turns', 'Circulation en alternance'), lane: () => L('Lane closed', 'Voie fermée'),
-  barred: () => L('Street closed for works, says the city permit', 'Rue barrée pour travaux, selon le permis de la Ville'), works: () => L('Road works', 'Travaux'), slow: () => L('Incident on the road', 'Incident sur la route')
+  barred: () => L('Street closed for works, says the city permit', 'Rue barrée pour travaux, selon le permis de la Ville'), part: () => L('Part of the highway closed', 'Une partie de l’autoroute fermée'), works: () => L('Road works', 'Travaux'), slow: () => L('Incident on the road', 'Incident sur la route')
 };
 /* one shape for every place: { kind, pen (seconds), id, coords, title, text, src } and, where known:
-   soft = not sure: gone around, never counted in the time, brg = only this way (degrees), point = one place instead of a line, street = only on a street with this name */
+   soft = not sure: gone around, never counted in the time, brg = only this way (degrees), point = one place instead of a line, street = only on a street with this name, reach = how far from the point the road may be (metres) */
 const clock = (d, tz) => { // [day 0-6, minutes] at that place, whatever the clock of the device says
   try { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map(x => [x.type, x.value]));
     return [['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday), +p.hour * 60 + +p.minute]; } catch { return [d.getDay(), d.getHours() * 60 + d.getMinutes()]; }
@@ -32,6 +32,12 @@ function montreal(list, now) {
   return (list || []).filter(x => { const h = x.h ? x.h[day] : 1; return x.s <= now && x.e > now && h && (h === 1 || within(min, h[0], h[1])); })
     // a permit says the street may be closed: worth going around when the other way is close, never called "closed ahead"
     .map(x => ({ kind: x.k === 'barred' ? 'lane' : 'works', pen: x.k === 'barred' ? 480 : 40, id: x.i, coords: [x.c, x.c], point: true, street: x.n, ...(x.k === 'barred' ? { soft: true } : {}), title: T[x.k]() + ' · ' + x.n, text: x.x, src: 'Ville de Montréal' }));
+}
+function ontario(list, now) { // Ontario 511: mostly one point and a direction on a provincial highway
+  const [day, min] = clock(new Date(now), 'America/Toronto'), P = { closed: 3600, maybe: 120, lane: 60, slow: 90, works: 20 };
+  return (list || []).filter(x => P[x.k] && x.s <= now && !(x.e && x.e < now) && (!x.h || x.h[day].some(([a, b]) => min >= a && min < b)))
+    .map(x => ({ kind: x.k === 'closed' ? 'closed' : x.k === 'maybe' || x.k === 'lane' ? 'lane' : 'works', pen: P[x.k], id: x.i, coords: x.c.length > 1 ? x.c : [x.c[0], x.c[0]], ...(x.c.length > 1 ? {} : { point: true, street: x.n, reach: 45 }), ...(x.w == null ? {} : { brg: x.w }), ...(x.k === 'maybe' ? { soft: true } : {}),
+      title: T[x.k === 'maybe' ? 'part' : x.k]() + ' · ' + x.n, text: x.x, src: 'Ontario 511' }));
 }
 const to24 = (h, m, ap) => (+h % 12 + (/p/i.test(ap) ? 12 : 0)) * 60 + +m;
 const WEEK = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -82,6 +88,7 @@ function britishColumbia(events, now) {
 const PLACES = [
   { id: 'qc', box: [-71.62, 46.70, -71.10, 47.00], from: 'copy', make: quebecCity },
   { id: 'mtl', box: [-73.99, 45.39, -73.46, 45.72], from: 'copy', make: montreal },
+  { id: 'on', box: [-95.2, 41.6, -74.3, 56.9], from: 'copy', make: ontario },
   { id: 'bc', box: [-139.1, 48.2, -114.0, 60.0], from: 'bc', make: britishColumbia }
 ];
 const src = { copy: { every: 6 * 60e3, old: 864e5, t: 0, v: null }, bc: { every: 8 * 60e3, old: 6 * 36e5, t: 0, v: null } };
@@ -93,7 +100,7 @@ function read(k) {
   return s.busy = (async () => {
     const r = await fetch(k === 'copy' ? COPY : BC, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error(k + ' ' + r.status);
     const j = await r.json(), was = s.v || {};
-    if (k === 'copy') { s.v = { qc: j.qc || was.qc, mtl: j.mtl || was.mtl }; if (typeof j.tomtom === 'boolean') tomtom(j.tomtom); if (Date.now() - j.t > s.old) s.v = { mtl: s.v.mtl }; }
+    if (k === 'copy') { s.v = { qc: j.qc || was.qc, mtl: j.mtl || was.mtl, on: Date.now() - j.t < 4 * 36e5 ? j.on || was.on : null } /* accidents of this morning are no news */; if (typeof j.tomtom === 'boolean') tomtom(j.tomtom); if (Date.now() - j.t > s.old) s.v = { mtl: s.v.mtl }; }
     else if (Array.isArray(j.events)) s.v = { bc: j.events }; else throw new Error('bc: not the list expected');
     s.t = Date.now();
   })().catch(e => console.warn('road closures:', e.message)).finally(() => { s.busy = null; });
@@ -117,5 +124,5 @@ function tomtom(v) { if (v === on) return; on = v; store.set('ttAllowed', v); wi
 const look = () => { if (store.get('ttKey', '')) { src.copy.t = 0; read('copy'); } };
 setTimeout(look, 1500); setInterval(look, 30 * 60e3);
 
-window.gpsRoads = { load, feats, get tomtom() { return on; }, _t: { quebecCity, montreal, britishColumbia, bcNow, workDay, tomtom, src } };
+window.gpsRoads = { load, feats, get tomtom() { return on; }, _t: { quebecCity, montreal, ontario, britishColumbia, bcNow, workDay, tomtom, src } };
 })();
