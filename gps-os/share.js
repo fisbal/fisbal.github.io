@@ -1,6 +1,7 @@
 /* GPS OS shared road speeds: drivers who choose it tell each other how fast the roads go, for places no traffic service covers.
-   OFF FOR EVERYONE: with SERVER empty nothing is shown, nothing is asked and nothing is sent. It is only filled in once the owner of the
-   app has seen the privacy page (privacy.html) and said yes.
+   NOT OPEN: while OPEN is false nothing is shown, asked or sent, except on a phone chosen for the test: five taps on the title "Drive
+   report" in the settings show the choice there (five more taps hide it and turn it off). OPEN becomes true only when the owner of the
+   app says yes.
    Even then it stays off on each device until its driver turns it on. What leaves the device is one small note at a time:
      {"v":1,"p":[-71.2437,46.8012],"d":90,"s":45,"t":29870150}
      p = a place on the road, d = the way the road runs there (to 10°), s = speed (to 5 km/h), t = minutes, to 5 minutes
@@ -9,13 +10,13 @@
    - Notes wait in memory only. A trip that ends, or the app closing, throws them away. */
 (() => {
 'use strict';
-const SERVER = '';
+const SERVER = 'https://gps-os-roads.gpsos-app.workers.dev', OPEN = false;
 const PIECE = 400, HIDE = 800, EXTRA = 600, AROUND = 600, GAP = 180e3; // metres, metres, metres at random, metres, ms
 const S = window.gpsS; if (!S) return;
 const store = { get(k, d) { try { const v = localStorage.getItem('gpsos.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('gpsos.' + k, JSON.stringify(v)); } catch {} } };
 const L = (en, fr) => window.gpsL ? window.gpsL(en, fr) : en;
-let server = SERVER, on = store.get('share', false) === true, sent = 0;
-const ready = () => !!server, sharing = () => ready() && on;
+let server = SERVER, test = store.get('sharetest', false) === true, on = store.get('share', false) === true, sent = 0, failed = 0;
+const ready = () => !!server && (OPEN || test), sharing = () => ready() && on;
 const far = (a, b) => Math.hypot((a[0] - b[0]) * Math.cos(a[1] * Math.PI / 180) * 111320, (a[1] - b[1]) * 110540);
 const apart = (a, b) => Math.abs((a - b + 540) % 360 - 180);
 let trip = null, soon = [];
@@ -44,7 +45,8 @@ function road(lng, lat, d, m, t, now) {
   });
 }
 async function send(n) { // a plain note: no cookie, no address of the page
-  try { await fetch(server + '/note', { method: 'POST', body: JSON.stringify(n), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(10000) }); sent++; } catch {}
+  try { const r = await fetch(server + '/note', { method: 'POST', body: JSON.stringify(n), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(10000) }); if (r.ok) sent++; else failed++; } catch { failed++; }
+  if (!OPEN) count();
 }
 function tick(now = Date.now()) {
   if (!sharing()) { soon = []; drop(); return; }
@@ -77,21 +79,35 @@ function at(lng, lat, d) { // metres per second told by others in the last minut
 }
 
 /* ---------- the choice, in the settings ---------- */
+function count() { // on a test phone only: does it work?
+  const el = document.getElementById('shareCount'); if (!el) return; let roads = 0; for (const t of tiles.values()) if (Date.now() - t.t < 6e5) roads += t.v.length;
+  el.textContent = L(`Test: ${sent} notes sent, ${soon.length + (trip?.wait.length || 0)} waiting, ${failed} failed, ${roads} road speeds received.`, `Essai : ${sent} notes envoyées, ${soon.length + (trip?.wait.length || 0)} en attente, ${failed} échouées, ${roads} vitesses de routes reçues.`);
+}
 function dress() {
   let box = document.getElementById('shareBox'); if (!ready()) { box?.remove(); return; }
   if (!box) {
     const at = document.getElementById('btnInstall'); if (!at) return;
     box = document.createElement('div'); box.id = 'shareBox'; at.before(box);
-    box.innerHTML = '<h3></h3><label class="row"><input type="checkbox" id="optShare"> <span></span></label><p class="muted"></p><a class="muted" target="_blank" rel="noopener"></a>';
+    box.innerHTML = '<h3></h3><label class="row"><input type="checkbox" id="optShare"> <span></span></label><p class="muted"></p><a class="muted" target="_blank" rel="noopener"></a><p class="muted" id="shareCount"></p>';
     box.querySelector('input').addEventListener('change', e => set(e.target.checked));
   }
   box.querySelector('h3').textContent = L('Share road speeds', 'Partager la vitesse des routes');
   box.querySelector('span').textContent = L('Help other drivers, without my name or my trip', 'Aider les autres conducteurs, sans mon nom ni mon trajet');
   box.querySelector('p').textContent = L('Sends only: a place on the road, its direction, the speed and the time to 5 minutes. Never the start or the end of a trip. You also get the speeds of the others.', 'Envoie seulement : un endroit sur la route, son sens, la vitesse et l’heure à 5 minutes près. Jamais le début ni la fin d’un trajet. Vous recevez aussi les vitesses des autres.');
   const a = box.querySelector('a'); a.textContent = L('Read exactly what is sent', 'Lire exactement ce qui est envoyé'); a.href = 'privacy.html';
+  if (!OPEN) count();
   box.querySelector('input').checked = on;
 }
 function set(v) { on = v === true; store.set('share', on); if (!on) { soon = []; drop(); tiles.clear(); } dress(); }
+if (!OPEN) {
+  let n = 0, last = 0; // five quick taps on the title "Drive report"
+  document.getElementById('btnDriveLog')?.parentElement?.addEventListener('click', e => {
+    if (e.target.tagName !== 'H3' || e.target !== [...e.currentTarget.querySelectorAll('h3')].find(h => h.nextElementSibling?.nextElementSibling?.id === 'btnDriveLog')) return;
+    n = Date.now() - last < 1200 ? n + 1 : 1; last = Date.now(); if (n < 5) return; n = 0;
+    test = !test; store.set('sharetest', test); set(false); if (test) document.getElementById('shareBox')?.scrollIntoView({ block: 'center' });
+  });
+  setInterval(() => { if (test && document.getElementById('shareCount')?.offsetParent) count(); }, 3000);
+}
 dress(); new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
-window.gpsShare = { road, load, at, set, get on() { return sharing(); }, _t: { note, tick, get soon() { return soon; }, get trip() { return trip; }, get sent() { return sent; }, server: u => { server = u; dress(); } } };
+window.gpsShare = { road, load, at, set, get on() { return sharing(); }, _t: { note, tick, get soon() { return soon; }, get trip() { return trip; }, get sent() { return sent; }, server: u => { server = u; test = !!u; dress(); } } };
 })();
