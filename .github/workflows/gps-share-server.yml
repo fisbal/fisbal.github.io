@@ -1,0 +1,21 @@
+name: GPS OS sharing server (by hand only)
+
+# Puts factory/gps-share/worker.mjs online on the owner's own free Cloudflare account. Nothing uses it before its address is written in
+# gps-os/share.js. Started by hand only, after the steps in factory/gps-share/README.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: factory/gps-share

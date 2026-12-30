@@ -1,0 +1,16 @@
+# Not deployed. Logs stay off: the request logs of a server hold internet addresses.
+name = "gps-os-roads"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "ROADS"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
