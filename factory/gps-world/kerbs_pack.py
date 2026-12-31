@@ -129,6 +129,7 @@ def meet(res, G, C, last=False): # last: with the finished edges, bigger steps t
     def edge(i, end, right): a = res[i][2 if right == (end == 0) else 1]; return a[0] if end == 0 else a[-1]
     def far(i, end): return res[i][4][0 if end == 0 else -1]
     for q in N.values():
+        if last: k = [b for b in q if C[b[0]] in CLS]; q = k if len(k) > 1 else q # a small side street changes nothing for the main one
         if len(q) < 2 or len(q) > 3 or len({C[i] for i, _, _ in q}) > 1 or any(far(i, e) for i, e, _ in q): continue
         for a in q:
             o = [b for b in q if b is not a]
