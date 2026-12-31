@@ -1926,7 +1926,7 @@ async function startNav() {
   if (!S.pos) { startLocation(); toast(gpsL('Waiting for your position to start…', 'En attente de votre position pour partir…')); }
   keepRoute(S.route?.src, S.route?.dest);
   HERE.length = 0; S.rrFail = 0;
-  S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; S.routeIdx = null; S.parkAt = null; S.parkT = Date.now();
+  S.nav = true; S.follow = true; S.stepIdx = 1; S.spoken = {}; TOLD.length = 0; S.routeIdx = null; S.parkAt = null; S.parkT = Date.now();
   saveTrip();
   document.body.classList.add('nav'); $('banner').hidden = !!window.gpsHud; $('btnGo').textContent = gpsL('Stop', 'Arrêter');
   $('sheet').classList.add('min');
@@ -2013,7 +2013,7 @@ function arrivedCheck(me, r) {
   const timed = !bySched() && S.mode !== 'plane';
   const done = dD < 30 || timed && ((dD < 150 && still >= 30 && offRoad) || (dD < 120 && still >= 90) || (dD < 300 && still >= 180));
   if (!done) return false;
-  const door = !r.trip && window.gpsHouses?.arriveText(), t = (window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived') + (door ? '. ' + door : ''); say(t); toast(t, door ? 8000 : 5000);
+  const door = !r.trip && window.gpsHouses?.arriveText(), t = (window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived') + (door ? '. ' + door : ''); say(door && toldTurn(r.steps.at(-1).maneuver.location)?.now ? t.slice(0, t.length - door.length - 2) : t); toast(t, door ? 8000 : 5000); // the house was named a moment ago
   S.parkAt = null; endRoute(); return true;
 }
 /* Always ready before you need it: besides the route, the app keeps the other routes it found (up to 2) and,
@@ -2127,23 +2127,30 @@ function navTick() {
     const skip = nth ? (I0 => I0 ? I0.t('skip')(nth, isExit) : `Not the first ${isExit ? 'exit' : 'street'}: take the ${['', '', 'second', 'third', 'fourth'][nth]} one`)(window.gpsI18n) : '';
     S.toStep = { d, secs, skip };
     showStep(d);
-    // Spoken reminders: about 2 minutes before, about 1 minute before, then close (400 m) and at the turn.
-    const I = window.gpsI18n, inTxt = (w, t) => I ? I.t('in')(w, t) : `In ${w}, ${t}`;
+    // Spoken: each turn at most three times, twice in town (Martin, 2026-12-31: "repeats too much, gives headache"):
+    // far (a long road only: about 2 minutes before), near (about 20 s before, with the streets not to take), at the turn.
+    // The card on the screen counts down in between. Going straight on is said once.
+    const I = window.gpsI18n, inTxt = (w, t) => I ? I.t('in')(w, t) : `In ${w}, ${t}`, words = stepText(step).replace(/\s*;\s*/g, ', ');
     // said by voice.js, maybe a few seconds later: the words are made again then, with the distance left, or dropped if this turn is behind
+    if (S.mode === 'car') MD[0] = Math.max(60, v * 4.5); // on a highway 60 m is gone before the sentence has begun
     const at = S.stepIdx, tell = (key, make) => { if (S.spoken[at + key]) return;
-      const how = { turn: true, now: key === 'now', id: (key === 'now' ? 'now ' : 'soon ') + stepText(step), loc: step.maneuver.location };
+      const loc = step.maneuver.location, how = { turn: true, now: key === 'now', id: (key === 'now' ? 'now ' : 'soon ') + stepText(step), loc };
       if (wasHere(how.id, how.loc)) return; // a new route from the same spot, the same turn: already said
       S.spoken[at + key] = 1;
-      say(() => { if (S.route !== r || S.stepIdx !== at) return ''; const left = hav([S.pos.lng, S.pos.lat], step.maneuver.location); return key !== 'now' && left < MD[0] ? '' : make(left); }, false, how, make(d)); };
+      const old = toldTurn(loc); if (old && old.words === words && (old[key] || key === 'far' && old.near)) return; // the route was planned again: same turn, already said
+      say(() => { if (S.route !== r || S.stepIdx !== at) return ''; const left = hav([S.pos.lng, S.pos.lat], loc); if (key !== 'now' && left < MD[0]) return '';
+        const t = make(left), o = toldTurn(loc, words); if (t) o[key] = Date.now(); return t; }, false, how, make(d)); };
     const sx = skip ? '. ' + skip : '';
     // at the end: which side of the street the house is on, and its number (houses.js)
-    const door = step.maneuver.type === 'arrive' && !step.stop && !r.trip && window.gpsHouses?.arriveText() || '', dx = door ? '. ' + door : '';
-    if (d < MD[0]) tell('now', () => door || stepText(step));
-    else if (d < MD[1] && secs > 25) tell('soon', d => inTxt(fmtDist(d), stepText(step)) + sx + dx);
-    else if (d < MD[1]) { S.spoken[S.stepIdx + 'soon'] = 1; tell('last', d => inTxt(fmtDist(d), stepText(step)) + sx + dx); }
-    else if (S.mode === 'plane') { /* flights: the progress card speaks, not turn reminders */ }
-    else if (secs <= 65) tell('1min', d => inTxt(I ? I.t('min')(1) : 'one minute', stepText(step)) + ` (${fmtDist(d)})` + sx);
-    else if (secs <= 125 && d > 1500) tell('2min', () => inTxt(I ? I.t('min')(2) : '2 minutes', stepText(step)));
+    const last = step.maneuver.type === 'arrive' && !step.stop && !r.trip, door = last && window.gpsHouses?.arriveText() || '', dx = door ? '. ' + door : '';
+    const car = S.mode === 'car', near = car ? Math.min(700, Math.max(200, v * 22)) : MD[1], told = toldTurn(step.maneuver.location);
+    const ahead = car && !last && (step.maneuver.type === 'new name' || step.maneuver.type === 'merge' || /^(continue|notification)$/.test(step.maneuver.type) && /^(straight)?$/.test(step.maneuver.modifier || ''));
+    if (d < MD[0]) { // the reminder has just been said: that was enough. Same for the end of the trip, "you have arrived" comes next
+      if (told?.near && (ahead || last && !door || Date.now() - told.near < 9000)) S.spoken[at + 'now'] = 1; else tell('now', () => door || words); }
+    else if (d < near) { if (!car || d > MD[0] + v * 3) tell('near', d => inTxt(fmtDist(d), words) + sx + dx); } // too close for both: the turn itself is said
+    else if (S.mode === 'plane' || ahead) { /* flights: the progress card speaks, not turn reminders */ }
+    else if (secs <= 125 && d > 1500) tell('far', () => inTxt(I ? I.t('min')(secs < 90 ? 1 : 2) : secs < 90 ? 'one minute' : '2 minutes', words));
+    else if (secs <= 65 && d > 1000) tell('far', () => inTxt(I ? I.t('min')(1) : 'one minute', words));
   }
   if (S.pos.est) return; // a guessed position says nothing about leaving the route
   const off = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates);
@@ -2168,7 +2175,7 @@ function navTick() {
   if (S.offCount >= 2 && !nearEnd && !r.stop && useBackup(me)) { markHere('reroute'); return; }
   if (S.offCount >= 2 && !nearEnd && !atStop && Date.now() - S.lastReroute > (slow ? Math.min(60000, wait * 2 ** (S.rrFail || 0)) : wait)) {
     if (against) S.wrongTry = (S.wrongTry || 0) + 1;
-    S.lastReroute = Date.now(); S.offCount = 0; { const t = (refusing(r.dest)?.n || 0) > 1 ? gpsL('OK, going your way', 'D’accord, on suit votre chemin') : window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t); }
+    S.lastReroute = Date.now(); S.offCount = 0; { const t = (refusing(r.dest)?.n || 0) > 1 ? gpsL('OK, going your way', 'D’accord, on suit votre chemin') : window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t, false, { turn: true }); }
     if (r.stop) r.stop.miss = (r.stop.miss || 0) + 1;
     markHere('reroute');
     routeTo(r.dest, true).then(ok => {
@@ -2177,6 +2184,13 @@ function navTick() {
       S.rrFail = 0; S.stepIdx = 1; S.spoken = {}; showStep();
     });
   }
+}
+/* What was said about a turn, by where it is, so that a new plan of the same trip doesn't say it all again (4 minutes). */
+const TOLD = [];
+function toldTurn(loc, words) {
+  for (let i = TOLD.length - 1; i >= 0; i--) if (Date.now() - TOLD[i].t > 240e3) TOLD.splice(i, 1);
+  let o = TOLD.find(x => hav(x.loc, loc) < 25 && (words == null || x.words === words)); if (!o && words != null) TOLD.push(o = { loc, words });
+  if (o && words != null) o.t = Date.now(); return o;
 }
 /* What was already said or done at this very place. Stuck in traffic, at a light or parked, nothing is said twice, whatever
    asks for it. An entry is forgotten once the car is really away from there: two fixes in a row farther than `far` metres
@@ -2202,7 +2216,7 @@ function say(text, force, how, shown) {
   window.gpsWatch?.alert(shown || text); // the same words on your watch, with a buzz
   if (!S.voice) return markHere(id, mark);
   // marked when it is really said: a sentence dropped while waiting its turn was not heard
-  gpsVoice.say(() => { if (wasHere(id, loc, mark.by)) return ''; const t = typeof text === 'function' ? text() : text; if (t) markHere(id, mark); return t; }, how);
+  gpsVoice.say(() => { if (wasHere(id, loc, mark.by)) return ''; const t = typeof text === 'function' ? text() : text; if (t) markHere(id, mark); return t; }, { ...how, size: String(shown || text).length });
 }
 gpsVoice.use({
   speak(text, done) {

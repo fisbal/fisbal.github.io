@@ -15,7 +15,7 @@ const P = {
   fr: { name: 'Français', tts: 'fr-CA',
     turn: { left: 'Tournez à gauche', right: 'Tournez à droite', 'slight left': 'Tournez légèrement à gauche', 'slight right': 'Tournez légèrement à droite', 'sharp left': 'Tournez franchement à gauche', 'sharp right': 'Tournez franchement à droite', straight: 'Continuez tout droit', uturn: 'Faites demi-tour' },
     side: { left: 'à gauche', right: 'à droite' }, onto: r => ` sur ${r}`, on: r => ` sur ${r}`,
-    head: (d, on) => `Dirigez-vous vers le ${d}${on}`, dirs: ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'],
+    head: (d, on) => `Dirigez-vous vers ${/^[eo]/.test(d) ? "l’" : "le "}${d}${on}`, dirs: ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'],
     arrive: 'Vous arrivez à destination', arrived: 'Vous êtes arrivé', rerouting: 'Recalcul de l’itinéraire',
     roundabout: (n, o) => `Au rond-point, prenez la sortie ${n}${o}`, merge: o => `Insérez-vous${o}`, ramp: o => `Prenez la bretelle${o}`, exit: o => `Prenez la sortie${o}`,
     fork: (s, o) => `À l’embranchement, restez ${s}${o}`, endroad: (t, o) => `Au bout de la route, ${t.toLowerCase()}${o}`, cont: o => `Continuez${o}`, in: (d, t) => `Dans ${d}, ${t.charAt(0).toLowerCase() + t.slice(1)}`, min: n => n === 1 ? 'une minute' : n + ' minutes', skip: (n, x) => x ? `Pas la première sortie : prenez la ${['', '', 'deuxième', 'troisième', 'quatrième'][n]}` : `Pas la première rue : la ${['', '', 'deuxième', 'troisième', 'quatrième'][n]}`,
