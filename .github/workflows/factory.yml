@@ -259,13 +259,20 @@ jobs:
           VIRUSFIX_KEY: ${{ contains(fromJSON(needs.plan.outputs.apps), 'virusfix') && secrets.VIRUSFIX_KEY || '' }}
         run: |
           python3 - <<'PY'
-          import json, os, glob, subprocess, datetime, sys
+          import json, os, glob, subprocess, datetime, sys, time
           sys.path.insert(0, "factory")
           from sign_update import sign
           apps = {a["id"]: a for a in json.load(open("apps.json"))["apps"]}
           prints = json.loads(os.environ["PRINTS"])
           today = datetime.date.today().isoformat()
-          failed = []
+          failed, unpublished = [], []
+          # GitHub answers HTTP 500 now and then. --clobber removes the old files first, so giving up after one error
+          # leaves an app with nothing to download (twice on 2026-12-31): try again, and never let one app stop the others.
+          def gh(*args):
+              for wait in (5, 15, 45, 90, 0):
+                  if subprocess.run(["gh", *args]).returncode == 0: return True
+                  if wait: print("::notice::GitHub error, again in", wait, "s:", *args[:3], flush=True); time.sleep(wait)
+              return False
           for app_id in json.loads(os.environ["APPS"]):
               a = apps[app_id]
               files = glob.glob(f"art/apk-{app_id}/*.apk") + glob.glob(f"art/exe-{app_id}/*.exe") + glob.glob(f"art/dmg-{app_id}/*.dmg")
@@ -284,9 +291,9 @@ jobs:
                        + (f"fingerprint: {prints.get(app_id,'')}\n" if complete else "Build incomplet, nouvel essai au prochain passage.\n"))
               exists = subprocess.run(["gh", "release", "view", tag], capture_output=True).returncode == 0
               if exists:
-                  subprocess.run(["gh", "release", "edit", tag, "--title", f"{shown} — dernière version", "--notes", notes, "--latest=false"], check=True)
+                  ok = gh("release", "edit", tag, "--title", f"{shown} — dernière version", "--notes", notes, "--latest=false")
               else:
-                  subprocess.run(["gh", "release", "create", tag, "--title", f"{shown} — dernière version", "--notes", notes, "--target", "main", "--latest=false"], check=True)
+                  ok = gh("release", "create", tag, "--title", f"{shown} — dernière version", "--notes", notes, "--target", "main", "--latest=false")
               if complete:
                   # update.json: what installed apps read to update themselves (build = this run's number).
                   base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}/"
@@ -310,8 +317,11 @@ jobs:
                   for f in [f for f in files if not f.endswith("update.json")]:
                       dst = os.path.join("old", os.path.basename(f).replace(a["file"], a["oldFile"], 1))
                       shutil.copy2(f, dst); files.append(dst)
-              subprocess.run(["gh", "release", "upload", tag, "--clobber", *files], check=True)
+              if not (ok and gh("release", "upload", tag, "--clobber", *files)):
+                  unpublished.append(app_id); print("::error::not published:", tag, flush=True); continue
               print("published", tag, [os.path.basename(f) for f in files])
           if failed:
               print("::warning::Incomplete builds:", failed)
+          if unpublished:
+              sys.exit("Not published, re-run this job: " + ", ".join(unpublished))
           PY
