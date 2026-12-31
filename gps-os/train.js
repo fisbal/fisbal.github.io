@@ -234,9 +234,20 @@ function tracks() {
 map.on('style.load', () => setTimeout(tracks, 60)); if (map.isStyleLoaded?.()) tracks(); else map.once('load', tracks);
 addEventListener('gps-perf', tracks);
 
+/* ---------- somebody else's train (trains.js): the same track following, on a path of its own ---------- */
+function other(at, hdg, ahead) { // null: no track there, or its piece of map is still on its way
+  const mine = P; P = null;
+  try { const q = find(at, hdg, 90); if (!q) return null; lay(q.l, q.m, q.dir); const all = extend(P.fw, ahead); build(); P.all = all; P.s = P.cum[P.nb]; P.i = P.nb; return P; } finally { P = mine; }
+}
+// where its cars are now, d metres further along that path, and which of them are under a road bridge
+function otherPose(Q, d, cars) {
+  const mine = P; P = Q;
+  try { Q.s = Math.min(Q.cum[Q.cum.length - 1], Q.cum[Q.nb] + d); const h = put(Q.s, Q.nb); Q.i = h.i; const at = pose(h.pt[0], h.pt[1], h.brg, cars); return { pt: h.pt, brg: h.brg, at, low: hidden(h.pt[0], h.pt[1], h.brg, cars, at) }; } finally { P = mine; }
+}
+
 /* ---------- are you on a train now? ---------- */
 const riding = () => S.nav && (S.mode === 'train' || S.mode === 'transit') && window.gpsModes?.riding?.() === 'train';
 const aboard = () => (S.mode === 'train' && S.free && !S.nav) || !!riding();
 const isTrain = () => aboard() || (S.mode === 'train' && !S.nav); // the marker is a train
-window.gpsTrain = { aboard, isTrain, match, pose, hidden, height, card, next, stations, reset: () => { P = null; avg.v = 0; avg.t = 0; }, hide: () => { box.hidden = true; shown = []; box.textContent = ''; }, get path() { return P; }, get wake() { return wake; }, tiles: T, read };
+window.gpsTrain = { aboard, isTrain, other, otherPose, match, pose, hidden, height, card, next, stations, reset: () => { P = null; avg.v = 0; avg.t = 0; }, hide: () => { box.hidden = true; shown = []; box.textContent = ''; }, get path() { return P; }, get wake() { return wake; }, tiles: T, read };
 })();
