@@ -5,6 +5,8 @@
      https://transitous.org. Up to 5 trips with real-time delays where agencies publish them, leave-now / depart-at /
      arrive-by, coloured lines as the agencies paint them, stops, platforms, and guidance: walk to the stop, board,
      "3 stops left", "get off at the next stop", transfers.
+   - Train: the same planner, only the trips with a train in them (VIA, exo, GO, Amtrak… as the agencies publish them).
+     On board, train.js puts a 3D train on the real track.
    - Plane: nearest airports with scheduled flights (OurAirports, public domain), the great-circle flight path,
      flight time, door-to-door time (drive to the airport, airport time, flight, drive from the airport),
      and an in-flight tracker from the phone's GPS (works in airplane mode). No booking, no prices.
@@ -50,10 +52,10 @@ const DEF = { metro: '#0b7a3e', tram: '#c4122f', ferry: '#0a6ea8', plane: '#2b6c
 const legColor = l => hexOk(l.routeColor) && !/^(ffffff|000000)$/i.test(l.routeColor) ? '#' + l.routeColor : DEF[kindOf(l.mode)] || '#0a5cff';
 const legText = l => hexOk(l.routeTextColor) ? '#' + l.routeTextColor : '#fff';
 const lineName = l => l.routeShortName || l.displayName || l.tripShortName || l.routeLongName || modeWord(kindOf(l.mode));
-function badge(l, big) {
-  const k = kindOf(l.mode);
+function badge(l, big, hud) {
+  const k = kindOf(l.mode), slim = hud && lineName(l).length > 4; // a long name (VIA 25) needs the room of the little picture
   if (k === 'walk') return `<span class="tBadge walk">${ICON.walk}${big ? '' : `<small>${Math.max(1, Math.round(l.duration / 60))}</small>`}</span>`;
-  return `<span class="tBadge" style="background:${legColor(l)};color:${legText(l)}">${ICON[k] || ICON.bus}<b>${esc(lineName(l))}</b></span>`;
+  return `<span class="tBadge${slim ? ' slim' : ''}" style="background:${legColor(l)};color:${legText(l)}">${slim ? '' : ICON[k] || ICON.bus}<b>${esc(lineName(l))}</b></span>`;
 }
 
 /* ---------- Google polyline (any precision) ---------- */
@@ -73,11 +75,14 @@ const geomOf = g => g?.points ? decode(g.points, g.precision || 6) : [];
 /* ---------- map layers: walking dots, coloured transit lines, stops, flight arc, airports ---------- */
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 let data = empty();
+// the airliner of Sky Control seen from above (models/plane-top.png); a drawn plane until it is loaded
+const planePic = new Image(); planePic.onload = () => { try { if (map.hasImage('gpsos-plane')) map.updateImage('gpsos-plane', planeImage()); } catch {} }; planePic.src = 'models/plane-top.png';
 function planeImage() {
-  const n = 64, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d');
+  const n = 128, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d');
+  if (planePic.complete && planePic.naturalWidth) { g.drawImage(planePic, 0, 0, n, n); return g.getImageData(0, 0, n, n); }
   const p = new Path2D('M21 15.5v-1.8l-7.6-4.8V4a1.4 1.4 0 0 0-2.8 0v4.9L3 13.7v1.8l7.6-2.3v4.6l-2 1.5V21l3.4-1 3.4 1v-1.7l-2-1.5v-4.6Z');
-  g.translate(n / 2, n / 2); g.scale(2.4, 2.4); g.translate(-12, -12.5);
-  g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 4; g.shadowOffsetY = 1.5;
+  g.translate(n / 2, n / 2); g.scale(4.8, 4.8); g.translate(-12, -12.5);
+  g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 8; g.shadowOffsetY = 3;
   g.fillStyle = '#ffffff'; g.fill(p); g.shadowColor = 'transparent'; g.lineWidth = 0.7; g.strokeStyle = '#1b4fa8'; g.stroke(p);
   return g.getImageData(0, 0, n, n);
 }
@@ -122,9 +127,11 @@ function setData(fc) {
 const F = (k, coords, p = {}) => ({ type: 'Feature', properties: { k, ...p }, geometry: Array.isArray(coords[0]) ? { type: 'LineString', coordinates: coords } : { type: 'Point', coordinates: coords } });
 
 /* ============================== TRANSIT ============================== */
-async function fetchPlan(from, dest) {
+const RAIL = 'HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,SUBURBAN'; // trains only, no metro
+async function fetchPlan(from, dest, only) {
   const q = new URLSearchParams({ fromPlace: `${from.lat.toFixed(6)},${from.lng.toFixed(6)}`, toPlace: `${dest.lat.toFixed(6)},${dest.lng.toFixed(6)}`,
     arriveBy: String(!!M.arriveBy), numItineraries: '5', detailedTransfers: 'true', maxPreTransitTime: '1500', maxPostTransitTime: '1500', maxDirectTime: '3600' });
+  if (only) { q.set('transitModes', only); q.set('maxPreTransitTime', '1800'); q.set('maxPostTransitTime', '1800'); }
   if (M.when) q.set('time', M.when.toISOString());
   if (fr()) q.set('language', 'fr');
   let last;
@@ -203,14 +210,23 @@ function choose(i, quiet) {
 async function planTransit(from, dest, label, quiet) {
   const gen = ++M.gen; M.from = from; M.dest = dest; M.label = label;
   if (!navigator.onLine) { toast(L('Bus and train schedules need the internet.', 'Les horaires de bus et de train demandent Internet.'), 5000); return; }
-  toast(L('Looking for buses, metro and trains…', 'Recherche d\u2019autobus, métro et trains…'), 2500);
+  const train = S.mode === 'train', hasTrain = x => x.legs?.some(l => kindOf(l.mode) === 'train');
+  toast(train ? L('Looking for trains…', 'Recherche de trains…') : L('Looking for buses, metro and trains…', 'Recherche d\u2019autobus, métro et trains…'), 2500);
   let j;
-  try { j = await fetchPlan(from, dest); } catch (e) { toast(L('Transit unavailable right now: ', 'Transport en commun indisponible : ') + gpsErr(e.message), 6000); return; }
+  try {
+    if (!train) j = await fetchPlan(from, dest);
+    else { // the trains by themselves, and the trips that reach the train by bus or metro: together, best arrival first
+      const all = await Promise.allSettled([fetchPlan(from, dest, RAIL), fetchPlan(from, dest)]), ok = all.filter(a => a.status === 'fulfilled').map(a => a.value); if (!ok.length) throw all[0].reason;
+      const seen = new Set(), key = x => x.legs.filter(l => kindOf(l.mode) !== 'walk').map(l => l.tripId || lineName(l) + l.startTime).join('|');
+      j = { itineraries: ok.flatMap(o => o.itineraries || []).filter(x => hasTrain(x) && !seen.has(key(x)) && seen.add(key(x))).sort((a, b) => M.arriveBy ? new Date(b.startTime) - new Date(a.startTime) : new Date(a.endTime) - new Date(b.endTime) || new Date(b.startTime) - new Date(a.startTime)).slice(0, 6) };
+    }
+  } catch (e) { toast(L('Transit unavailable right now: ', 'Transport en commun indisponible : ') + gpsErr(e.message), 6000); return; }
   if (gen !== M.gen) return;
   const its = (j.itineraries || []).filter(x => x.legs?.some(l => kindOf(l.mode) !== 'walk'));
   const walk = (j.direct || []).find(x => x.legs?.length);
   M.trips = its.length ? its : walk ? [walk] : [];
   if (walk && its.length && walk.duration <= its[0].duration) M.trips.unshift(walk); // walking is quicker: say so
+  if (!M.trips.length && train) { toast(L('No train found for this trip at that time. Try another time, or Transit for buses.', 'Aucun train trouvé pour ce trajet à cette heure. Essayez une autre heure, ou Transport pour les autobus.'), 7000); return; }
   if (!M.trips.length) { toast(L('No bus or train found for this trip at that time. Try another time, or walk, bike or drive.', 'Aucun autobus ni train trouvé à cette heure. Essayez une autre heure, ou à pied, à vélo, en auto.'), 7000); return; }
   choose(0, quiet);
 }
@@ -401,7 +417,8 @@ function tick(me) {
     for (let i = 0; i < c.length; i++) { const d = hav(me, c[i]); if (d < bd) { bd = d; bi = i; } }
     const flying = (S.pos?.spd || 0) > 45 || (S.stepIdx === 2 && bd < 100e3);
     const pf = data.features.find(x => x.properties.k === 'plane');
-    if (pf && flying) { pf.geometry.coordinates = me; pf.properties.r = S.heading ?? brg(c[bi], c[Math.min(c.length - 1, bi + 1)]); map.getSource('gpsos-trip')?.setData(data); }
+    if (pf && flying && window.gpsCar) { data.features.splice(data.features.indexOf(pf), 1); map.getSource('gpsos-trip')?.setData(data); } // the 3D plane is where you are: not two planes
+    else if (pf && flying) { pf.geometry.coordinates = me; pf.properties.r = S.heading ?? brg(c[bi], c[Math.min(c.length - 1, bi + 1)]); map.getSource('gpsos-trip')?.setData(data); }
     if (flying) {
       const left = lineLen([me, ...c.slice(bi + 1)]), v = (S.pos?.spd || 0) > 45 ? S.pos.spd : 230, eta = new Date(Date.now() + (left / v + 600) * 1000);
       hudExtra(L(`${fmtD(left)} to ${f.B.a.iata} · lands about ${clock(eta)} · ${Math.round((S.pos?.spd || 0) * 3.6)} km/h`, `${fmtD(left)} jusqu'à ${f.B.a.iata} · atterrit vers ${clock(eta)} · ${Math.round((S.pos?.spd || 0) * 3.6)} km/h`));
@@ -419,8 +436,8 @@ if (window.gpsHud) {
     up(d);
     const r = S.route, t = r?.trip, s = r?.steps?.[Math.min(S.stepIdx, (r?.steps?.length || 1) - 1)], a = $('hudArrow');
     if (!s || !a) return;
-    if (t?.kind === 'transit' && s.ride != null && s.board) a.innerHTML = `<div class="hudBadge">${badge(t.legs[s.ride], true)}</div>`;
-    else if (t?.kind === 'transit' && s.alight) a.innerHTML = `<div class="hudBadge">${badge(t.legs[s.ride], true)}</div>`;
+    if (t?.kind === 'transit' && s.ride != null && s.board) a.innerHTML = `<div class="hudBadge">${badge(t.legs[s.ride], true, true)}</div>`;
+    else if (t?.kind === 'transit' && s.alight) a.innerHTML = `<div class="hudBadge">${badge(t.legs[s.ride], true, true)}</div>`;
     else if (t?.kind === 'plane' && s.flight && (S.stepIdx === 1 || (S.pos?.spd || 0) > 45)) a.innerHTML = `<div class="hudBadge plane">${ICON.plane}</div>`;
     if (t) tick(S.pos ? [S.pos.lng, S.pos.lat] : s.maneuver.location);
   };
@@ -429,7 +446,7 @@ if (window.gpsHud) {
 /* ---------- markers for the person ---------- */
 // flat markers (the walker is 3D when the 3D engine is loaded; this is its stand-in)
 const pin = (bg, svg) => `<svg viewBox="0 0 48 48" width="46" height="46"><circle cx="24" cy="24" r="20" fill="${bg}" stroke="#fff" stroke-width="3.5"/><g transform="translate(11 11) scale(1.08)" color="#fff">${svg.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g></svg>`;
-window.gpsModeIcon = k => k === 'walker' ? pin('#0a5cff', ICON.walk) : ICON[k] && k !== 'plane' && k !== 'walk' ? pin(DEF[k] || '#0a5cff', ICON[k]) : k === 'plane' ? `<svg viewBox="0 0 48 48" width="44" height="44"><path d="M42 31v-3.6L26.8 17.8V8a2.8 2.8 0 0 0-5.6 0v9.8L6 27.4V31l15.2-4.6v9.2l-4 3V42l6.8-2 6.8 2v-3.4l-4-3v-9.2Z" fill="#fff" stroke="#1b4fa8" stroke-width="1.6" stroke-linejoin="round"/></svg>` : null;
+window.gpsModeIcon = k => k === 'walker' ? pin('#0a5cff', ICON.walk) : ICON[k] && k !== 'plane' && k !== 'walk' ? pin(DEF[k] || '#0a5cff', ICON[k]) : k === 'plane' ? '<img src="models/plane-top.png" width="64" height="64" alt="">' : null;
 
 function clear() {
   M.gen++; M.flight = null; cancelAnimationFrame(M.anim);
@@ -437,10 +454,10 @@ function clear() {
   const b = $('tripBox'); if (b) { b.hidden = true; b.innerHTML = ''; }
 }
 function modeChanged(m) {
-  if (m !== 'transit') { M.when = null; M.arriveBy = false; }
+  if (m !== 'transit' && m !== 'train') { M.when = null; M.arriveBy = false; }
 }
 async function plan(from, dest, label, quiet) {
-  if (S.mode === 'transit') return planTransit(from, dest, label, quiet);
+  if (S.mode === 'transit' || S.mode === 'train') return planTransit(from, dest, label, quiet);
   if (S.mode === 'plane') return planFlight(from, dest, label, quiet);
 }
 // when is a step done? Boarding counts once you ride away from the stop (not when you reach it and wait)
@@ -459,7 +476,7 @@ function riding() {
   const k = kindOf(t.legs[s.ride].mode); return ['bus', 'train', 'metro', 'tram', 'ferry'].includes(k) ? k : 'bus';
 }
 let wasRiding = null;
-setInterval(() => { const k = riding(); if (k !== wasRiding) { wasRiding = k; window.gpsDrawMe?.(); } }, 1000);
+setInterval(() => { const k = riding() || !!window.gpsTrain?.isTrain(); if (k !== wasRiding) { wasRiding = k; window.gpsDrawMe?.(); } }, 1000);
 function reached(step, d) {
   const r = S.route, t = r?.trip; if (!t || !S.pos) return null;
   const me = [S.pos.lng, S.pos.lat];

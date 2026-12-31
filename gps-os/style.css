@@ -382,6 +382,7 @@ body.neon .npBadge{box-shadow:0 0 14px color-mix(in srgb,var(--cc) 60%,transpare
 .modeSeg button[aria-pressed=true]{--seg-bg:var(--blue);box-shadow:0 2px 8px rgba(10,92,255,.35)}
 body.neon .modeSeg button[aria-pressed=true]{--seg-bg:#ff5a3d}
 #modeSeg2{margin:2px 0 6px}
+@media (max-width:390px){body.free #hudBar #freeMode button{width:37px}body.free #freeTrip b{font-size:16px}.modeSeg{gap:1px;padding:3px}.modeSeg button{font-size:10.5px;padding:4px 0}}
 body.nav #modeSeg2{display:none}
 .tExtra{margin:4px 2px 2px;font-size:13px;color:var(--muted)}
 /* transit */
@@ -410,6 +411,7 @@ body.nav #modeSeg2{display:none}
 #hudArrow .hudBadge{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
 #hudArrow .hudBadge .tBadge{font-size:18px;padding:4px 9px 4px 6px;border-radius:10px;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
 #hudArrow .hudBadge .tBadge svg{width:24px;height:24px}
+#hudArrow .hudBadge .tBadge.slim{font-size:14px;padding:4px 5px;max-width:100%;text-align:center;white-space:normal;line-height:1.1}
 #hudArrow .hudBadge.plane svg{width:46px;height:46px;color:#fff}
 #hudToward.tExtraHud{font-weight:700;color:#ffd75e}
 /* plane */
@@ -770,6 +772,13 @@ body.free #hudSpeed{bottom:calc(98px + var(--safe-b))}
 @media (max-width:759px) and (orientation:portrait){body.free:not(.guideOn):not([data-mode=foot]) #hud.looking #hudBack{bottom:calc(174px + var(--safe-b))}} /* above the speed circle, not on it */
 body.free[data-mode=foot] #hudLimit{display:none}
 body:not(.free) #hudBar #freeMode{display:none}
+/* Train mode (train.js): the next stations; a tap = wake me before this one */
+#trainStops{display:none;gap:8px;overflow-x:auto;margin:10px -14px -2px;padding:0 14px 2px;scrollbar-width:none}#trainStops::-webkit-scrollbar{display:none}
+body.free[data-mode=train] #trainStops:not([hidden]){display:flex}
+#trainStops button{flex:none;display:flex;align-items:center;gap:7px;min-height:44px;padding:0 13px;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;font-size:14px}
+#trainStops button[aria-pressed=true]{background:#d9a520;color:#141414}#trainStops button[aria-pressed=true] span{color:#3a2c00}
+#trainStops i{font-style:normal;font-size:17px}#trainStops b{font-weight:700;max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#trainStops span{color:#c9d6ea;white-space:nowrap}
+body.free[data-mode=train] #hudLimit{display:none}body.free[data-mode=train] #guideRow{display:none}
 /* the city guide (guide.js): one-tap basics, and one small card at a time */
 #guideRow{display:none;gap:8px;overflow-x:auto;margin:8px -14px -2px;padding:0 14px 2px;scrollbar-width:none}#guideRow::-webkit-scrollbar{display:none}
 body.free[data-mode=foot] #guideRow{display:flex}

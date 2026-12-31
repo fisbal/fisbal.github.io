@@ -6,6 +6,9 @@
    - models/jeep.glb: "JEEP COMPASS 2021" by fazt.3ds (Sketchfab), CC BY 4.0.
    - models/walker.glb: "X Bot" animated person (walk / run / idle) from mixamo.com, as shipped in the three.js examples.
      Shown when walking or taking transit, repainted glossy white with blue joints, animated by your real speed.
+   - models/train.glb: "Amtrak Cities Sprinter" by Mavis_Ow (Sketchfab), CC BY 4.0, repainted in GPS OS black and gold.
+   - models/coach.glb: "Budd Amfleet 1" by scaxfphi876 (Sketchfab), CC BY 4.0, simplified and repainted, emblem removed.
+   - models/plane.glb: the MartinB Air airliner of our own Sky Control 3D.
    Exposes window.Car3D once loaded and fires a 'car3d-ready' event. */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -25,7 +28,9 @@ const KINDS = {
   jeepblk: { label: 'Jeep Black', model: 'jeep', paint: 0x0a0b0d },
   jeepred: { label: 'Jeep Red', model: 'jeep', paint: 0x8e0a12 },
   holo:    { label: 'Hologram', model: 'ferrari', holo: true },
-  walker:  { label: 'Walker',   model: 'walker', person: true }
+  walker:  { label: 'Walker',   model: 'walker', person: true },
+  train:   { label: 'Train',    model: 'train', ride: true }, // the locomotive and its coaches, each on its own piece of track
+  plane:   { label: 'Plane',    model: 'plane', ride: true }
 };
 const BASE = new URL('.', import.meta.url).href;
 const v3 = () => new THREE.Vector3();
@@ -33,9 +38,9 @@ const v3 = () => new THREE.Vector3();
 /* ---------- loading ---------- */
 const draco = new DRACOLoader().setDecoderPath(BASE + 'three/addons/draco/');
 const loader = new GLTFLoader().setDRACOLoader(draco);
-const cache = {};
+const cache = {}, RIDE = { train: 1, coach: 1, plane: 1 };
 function loadModel(name) {
-  if (!cache[name]) cache[name] = loader.loadAsync(BASE + `models/${name}.glb`).then(g => name === 'walker' ? person(g) : normalise(g.scene, name));
+  if (!cache[name]) cache[name] = loader.loadAsync(BASE + `models/${name}.glb`).then(g => name === 'walker' ? person(g) : RIDE[name] ? ride(g.scene, name) : normalise(g.scene, name));
   return cache[name];
 }
 let aoTex;
@@ -62,6 +67,18 @@ function normalise(root, name) {
   const REAL = { gclass: 4.87, jeep: 4.4 };
   if (REAL[name]) { const f = REAL[name] / size.z; root.scale.multiplyScalar(f); root.position.multiplyScalar(f); size.multiplyScalar(f); }
   wrap.userData = { length: size.z, width: size.x, height: size.y, model: name };
+  return wrap;
+}
+
+/* The train, its coaches and the airliner: made in metres, nose to +z, standing on y = 0. Each gets a soft shadow. */
+let softTex;
+function ride(root, name) {
+  const wrap = new THREE.Group(); wrap.add(root); wrap.updateMatrixWorld(true);
+  const size = new THREE.Box3().setFromObject(wrap).getSize(v3());
+  if (!softTex) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.shadowColor = '#000'; g.shadowBlur = 16; g.shadowOffsetX = 256; g.fillStyle = '#000'; g.fillRect(-238, 14, 92, 100); softTex = new THREE.CanvasTexture(c); }
+  const shade = (w, l, z, y, a) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), new THREE.MeshBasicMaterial({ map: softTex, color: 0x000000, transparent: true, opacity: a, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.position.set(0, y, z); m.renderOrder = -1; wrap.add(m); };
+  if (name === 'plane') { shade(5.5, size.z * 1.05, 0, 0.02, 0.34); shade(size.x * 1.02, 6.5, -0.5, 0.02, 0.3); } else shade(size.x * 1.7, size.z * 1.03, 0, 0.03, 0.6);
+  wrap.userData = { length: size.z, width: size.x, height: size.y, model: name, ride: name };
   return wrap;
 }
 
@@ -138,6 +155,14 @@ function roadLights() {
 const emissive = (c, i = 4) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i });
 
 function dress(base, kind) {
+  if (base.userData.ride) { // lamps only: white in front, red at the back of the last coach, brighter in the dark
+    const car = base.clone(true), { length: L, width: W, model: m } = base.userData, two = [-1, 1]; car.userData = { ...base.userData };
+    const lamp = (c, s, x, y, z, dark) => { const g = glow(c, s, x, y, z); if (dark) { g.userData.dark = 1; g.visible = false; } car.add(g); };
+    if (m === 'train') for (const s of two) { lamp(0xfff3d6, 0.9, s * 0.95, 1.75, L / 2 + 0.05); lamp(0xfff3d6, 2.6, s * 0.95, 1.75, L / 2 + 0.1, true); }
+    if (m === 'coach') for (const s of two) { const g = glow(0xff2a1a, 1.1, s * (W / 2 - 0.35), 1.5, -L / 2 - 0.05); g.userData.last = 1; car.add(g); }
+    if (m === 'plane') for (const [c, x] of [[0xff2a2a, 1], [0x2aff5a, -1]]) lamp(c, 2.4, x * W / 2 * 0.98, 2.9, -4.5, true);
+    return car;
+  }
   if (base.userData.person) return base; // animated, used as is (skinned meshes are not cloned)
   const k = KINDS[kind], car = base.clone(true), { length: L, width: W, height: H } = base.userData;
   car.userData = { ...base.userData };
@@ -244,6 +269,19 @@ function create(map) {
     for (const d of [6, 12, 20].map(x => x * scale)) { const h = window.gpsDeckAt(s.lng + Math.sin(a) * d / k, s.lat + Math.cos(a) * d / 110540, s.hdg); if (h > 0.05 || top != null) top = Math.max(top ?? -1, (h - s.lift) / d); }
     return top == null ? null : Math.max(-0.1, Math.min(0.1, top));
   }
+  /* The train: a locomotive and its coaches, each turned and raised with its own piece of track (train.js). */
+  const GAP = 0.9;
+  function layTrain(s, scale) {
+    const cars = car.children, n = 1 + [3, 3, 2, 1][Math.min(3, window.gpsPerf?.level || 0)]; let back = 0;
+    const want = cars.map((c, i) => { const L = c.userData.length; const at = back + (i ? L / 2 : 0); back = at + L / 2 + GAP; return [at * scale, L * 0.36 * scale]; });
+    const at = window.gpsTrain ? window.gpsTrain.pose(s.lng, s.lat, s.hdg, want) : want.map(([b]) => ({ pt: [s.lng, s.lat], hdg: s.hdg, h: 0, tilt: 0 }));
+    const k = 111320 * Math.cos(s.lat * Math.PI / 180);
+    cars.forEach((c, i) => { const q = at[i]; c.visible = i < n;
+      c.scale.set(-scale, scale, scale); c.rotation.order = 'YXZ'; c.rotation.set(-q.tilt, -q.hdg * Math.PI / 180 + Math.PI, 0);
+      c.position.set((q.pt[0] - s.lng) * k, q.h, -(q.pt[1] - s.lat) * 110540);
+      for (const o of c.children) if (o.userData.last) o.visible = i === n - 1; });
+    return at[0];
+  }
   function draw(args) {
     if (!renderer || !car || st.lng == null || !st.visible) return;
     const s = st.shown;
@@ -252,16 +290,17 @@ function create(map) {
     const dh = ((st.hdg - s.hdg + 540) % 360) - 180; s.hdg = (s.hdg + dh * 0.18 + 360) % 360;
     let alt = 0; try { alt = map.queryTerrainElevation([s.lng, s.lat]) || 0; } catch {}
     // sit on the raised 3D road slab, or on a bridge deck when driving over one (eased, so ramps look smooth)
-    const D = window.gpsCarDeck ? window.gpsCarDeck(s.lng, s.lat, s.hdg) : null, deck = D ? D.h : 0;
+    const rides = car.userData.ride, D = window.gpsCarDeck && rides !== 'plane' ? window.gpsCarDeck(s.lng, s.lat, s.hdg) : null, deck = D && !rides ? D.h : 0;
     s.lift = s.lift == null ? deck : s.lift + (deck - s.lift) * 0.12;
-    alt += (window.gpsRoadLift || 0) + s.lift;
+    alt += (rides ? 0 : window.gpsRoadLift || 0) + s.lift;
     const mpp = 78271.517 * Math.cos(s.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
     // a readable size when zoomed out; in the low driving view the car sits close to the eye, so it needs less
-    const px = map.getPitch() > 66 ? 72 : 84, scale = Math.max(1, (px * mpp) / car.userData.length);
-    car.scale.set(-scale, scale, scale); // undo the mirror in getMatrixForModel so faces are not culled
-    car.rotation.y = -s.hdg * Math.PI / 180 + Math.PI;
+    const px = rides === 'plane' ? 140 : rides ? 60 : map.getPitch() > 66 ? 72 : 84, scale = Math.max(1, (px * mpp) / car.userData.length);
+    const P = car.userData, train = P.ride === 'train', head = train ? layTrain(s, scale) : null;
+    if (!train) car.scale.set(-scale, scale, scale); // undo the mirror in getMatrixForModel so faces are not culled
+    if (!train) car.rotation.y = -s.hdg * Math.PI / 180 + Math.PI;
+    if (P.ride === 'plane') car.position.y = 0;
     const now = performance.now();
-    const P = car.userData;
     if (P.person) {
       // idle when standing, walk, then run, blended by the real GPS speed; stride matches the speed
       const dt = Math.min(0.1, st.t ? (now - st.t) / 1000 : 0), v = st.speed || 0;
@@ -283,7 +322,12 @@ function create(map) {
     camera.updateMatrixWorld(true);
     camera.projectionMatrix = full.multiply(camera.matrixWorld);
     renderer.resetState();
-    if (!P.person) { // these lie on the road, before the depth is cleared: buildings and trees hide them
+    if (train) { // at night its lamps light the track ahead
+      if (st.dark) { if (!road) { roadScene = new THREE.Scene(); road = roadLights(); roadScene.add(road); }
+        road.scale.set(-scale, scale, scale); road.rotation.set(0, -head.hdg * Math.PI / 180 + Math.PI, 0); road.children.forEach((m, i) => { m.visible = !i; });
+        const m = road.children[0]; m.position.set(0, head.h / scale + 0.1, P.length / 2 + BEAM.l / 2 + BEAM.y0); m.rotation.x = -Math.PI / 2; renderer.render(roadScene, camera); }
+      st.ramp = null;
+    } else if (!P.person && !P.ride) { // these lie on the road, before the depth is cleared: buildings and trees hide them
       if (!road) { roadScene = new THREE.Scene(); road = roadLights(); roadScene.add(road); }
       road.scale.copy(car.scale); road.rotation.set(0, car.rotation.y, 0);
       const nose = P.length / 2, up = st.ramp = D && D.under ? null : slope(s, scale), lean = (s.lean = (s.lean || 0) + ((up || 0) - (s.lean || 0)) * 0.2);
@@ -298,7 +342,7 @@ function create(map) {
     renderer.render(scene, camera);
     // the car is drawn larger than life, so it stood taller than the bridges: near a bridge it passes under, forget its
     // height, and the bridge (drawn after it) covers it
-    if (D && D.under && s.lift < 0.3) renderer.clearDepth();
+    if (D && D.under && s.lift < 0.3 && !(head && head.h > 3)) renderer.clearDepth();
     // Ask for another frame only while the vehicle is still moving on screen. Redrawing the whole map all the time,
     // even parked, kept the phone's graphics chip at full load: hot, then slow.
     clearTimeout(st.wake);
@@ -311,12 +355,17 @@ function create(map) {
   }
   async function setKind(kind) {
     st.kind = KINDS[kind] ? kind : 'sport';
-    const ticket = ++want;
+    const ticket = ++want, sort = k => KINDS[k].ride || KINDS[k].person ? k : 'car';
+    if (car && st.of && sort(st.of) !== sort(st.kind)) { scene?.remove(car); car = null; st.car = null; } // a train is never shown as the car it was a moment ago
     const base = await loadModel(KINDS[st.kind].model);
     if (ticket !== want) return;
-    const next = dress(base, st.kind);
+    let next = dress(base, st.kind);
+    if (st.kind === 'train') { // one locomotive, three coaches
+      const coach = await loadModel('coach'); if (ticket !== want) return;
+      const all = new THREE.Group(); all.userData = { ...next.userData }; all.add(next, ...[1, 2, 3].map(() => dress(coach, 'train'))); next = all;
+    }
     if (scene) { if (car) scene.remove(car); scene.add(next); }
-    car = next; st.car = car; st.flashing = false; st.lamps = [];
+    car = next; st.car = car; st.of = st.kind; st.flashing = false; st.lamps = [];
     car.traverse(o => { const u = o.userData; if (u.flash != null) st.flashing = true; if (u.flash != null || u.dark || u.signal) st.lamps.push(o); });
     window.gpsCarRing?.(); map.triggerRepaint();
   }
@@ -340,7 +389,7 @@ async function thumbnails(size = 320) {
   const sc = new THREE.Scene(), pm = new THREE.PMREMGenerator(r);
   sc.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
   const out = {};
-  for (const k of Object.keys(KINDS).filter(k => !KINDS[k].person)) {
+  for (const k of Object.keys(KINDS).filter(k => !KINDS[k].person && !KINDS[k].ride)) {
     const v = dress(await loadModel(KINDS[k].model), k), L = v.userData.length;
     const cam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 200);
     cam.position.set(L * 1.1, L * 0.62, L * 1.2); cam.lookAt(0, 0.45, 0);
