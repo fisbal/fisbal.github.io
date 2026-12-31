@@ -279,7 +279,7 @@ function ENGINE() {
   const EDGE = 0.3; // asphalt outside the lanes
   const hwAt = (s, i) => s.hw + (s.ex ? s.ex[i] || 0 : 0);
   // the lanes along one road: stretches with the same lanes, the half width at every metre and where the middle line runs
-  function profile(s) {
+  function profile(s, X) { // X: does another street come across there
     s.runs = null; if (!LG || !LD || s.rank >= 5) return; const D = LD[s.cls + !!s.one + !!s.ramp]; if (!D) return;
     const l = s.s, n = l.length, sp = new Array(n); s.known = new Uint8Array(n);
     for (let i = 0; i < n; i += 4) { const a = l[Math.max(0, i - 3)], b = l[Math.min(n - 1, i + 3)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, w = laneAt(l[i], [(b[0] - a[0]) / L, (b[1] - a[1]) / L], s.cls, s.one, s.ramp);
@@ -293,7 +293,14 @@ function ENGINE() {
     for (const r of runs) { const q = r.sp; for (let i = r.i0; i <= r.i1; i++) { hw[i] = q.unknown ? s.hw : q.W / 2 + EDGE; mid[i] = q.odd || q.single || q.one ? 0 : q.W / 2 - q.b * q.lw; m2[i] = mid[i] - (q.one ? 0 : q.m * q.lw); } }
     // a road does not jump from one width to the next: about 20 m of taper
     const soft = a => { if (runs.length < 2) return a; const o = new Float64Array(n), c = [0]; for (let i = 0; i < n; i++) c.push(c[i] + a[i]); for (let i = 0; i < n; i++) { const r = Math.min(10, i, n - 1 - i); o[i] = (c[i + r + 1] - c[i - r]) / (2 * r + 1); } return o; };
-    const H2 = soft(hw); s.mid = soft(mid); s.mid2 = soft(m2); s.runs = runs;
+    /* ... and where a turn lane opens or ends, the middle line, the lane lines and the edges move over slowly, as paint does on a real
+       street: on the stretch with fewer lanes, over 25 to 70 m. In a junction, where nothing is painted, the short taper stays */
+    const sl = [], jx = [];
+    for (let k = 0; k + 1 < runs.length; k++) { const p = runs[k].i1, c = l[p], w0 = hw[p], w1 = hw[p + 1], dw = Math.abs(w0 - w1) < 0.3; if (dw && Math.abs(mid[p + 1] - mid[p]) < 0.5 && Math.abs(m2[p + 1] - m2[p]) < 0.5) continue; const u = [l[Math.min(n - 1, p + 3)][0] - l[Math.max(0, p - 3)][0], l[Math.min(n - 1, p + 3)][1] - l[Math.max(0, p - 3)][1]], uL = Math.hypot(...u) || 1; const t = X(s, c, [u[0] / uL, u[1] / uL]); if (t) { jx.push(p); (s.cut ||= []).push([c[0], c[1], t.hw + 1.5]); continue; }
+      const left = dw ? runs[k].i1 - runs[k].i0 > runs[k + 1].i1 - runs[k + 1].i0 : w0 < w1, r = runs[left ? k : k + 1], L = r.i1 - r.i0, both = r.i0 > 0 && r.i1 < n - 1, jump = Math.max(Math.abs(mid[p + 1] - mid[p]), Math.abs(m2[p + 1] - m2[p]), Math.abs(hw[p + 1] - hw[p]) / 1.5), T = Math.round(Math.min(L * (both ? 0.5 : 0.9), Math.max(25, Math.min(70, jump * 30)))); if (T > 8) sl.push([left ? p : p + 1, left ? -1 : 1, T, left ? p + 1 : p]); }
+    const ramp = a => { if (!sl.length) return a; const o = Float64Array.from(a); for (const [p, d, T, q] of sl) for (let j = 0; j <= T; j++) { const i = p + d * j; if (i < 0 || i >= n) break; const t = 1 - (j + 1) / (T + 1); o[i] += (a[q] - a[p]) * t * t * (3 - 2 * t); } return o; };
+    s.ramp4 = ramp;
+    const H2 = soft(ramp(hw)); const line = a => { const r = ramp(a), o = soft(r); for (const p of jx) for (let i = Math.max(4, p - 11); i <= Math.min(n - 5, p + 12); i++) { let v = 0; for (let j = i - 3; j <= i + 3; j++) v += r[j]; o[i] = v / 7; } return o; }; s.mid = line(mid); s.mid2 = line(m2); s.runs = runs; s.grow = H2.map((v, i) => v - hw[i]);
     s.hw = Math.min(...H2); s.w = s.hw * 2; s.ex = Array.from(H2, v => v - s.hw);
   }
   /* Real asphalt (kerbs.js): the street moves to where it really lies and gets its real width, metre by metre. Lanes that would
@@ -330,7 +337,7 @@ function ENGINE() {
       const H = soft(h.map((v, i) => Math.max(v, low[i])), 7), M = soft(m, 9);
       if (s.runs) { const c0 = new Float64Array(n), half = new Float64Array(n); // c0: where the middle line lies among the lanes, half: half of a centre turn lane
         for (const r of s.runs) { const q = r.sp; if (q.odd || q.single || q.one) continue; for (let i = r.i0; i <= r.i1; i++) { half[i] = q.m * q.lw / 2; c0[i] = q.W / 2 - q.b * q.lw - half[i]; } }
-        const O = soft(c0.map((v, i) => m[i] + v + (pm[i] - v) * pk[i]), 6).map((v, i) => v - M[i]), /* the line itself is smoothed, not its distance from an edge that jumps */ C = soft(c0, 10), K = soft(half, 10); s.off = O.map((v, i) => v - C[i]); s.mid = O.map((v, i) => v + K[i]); s.mid2 = O.map((v, i) => v - K[i]); }
+        const O = soft(c0.map((v, i) => m[i] + v + (pm[i] - v) * pk[i]), 6).map((v, i) => v - M[i]), /* the line itself is smoothed, not its distance from an edge that jumps */ C = soft(c0, 10), K = soft(half, 10); s.off = O.map((v, i) => v - C[i]); const r0 = s.ramp4 ? s.ramp4(c0) : c0, r1 = s.ramp4 ? soft(s.ramp4(half), 10) : K, Q = s.ramp4 ? soft(r0.map((v, i) => m[i] + v + (pm[i] - v) * pk[i]), 6).map((v, i) => v - M[i]) : O; s.mid = Q.map((v, i) => v + r1[i]); s.mid2 = Q.map((v, i) => v - r1[i]); }
       s.hw = Math.min(...H); s.w = s.hw * 2; s.ex = Array.from(H, v => v - s.hw); s.away = [l[0], l[n - 1]]; s.s = s.sm = along(l, M); s.bb = bbox(s.s); s.real = true; }
   }
   /* The two directions of a street are often drawn closer together than their lanes are wide: both roads lay on top of
@@ -859,14 +866,30 @@ function ENGINE() {
 
   // a low river bridge: a concrete walkway along both edges of the road (a narrow edge on a highway) with a barrier on its
   // outside. Taken from the outline of the finished road, so it follows its real width and never crosses a lane
-  function flatRails(FL, SA, R) {
+  function flatRails(FL, SA, R, paths, bpaths) {
     const walk = [], wall = []; if (!FL.length) return { walk, wall };
+    // a sidewalk that is mapped at its own place beside such a bridge is on the same bridge: the deck reaches out to it, with the
+    // barrier behind it, and no strip lies on the water beside the bridge (Martin, 2026-12-31, Rue Saint-Pierre in Drummondville)
+    const PS = [], far = []; let deck = [];
+    for (const [ls, br] of [[paths || [], false], [bpaths || [], true]]) for (const l of ls) for (let i = 0; i + 1 < l.length; i++) PS.push([l[i], l[i + 1], br]);
+    if (PS.length) for (const s of FL) { const L = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]); if (L < 1) continue; const u = [(s.b[0] - s.a[0]) / L, (s.b[1] - s.a[1]) / L], v = [u[1], -u[0]], hw = halfW(s.cls, s.one, s.ramp);
+      const mine = PS.filter(([a, b]) => Math.max(a[0], b[0]) > Math.min(s.a[0], s.b[0]) - 14 && Math.min(a[0], b[0]) < Math.max(s.a[0], s.b[0]) + 14 && Math.max(a[1], b[1]) > Math.min(s.a[1], s.b[1]) - 14 && Math.min(a[1], b[1]) < Math.max(s.a[1], s.b[1]) + 14); if (!mine.length) continue;
+      const M = 12, n = Math.ceil(L), at = (d, r) => [s.a[0] + u[0] * d + v[0] * r, s.a[1] + u[1] * d + v[1] * r];
+      for (const sg of [1, -1]) { const o = []; let hit = 0, all = 0;
+        for (let k = -M; k <= n + M; k++) { const c = at(k, 0), inside = k >= 0 && k <= n; let f = 0;
+          for (const [a, b, br] of mine) { if (!inside && !br) continue; const ex = b[0] - a[0], ey = b[1] - a[1], l = Math.hypot(ex, ey); if (l < 0.3 || Math.abs(ex * u[0] + ey * u[1]) / l < 0.94) continue; const pr = proj(c, a, b); if (pr.t < -0.01 || pr.t > 1.01) continue;
+            const r = ((a[0] + ex * pr.t - c[0]) * v[0] + (a[1] + ey * pr.t - c[1]) * v[1]) * sg; if (r > hw - 1 && r < hw + 8) f = Math.max(f, r); }
+          o.push(f); if (inside) { all++; if (f) hit++; } }
+        if (hit < all * 0.7) continue; const q = o.filter(Boolean).sort((a, b) => a - b), r = Math.max(hw + 1.5, q[Math.floor(q.length * 0.8)] + 1.2); let k0 = M, k1 = M + n; while (k0 > 0 && (o[k0 - 1] || o[k0 - 2])) k0--; while (k1 < o.length - 1 && (o[k1 + 1] || o[k1 + 2])) k1++; k0 -= M; k1 -= M;
+        const quad = (r0, r1) => ccw(P([at(k0, r0 * sg), at(k1, r0 * sg), at(k1, r1 * sg), at(k0, r1 * sg)])); deck.push(quad(0, r)); far.push(quad(r - 0.35, r)); } }
+    if (deck.length) deck = diff(union(deck), SA);
     const disc = circle(R - 2);
     for (const big of [false, true]) { const l = FL.filter(s => (W[s.cls][2] === 0 || s.ramp) === big); if (!l.length) continue;
       const w = big ? 0.6 : 1.5, n = new Map(), cut = []; for (const s of l) { const h = halfW(s.cls, s.one, s.ramp) + 5; cut.push(...offOpen([P([s.a, s.b])], h, true)); for (const [k, p] of [[s.ka, s.a], [s.kb, s.b]]) { const o = n.get(k) || n.set(k, { p, h, c: 0 }).get(k); o.c++; } }
       for (const { p, h, c } of n.values()) if (c > 1) cut.push(circle(h, 24)[0].map(q => ({ X: q.X + Math.round(p[0] * SC), Y: q.Y + Math.round(p[1] * SC) }))); // the wedge in a bend
       const zone = inter(union(cut), disc); if (!zone.length) continue; const grown = offClosed(SA, w);
       walk.push(...inter(diff(grown, SA), zone)); wall.push(...inter(diff(grown, offClosed(SA, w - 0.35)), zone)); }
+    if (deck.length) { const w = inter(union(walk.concat(deck)), disc), b = inter(diff(union(diff(wall, deck).concat(far)), SA), disc); return { walk: w, wall: b }; }
     return { walk, wall };
   }
 
@@ -1028,8 +1051,9 @@ function ENGINE() {
     const RAILS = [], TOPS = []; try { RAILS.push(...railDecks(col.rb, col, col.rg, R, TOPS)); } catch (e) { /* a rail bridge never stops the roads */ }
     const { chains, nodes } = network(col);
     const S = strokes(chains, nodes).filter(s => s.pts.length > 1);
-    S.forEach(s => { s.hw = halfW(s.cls, s.one, s.ramp); s.w = s.hw * 2; s.rank = W[s.cls][2]; s.sm = smooth(s.pts); s.s = LG ? even(s.sm) : dense(s.sm, 1); s.bb = bbox(s.s);
-      profile(s); });
+    S.forEach(s => { s.hw = halfW(s.cls, s.one, s.ramp); s.w = s.hw * 2; s.rank = W[s.cls][2]; s.sm = smooth(s.pts); s.s = LG ? even(s.sm) : dense(s.sm, 1); s.bb = bbox(s.s); });
+    const X = (s, c, u) => S.find(t => t !== s && t.rank < 5 && c[0] > t.bb[0] - 14 && c[0] < t.bb[2] + 14 && c[1] > t.bb[1] - 14 && c[1] < t.bb[3] + 14 && t.sm.some((b, i) => { if (!i) return false; const a = t.sm[i - 1], ex = b[0] - a[0], ey = b[1] - a[1]; return Math.abs(ex * u[1] - ey * u[0]) > 0.5 * Math.hypot(ex, ey) && proj(c, a, b).d < 14; }));
+    S.forEach(s => profile(s, X));
     if (LG) real(S, msg.kerbs, col.br.flatMap(b => [b.a, b.b]), D.ground);
     if (msg.quiet) for (const s of S) if (s.cls === 'minor' && s.runs) s.runs = s.runs.map(r => !r.sp.one && r.sp.n <= 2 && !r.sp.bare && !(s.real && r.sp.lw && r.sp.seen) ? { ...r, sp: { ...r.sp, bare: true } } : r); // small streets have no centre line in a measured city unless one was seen
     if (LG) apart(S, col.br.filter(b => b.one).flatMap(b => [b.a, b.b]));
@@ -1172,7 +1196,7 @@ function ENGINE() {
     // 3. kerb: a band along the outside edge of the whole surface only (never across junctions, never on the radius edge)
     const inner = offClosed(SA, -0.35);
     const K = inter(diff(SA, inner), circle(R - 2));
-    const { walk: FW, wall: FB } = flatRails(FL, SA, R);
+    const { walk: FW, wall: FB } = flatRails(FL, SA, R, ...[msg.walks, msg.bwalks].map(q => (q || []).map(l => l.map(c => toM(c[0], c[1])))));
     if (LOT.length) LOT = inter(LOT, inner);
     A = inter(A, inner); // asphalt stops where the kerb starts, so the two never overlap (no flicker)
     // 4. markings, generated per road and cut out where they enter other roads
@@ -1241,6 +1265,8 @@ function ENGINE() {
         t.forEach((bits, k) => { const c = dir > 0 ? q.W / 2 - (q.b + q.m + k + 0.5) * q.lw : -(q.W / 2 - (q.f + q.m + k + 0.5) * q.lw);
           for (const a of ARROWS(bits)) put(flatW, F, a.map(([f, rr]) => [dir * f, c + (s.off ? s.off[at] : 0) - dir * rr])); }); }
     }
+    // where the middle line changes its place inside a junction it is not painted there
+    const outside = (l, cut) => { const o = []; let cur = []; for (const p of l) if (cut.some(c => Math.hypot(p[0] - c[0], p[1] - c[1]) < c[2])) { if (cur.length > 1) o.push(cur); cur = []; } else cur.push(p); if (cur.length > 1) o.push(cur); return o; };
     S.forEach(s => {
       if (s.rank >= 5) return; // service lanes: no paint
       const ac = arcs(s);
@@ -1248,15 +1274,15 @@ function ENGINE() {
       if (s.runs) { // the real lanes
         const l = s.s;
         s.runs.forEach((r, ri) => { const q = r.sp, a = r.i0, b = r.i1, T = 6, i0 = ri ? a + T : a, i1 = ri < s.runs.length - 1 ? b - T : b; // lane lines leave the taper free
-          if (!q.one && !q.single && !q.bare) {
-            const two = d => along(l, l.map((_, i) => d + (d >= 0 ? s.mid[i] : s.mid2[i])), a, b);
-            if (q.m) { const c = l.map((_, i) => s.mid[i] - 0.12), e = l.map((_, i) => s.mid2[i] + 0.12); Y.push(along(l, s.mid, a, b), along(l, s.mid2, a, b), ...dashes(along(l, c.map(v => v - 0.12), a, b), ac.slice(a), 3, 6), ...dashes(along(l, e.map(v => v + 0.12), a, b), ac.slice(a), 3, 6)); }
-            else if (q.n > 2 || !s.kind && s.rank <= 3) Y.push(two(0.1), along(l, l.map((_, i) => s.mid[i] - 0.1), a, b));
-            else if (s.kind) for (let i = a, j; i < b; i = j) { for (j = i + 1; j < b && s.kind[j] === s.kind[i];) j++; const k = s.kind[i]; if (k === 3) Y.push(...dashes(along(l, s.mid, i, j), ac.slice(i), 3, 6)); else if (k === 1) Y.push(along(l, s.mid, i, j)); else Y.push(two(0.1).slice(i - a, j - a + 1), along(l, s.mid.map(v => v - 0.1), i, j)); }
-            else Y.push(...dashes(along(l, s.mid, a, b), ac.slice(a), 3, 6));
+          if (!q.one && !q.single && !q.bare) { const e = ri < s.runs.length - 1 ? b + 1 : b; // up to where the next stretch starts: no gap in the line
+            const two = d => along(l, l.map((_, i) => d + (d >= 0 ? s.mid[i] : s.mid2[i])), a, e);
+            if (q.m) { const c = l.map((_, i) => s.mid[i] - 0.12), e2 = l.map((_, i) => s.mid2[i] + 0.12); Y.push(along(l, s.mid, a, e), along(l, s.mid2, a, e), ...dashes(along(l, c.map(v => v - 0.12), a, e), ac.slice(a), 3, 6), ...dashes(along(l, e2.map(v => v + 0.12), a, e), ac.slice(a), 3, 6)); }
+            else if (q.n > 2 || !s.kind && s.rank <= 3) Y.push(two(0.1), along(l, l.map((_, i) => s.mid[i] - 0.1), a, e));
+            else if (s.kind) for (let i = a, j; i < e; i = j) { for (j = i + 1; j < e && s.kind[j] === s.kind[i];) j++; const k = s.kind[i]; if (k === 3) Y.push(...dashes(along(l, s.mid, i, j), ac.slice(i), 3, 6)); else if (k === 1) Y.push(along(l, s.mid, i, j)); else Y.push(two(0.1).slice(i - a, j - a + 1), along(l, s.mid.map(v => v - 0.1), i, j)); }
+            else Y.push(...dashes(along(l, s.mid, a, e), ac.slice(a), 3, 6));
           }
           if (q.unknown || q.odd || q.single || i1 - i0 < 3) return;
-          const L0 = q.W / 2, div = [], at = d => s.off ? Array.from(s.off, v => v + d) : d;
+          const L0 = q.W / 2, div = [], at = d => s.off ? Array.from(s.off, v => v + d) : s.grow ? Array.from(s.grow, v => d + v * (q.one ? d / L0 : d > L0 - (q.b + q.m / 2) * q.lw ? 1 : -1)) : d;
           for (let k = 1; k < q.b; k++) div.push([L0 - k * q.lw, -1]);
           for (let k = 1; k < q.f; k++) div.push([L0 - (q.b + q.m + k) * q.lw, 1]);
           // the last 30 m before a junction with turn lanes: solid lines, no changing lanes there
@@ -1276,7 +1302,7 @@ function ENGINE() {
       // centre lines stop 1 m before a road of the same or higher class; lane lines also before the next class down
       // (so two roads' dashes never cross in an X where they merge)
       const solid = l => l.length > 1 && Math.hypot(l[l.length - 1][0] - l[0][0], l[l.length - 1][1] - l[0][1]) > 4;
-      for (const f of [solid, l => !solid(l)]) { yellow.push(...keep(Y.filter(f), s, 1.0, s.rank)); white.push(...keep(Wd.filter(f), s, 1.0, s.rank + 1)); }
+      for (const f of [solid, l => !solid(l)]) { yellow.push(...keep((s.cut && !s.real ? Y.flatMap(l => outside(l, s.cut)) : Y).filter(f), s, 1.0, s.rank)); white.push(...keep(Wd.filter(f), s, 1.0, s.rank + 1)); }
     });
     // a big street whose two directions touch (no room left for a median) keeps a double yellow line between them
     const inIsle = q => { const p = new C.IntPoint(Math.round(q[0] * SC), Math.round(q[1] * SC)); return ISL.some(r => C.Clipper.PointInPolygon(p, r) !== 0); };
