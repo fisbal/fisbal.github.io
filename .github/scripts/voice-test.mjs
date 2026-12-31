@@ -77,7 +77,7 @@ try {
       const r = JSON.parse(await h); say(`hurry ${i}: ${JSON.stringify(r)}`); if (v === 'new' && r.longest > 1500) bad++;
       if (i % 2) adb('shell', 'am', 'start', '-n', `${PKG}/com.martinb.shell.MainActivity`); await wait(1500);
     }
-    await run('MBKeepAlive.set(false,'','');gpsVoice.stop();__t=[];0').catch((x) => say('keep: ' + x.message)); await wait(4000); await run(`gpsVoice.say('Turn left.',{turn:true});0`); await wait(5000);
+    await run(`MBKeepAlive.set(false,'','');gpsVoice.stop();__t=[];0`).catch((x) => say('keep: ' + x.message)); await wait(4000); await run(`gpsVoice.say('Turn left.',{turn:true});0`); await wait(5000);
     const last = await run('JSON.stringify(__t.map((x)=>x[0]))'); say('after the hurry: ' + last); if (v === 'new' && last !== '["start","done"]') bad++;
   }
   if (!Object.values(refs).length) bad++;
