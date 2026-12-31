@@ -7,7 +7,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('gpsos.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('gpsos.' + k, JSON.stringify(v)); } catch {} }
 };
-/* The person's own vehicle and the colour chosen for each style. Before 1.0.560 some colours were vehicles of their own: they stay as they were. */
+/* The person's own vehicle and the colour chosen for each style. Before 1.0.560 (2026-12-31) some colours were vehicles of their own: they stay as they were. */
 const colours = (c => { const o = {}; for (const k in c) if (/^#[0-9a-f]{6}$/.test(c[k])) o[k] = c[k]; return o; })(store.get('vehicleColours', {}) || {});
 const VEHICLES = 'dot sport porsche mustang sedan electric mini concept gclass jeep suv van pickup taxi police bus school boxtruck bigtruck holo'.split(' ');
 function ownVehicle() {
