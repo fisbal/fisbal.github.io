@@ -281,9 +281,9 @@ function ENGINE() {
   // the lanes along one road: stretches with the same lanes, the half width at every metre and where the middle line runs
   function profile(s) {
     s.runs = null; if (!LG || !LD || s.rank >= 5) return; const D = LD[s.cls + !!s.one + !!s.ramp]; if (!D) return;
-    const l = s.s, n = l.length, sp = new Array(n);
+    const l = s.s, n = l.length, sp = new Array(n); s.known = new Uint8Array(n);
     for (let i = 0; i < n; i += 4) { const a = l[Math.max(0, i - 3)], b = l[Math.min(n - 1, i + 3)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, w = laneAt(l[i], [(b[0] - a[0]) / L, (b[1] - a[1]) / L], s.cls, s.one, s.ramp);
-      for (let j = i; j < Math.min(n, i + 4); j++) sp[j] = w || D; }
+      for (let j = i; j < Math.min(n, i + 4); j++) { sp[j] = w || D; s.known[j] = w ? 1 : 0; } }
     let runs = []; for (let i = 0; i < n; i++) { const r = runs[runs.length - 1]; if (r && same(r.sp, sp[i])) r.i1 = i; else runs.push({ i0: i, i1: i, sp: sp[i] }); }
     // a stretch of a few metres (inside a junction, or a gap in the data) takes the lanes of its longer neighbour
     for (;;) { let k = -1; runs.forEach((r, i) => { if (runs.length > 1 && r.i1 - r.i0 < 10 && (k < 0 || r.i1 - r.i0 < runs[k].i1 - runs[k].i0)) k = i; }); if (k < 0) break;
@@ -295,6 +295,78 @@ function ENGINE() {
     const soft = a => { if (runs.length < 2) return a; const o = new Float64Array(n), c = [0]; for (let i = 0; i < n; i++) c.push(c[i] + a[i]); for (let i = 0; i < n; i++) { const r = Math.min(10, i, n - 1 - i); o[i] = (c[i + r + 1] - c[i - r]) / (2 * r + 1); } return o; };
     const H2 = soft(hw); s.mid = soft(mid); s.mid2 = soft(m2); s.runs = runs;
     s.hw = Math.min(...H2); s.w = s.hw * 2; s.ex = Array.from(H2, v => v - s.hw);
+  }
+  /* Real asphalt (kerbs.js): the street moves to where it really lies and gets its real width, metre by metre. Lanes that would
+     not fit become a little narrower, as they are on the ground. On a bridge and beside it nothing changes. */
+  function real(S, kerbs, bridges, slopes) {
+    if (!kerbs || !kerbs.length) return; const G = 20, grid = new Map(), SG = new Map(); for (const p of slopes) { const k = Math.floor(p[0] / G) + ':' + Math.floor(p[1] / G); (SG.get(k) || SG.set(k, []).get(k)).push(p); }
+    for (const w of kerbs) { const m = w.c.map(q => toM(q[0], q[1])); for (let i = 0; i + 1 < m.length; i++) { const a = m[i], b = m[i + 1], g = [a, b, w.l[i], w.l[i + 1], w.r[i], w.r[i + 1], w.m[i], w.m[i + 1], w.w[i], w.w[i + 1]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / G) + 1; let last = '';
+      for (let j = 0; j <= n; j++) { const k = Math.floor((a[0] + (b[0] - a[0]) * j / n) / G) + ':' + Math.floor((a[1] + (b[1] - a[1]) * j / n) / G); if (k !== last) (grid.get(k) || grid.set(k, []).get(k)).push(g); last = k; } } }
+    for (const s of S) { if (s.rank >= 5) continue; const l = s.s, n = l.length; if (n < 8) continue;
+      const m = new Float64Array(n), h = new Float64Array(n), ok = new Uint8Array(n), pm = new Float64Array(n), pw = new Float64Array(n); let seen = 0; // pm, pw: middle of the painted lanes and lane width
+      for (let i = 0; i < n; i += 2) { const p = l[i], a = l[Math.max(0, i - 2)], b = l[Math.min(n - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G); let bd = 3, o = null, t = 0, back = false;
+        for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) for (const g of grid.get(x + ':' + y) || []) { const dx = g[1][0] - g[0][0], dy = g[1][1] - g[0][1], cos = (dx * u[0] + dy * u[1]) / (Math.hypot(dx, dy) || 1); if (Math.abs(cos) < 0.9) continue; const pr = proj(p, g[0], g[1]); if (pr.d >= bd) continue; bd = pr.d; o = g; t = Math.max(0, Math.min(1, pr.t)); back = cos < 0; }
+        if (!o) continue; let A = o[2] + (o[3] - o[2]) * t, B = o[4] + (o[5] - o[4]) * t; if (back) [A, B] = [B, A]; const two = o[8] > 2 && o[9] > 2, lw = two ? o[8] + (o[9] - o[8]) * t : o[t < 0.5 ? 8 : 9], mm = (two ? o[6] + (o[7] - o[6]) * t : o[t < 0.5 ? 6 : 7]) * (back ? -1 : 1); for (let j = i; j < Math.min(n, i + 2); j++) { m[j] = (A - B) / 2; h[j] = (A + B) / 2; ok[j] = 1; pw[j] = lw; pm[j] = lw > 2 ? mm - (A - B) / 2 : 0; } seen++; }
+      if (seen * 2 < Math.min(20, n * 0.3)) continue;
+      const base = i => hwAt(s, i), W = Float64Array.from(m, (_, i) => base(i)); // where nothing was measured: as before, reached little by little
+      for (let i = 0; i < n;) { if (ok[i]) { i++; continue; } let j = i; while (j < n && !ok[j]) j++; const a = i - 1, b = j; // a gap from a to b
+        for (let q = i; q < j; q++) { const da = a >= 0 ? q - a : 1e9, db = b < n ? b - q : 1e9, gap = b - a;
+          if (a >= 0 && b < n && (gap < 80 || gap < 300 && W[q] < Math.min(h[a], h[b]))) { const t = da / gap; m[q] = m[a] + (m[b] - m[a]) * t; h[q] = h[a] + (h[b] - h[a]) * t; }
+          else { const e = da < db ? a : b, d = Math.min(da, db), t = gap < 80 || d > 1e8 ? 0 : Math.max(0, Math.min(1, W[q] < h[e] ? (d - 100) / 60 : d / 40)); // a street stays as wide as it was seen for a while: it does not shrink to the usual width and grow again
+            m[q] = d > 1e8 ? 0 : m[e] * (1 - t); h[q] = d > 1e8 ? W[q] : h[e] * (1 - t) + W[q] * t; } }
+        i = j; }
+      if (SG.size) { const near = new Float64Array(n).fill(1e9); let any = false; // on the slope of a bridge: as the slope is drawn, and back to the real place in the 40 m after its foot
+        for (let i = 0; i < n; i++) { const p = l[i], gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G); for (let x = gx - 1; x <= gx + 1 && near[i]; x++) for (let y = gy - 1; y <= gy + 1; y++) for (const q of SG.get(x + ':' + y) || []) if (Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]) < 3) { near[i] = 0; any = true; break; } }
+        if (any) { for (let i = 1; i < n; i++) near[i] = Math.min(near[i], near[i - 1] + 1); for (let i = n - 2; i >= 0; i--) near[i] = Math.min(near[i], near[i + 1] + 1); for (let i = 0; i < n; i++) { const t = Math.min(1, near[i] / 40), k = t * t * (3 - 2 * t); m[i] *= k; h[i] = W[i] + (h[i] - W[i]) * k; } } }
+      for (const [end, i0] of [[l[0], 0], [l[n - 1], n - 1]]) if (bridges.some(b => Math.hypot(b[0] - end[0], b[1] - end[1]) < 1.5)) for (let i = 0; i < n; i++) { const t = Math.min(1, Math.abs(i - i0) / 40), k = t * t * (3 - 2 * t); m[i] *= k; h[i] = W[i] + (h[i] - W[i]) * k; }
+      if (s.runs) s.runs = s.runs.map(r => { const q = r.sp; if (q.unknown || q.n < 1) return r; const k0 = Array.from(pw.slice(r.i0, r.i1 + 1)).filter(v => v > 2).sort((a, b) => a - b), bare = !q.one && q.n <= 2 && s.rank >= 4 && Array.from(pw.slice(r.i0, r.i1 + 1)).filter(v => v === 1).length > (r.i1 - r.i0) / 2;
+        if (bare) return { ...r, sp: { ...q, bare } }; if (q.n > 1 && k0.length > (r.i1 - r.i0) / 3) { const lw = k0[k0.length >> 1]; return { ...r, sp: { ...q, lw, W: q.n * lw, seen: true } }; }
+        const v = Array.from(h.slice(r.i0, r.i1 + 1)).sort((a, b) => a - b), w = v[v.length >> 1] * 2 - 0.3; if (w >= q.W) return r;
+        const lw = Math.max(q.lw * 0.8, w / q.n), k = lw / q.lw; return { ...r, sp: { ...q, lw, W: q.W * k } }; });
+      const low = new Float64Array(n).fill(2.2); if (s.runs) for (const r of s.runs) for (let i = r.i0; i <= r.i1; i++) low[i] = r.sp.unknown ? 2.2 : r.sp.W / 2 + 0.1;
+      const soft = (a, r0) => { const c = [0]; for (let i = 0; i < n; i++) c.push(c[i] + a[i]); return Float64Array.from(a, (_, i) => { const r = Math.min(r0, i, n - 1 - i); return (c[i + r + 1] - c[i - r]) / (2 * r + 1); }); };
+      const H = soft(h.map((v, i) => Math.max(v, low[i])), 7), M = soft(m, 9);
+      if (s.runs) { const mid = new Float64Array(n), m2 = new Float64Array(n); for (const r of s.runs) { const q = r.sp; for (let i = r.i0; i <= r.i1; i++) { mid[i] = q.odd || q.single || q.one ? 0 : q.W / 2 - q.b * q.lw; m2[i] = mid[i] - (q.one ? 0 : q.m * q.lw); } } const O = soft(pm, 12); s.off = O; s.mid = soft(mid, 10).map((v, i) => v + O[i]); s.mid2 = soft(m2, 10).map((v, i) => v + O[i]); }
+      s.hw = Math.min(...H); s.w = s.hw * 2; s.ex = Array.from(H, v => v - s.hw); s.away = [l[0], l[n - 1]]; s.s = s.sm = along(l, M); s.bb = bbox(s.s); s.real = true; }
+  }
+  /* The two directions of a street are often drawn closer together than their lanes are wide: both roads lay on top of
+     each other and four lanes looked like two. Each direction moves to its own side until the lanes fit; lanes.js moves
+     the route line and the car by the same distance. Beside a bridge nothing moves, the deck stays where it is. */
+  function apart(S, bridges) {
+    const O = S.filter(s => s.one && !s.ramp && s.known && !s.real), two = S.filter(s => !s.one && s.rank < 5), G = 12, grid = new Map();
+    O.forEach((s, si) => s.s.forEach((p, i) => { if (i % 2) return; const k = Math.floor(p[0] / G) + ':' + Math.floor(p[1] / G); (grid.get(k) || grid.set(k, []).get(k)).push(si, i); }));
+    const dir = (l, i) => { const a = l[Math.max(0, i - 2)], b = l[Math.min(l.length - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
+    const M = O.map((s, si) => { const n = s.s.length, e = new Float64Array(n); let any = false;
+      for (let i = 0; i < n; i++) { if (!s.known[i]) continue; const p = s.s[i], u = dir(s.s, i), gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G), w = hwAt(s, i); let bd = 1e9, bw = 0;
+        for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) { const c = grid.get(x + ':' + y); if (!c) continue;
+          for (let n = 0; n < c.length; n += 2) { const o = O[c[n]], j = c[n + 1]; if ((c[n] === si && Math.abs(j - i) < 12) || o.cls !== s.cls || !o.known[j]) continue; // out and back can be one single line
+            const q = o.s[j], dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy); if (d >= bd || (d > 2 && (u[0] * dy - u[1] * dx) / d < 0.8)) continue; // on the left, straight beside
+            const v = dir(o.s, j); if (u[0] * v[0] + u[1] * v[1] > -0.9) continue; bd = d; bw = hwAt(o, j); } }
+        const need = w + bw - 0.4 - bd; if (bd < 1e9 && need > 0.1) { e[i] = Math.min(need / 2, 8); any = true; } }
+      return any ? e : null; });
+    O.forEach((s, si) => { let e = M[si]; if (!e) return; const n = e.length, c = [0];
+      for (const [end, i0] of [[s.s[0], 0], [s.s[n - 1], n - 1]]) if (bridges.some(b => Math.hypot(b[0] - end[0], b[1] - end[1]) < 1.5)) for (let i = 0; i < n; i++) { const t = Math.min(1, Math.abs(i - i0) / 40); e[i] *= t * t * (3 - 2 * t); }
+      // where both directions join into one two-way street the asphalt is as wide as that street and widens little by little
+      for (const i0 of [0, n - 1]) { const p = s.s[i0]; let cap = -1; for (const o of two) for (const q of [o.s[0], o.s[o.s.length - 1]]) if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1.5) cap = Math.max(cap, hwAt(o, q === o.s[0] ? 0 : o.s.length - 1) - hwAt(s, i0), 0);
+        if (cap >= 0) for (let i = 0; i < n; i++) e[i] = Math.min(e[i], cap + Math.abs(i - i0) / 10); }
+      for (let i = 1; i < n; i++) e[i] = Math.min(e[i], e[i - 1] + 0.12); for (let i = n - 2; i >= 0; i--) e[i] = Math.min(e[i], e[i + 1] + 0.12);
+      for (let i = 0; i < n; i++) c.push(c[i] + e[i]); e = e.map((_, i) => { const r = Math.min(8, i, n - 1 - i); return (c[i + r + 1] - c[i - r]) / (2 * r + 1); });
+      s.away = [s.s[0], s.s[n - 1]]; s.s = s.sm = along(s.s, e.map(v => -v)); s.bb = bbox(s.s); });
+  }
+  // a two-way street widens over some 30 m to where it splits into its two directions, instead of a step in the kerb
+  function flare(S) {
+    const O = S.filter(s => s.one && !s.ramp && s.known);
+    for (const s of S) { if (s.one || s.ramp || s.rank > 5) continue; const l = s.s, n = l.length; if (n < 12) continue;
+      const wide = [0, n - 1].map(at => { const p = l[at]; let arms = 0, most = 0;
+        for (const a of O) for (const i of [0, a.s.length - 1]) { const q = a.away ? a.away[i ? 1 : 0] : a.s[i]; if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 1.5) continue; arms++; most = Math.max(most, Math.hypot(a.s[i][0] - p[0], a.s[i][1] - p[1]) + hwAt(a, i)); }
+        const more = most - hwAt(s, at); return arms !== 2 || more < 0.4 || more > 8 ? 0 : more; });
+      if (!wide[0] && !wide[1]) continue;
+      const keep = wide[0] && wide[1] && n < 160, ex = new Array(n); // a short piece between two medians stays as wide as they are
+      for (let i = 0; i < n; i++) { let v = 0; if (keep) v = wide[0] + (wide[1] - wide[0]) * i / (n - 1);
+        else wide.forEach((m, e) => { if (!m) return; const t = 1 - (e ? n - 1 - i : i) / Math.min(n - 1, Math.round(Math.max(12, m * 9))); if (t > 0) v = Math.max(v, m * t * t * (3 - 2 * t)); });
+        ex[i] = (s.ex ? s.ex[i] : 0) + v; }
+      const more = []; for (let i = 0; i < n - 1; i += 150) { const seg = l.slice(i, i + 152), x = ex.slice(i, i + 152); if (seg.length > 1) more.push(ccw(P(slimLine(offset(seg, s.hw, x)).concat(slimLine(offset(seg, -s.hw, x)).reverse())))); }
+      s.strip = union(s.strip.concat(more)); }
   }
   // a line beside the road at its own distance at every point (left positive)
   const along = (l, d, i0 = 0, i1 = l.length - 1) => { const o = []; for (let i = i0; i <= i1; i++) { const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, r = typeof d === 'number' ? d : d[i]; o.push([l[i][0] - dy / L * r, l[i][1] + dx / L * r]); } return o; };
@@ -495,9 +567,9 @@ function ENGINE() {
 
   /* Two steps: decks() works out where every bridge runs and how high it is (before the ground roads are joined up), its
      draw() makes the pieces once the ground roads are known, so a ramp narrows to exactly the road it comes down to. */
-  function decks(br, segs, types, R) {
+  function decks(br, segs, types, R, paths = []) {
     const H = 0.22; // the road slab height (the worker has its own copy of this number)
-    const none = { ends: [], spans: [], names: [], draw: () => ({ out: [], meta: [] }) };
+    const none = { ends: [], spans: [], ground: [], names: [], gone: [], draw: () => ({ out: [], meta: [] }) };
     if (!br.length) return none;
     // a tile edge can leave the two halves of a bridge a metre apart: loose ends that close are one place
     { const deg = new Map(), at = new Map(); br.forEach(s => { for (const [k, p] of [[s.ka, s.a], [s.kb, s.b]]) { deg.set(k, (deg.get(k) || 0) + 1); at.set(k, p); } });
@@ -520,10 +592,19 @@ function ENGINE() {
     for (const s of br) if (!used.has(s)) lines.push(walk(s, s.ka));
     // the approach: the ground road that carries on from a bridge end, for up to `need` metres. `cross`: how far to the
     // first real street crossing, `next`: how far to the next bridge on the same road
-    const approach = (k, from, to, need) => { const pts = []; let len = 0, here = to, dir = [to[0] - from[0], to[1] - from[1]], taken = new Set(), hops = new Set(), cross = 0, next = null, last = null;
+    const approach = (k, from, to, need, two, first) => { const pts = []; let len = 0, here = to, dir = [to[0] - from[0], to[1] - from[1]], taken = new Set(), hops = new Set(), cross = 0, next = null, last = null;
       { const l = Math.hypot(dir[0], dir[1]) || 1; dir = [dir[0] / l, dir[1] / l]; }
+      let split = null;
       while (len < need) { let best = null, bd = 0.75, bp = null, bk = null;
-        for (const e of gadj.get(k) || []) { if (taken.has(e)) continue; const fwd = e.ka === k, q = fwd ? e.b : e.a, dx = q[0] - here[0], dy = q[1] - here[1], l = Math.hypot(dx, dy) || 1;
+        if (two) { // the street splits into its two directions before the ramp is down: the ramp goes on over both of them, its middle between the two
+          const o = (gadj.get(k) || []).filter(e => { if (taken.has(e) || !e.one || e.ramp) return false; const q = e.ka === k ? e.b : e.a, dx = q[0] - here[0], dy = q[1] - here[1]; return (dx * dir[0] + dy * dir[1]) / (Math.hypot(dx, dy) || 1) > 0.75; });
+          if (o.length === 2 && o[0].cls === o[1].cls && (o[0].ka === k) !== (o[1].ka === k)) {
+            const w = o.map(e => approach(k, from, here, need - len, false, e)), M = Math.min(w[0].len, w[1].len, need - len), h0 = here, l0 = len;
+            const on = (a, d) => { let q = h0; for (const p of a) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d <= l) return [q[0] + (p[0] - q[0]) * d / (l || 1), q[1] + (p[1] - q[1]) * d / (l || 1)]; d -= l; q = p; } return q; }, pair = d => [on(w[0].pts, d), on(w[1].pts, d)], far = pair(M);
+            if (M > 6 && Math.hypot(far[0][0] - far[1][0], far[0][1] - far[1][1]) < 18 && !w[0].next && !w[1].next) {
+              const n = Math.ceil(M / 6); for (let i = 1; i <= n; i++) { const [a, b] = pair(M * i / n), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; len += Math.hypot(m[0] - here[0], m[1] - here[1]); pts.push(m); here = m; }
+              split = d => d < l0 - 0.01 ? null : pair(Math.min(M, (d - l0) * M / Math.max(0.1, len - l0))); cross = cross || (w[0].cross && l0 + w[0].cross) || (w[1].cross && l0 + w[1].cross) || 0; return { pts, len, cross, next, seg: o[0], split }; } } }
+        for (const e of first ? [first] : gadj.get(k) || []) { if (taken.has(e)) continue; const fwd = e.ka === k, q = fwd ? e.b : e.a, dx = q[0] - here[0], dy = q[1] - here[1], l = Math.hypot(dx, dy) || 1;
           const d = (dx * dir[0] + dy * dir[1]) / l; if (d > bd) { bd = d; best = e; bp = q; bk = fwd ? e.kb : e.ka; } }
         if (len > 1) { if (adj.has(k)) { next = { len, k }; break; }
           if (!cross && last && (gadj.get(k) || []).some(e => e !== last && e !== best && !e.ramp && W[e.cls][2] <= Math.min(4, W[last.cls][2] + 1))) cross = len; }
@@ -532,7 +613,7 @@ function ENGINE() {
           for (let dx = -6; dx <= 6 && !hop; dx++) for (let dy = -6; dy <= 6; dy++) { const k2 = (rx + dx) + ',' + (ry + dy);
             if (k2 !== k && !hops.has(k2) && (gadj.get(k2) || []).some(e => !taken.has(e))) { hop = k2; break; } }
           if (!hop) break; hops.add(hop); k = hop; continue; }
-        taken.add(best); last = best; const l = Math.hypot(bp[0] - here[0], bp[1] - here[1]);
+        first = null; taken.add(best); last = best; const l = Math.hypot(bp[0] - here[0], bp[1] - here[1]);
         dir = [(bp[0] - here[0]) / (l || 1), (bp[1] - here[1]) / (l || 1)]; len += l; pts.push(bp); here = bp; k = bk; }
       // the road leaves the area being drawn: it surely goes on there
       if (len < need && !next && Math.hypot(here[0], here[1]) > R - 8) { const rest = need - len; for (let d = 5; ; d += 5) { const t = Math.min(d, rest); pts.push([here[0] + dir[0] * t, here[1] + dir[1] * t]); if (t >= rest) break; } len = need; }
@@ -569,7 +650,7 @@ function ENGINE() {
       const joint = mates.length > 0 && mates.every(m => { const v = leaves(m); return u[0] * v[0] + u[1] * v[1] > 0.5; }) && (gadj.get(k) || []).length > 0;
       if (mates.length && !(joint && mates.every(m => size(m.g) > size(g)))) return { t: 'node', k, mates, out: 0, pts: [] };
       if (Math.hypot(to[0], to[1]) > R - 1) return { t: 'cut', k, out: 0, pts: [] };
-      const need = Math.min(55 * g.s.layer, (g.top - H) / GRADE), A = approach(k, from, to, need);
+      const need = Math.min(55 * g.s.layer, (g.top - H) / GRADE), A = approach(k, from, to, need, !g.s.one);
       return { t: 'road', k, need, A, joint, out: Math.min(A.len, need), pts: A.pts }; });
     // a short bridge with nothing passing under it (a creek) and no room for its ramps stays low
     for (const g of geo) { const e = g.end, room = i => e[i].t === 'road' ? e[i].out + g.Lb * 0.45 : 1e9;
@@ -593,9 +674,35 @@ function ENGINE() {
       const dA = A.out, dB = B.out, L = cum[cum.length - 1], xA = d0 - dA, xB = d1 + dB, lA = d0 + A.inn, lB = Math.max(lA, d1 - B.inn);
       const hAt = d => d < xA - 0.01 || d > xB + 0.01 ? 0 : d < lA ? A.z0 + (top - A.z0) * smooth01((d - xA) / (lA - xA)) : d > lB ? B.z0 + (top - B.z0) * smooth01((xB - d) / (xB - lB)) : top;
       Object.assign(g, { P, cum, d0, d1, dA, dB, xA, xB, lA, lB, L, hAt, bb: bbox(P) }); }
+    const ground = []; // the slopes on both sides of every span, down to the foot: the road there stays where the ramp is
+    for (const g of geo) for (const [a, b] of [[g.xA, g.d0], [g.d1, g.xB]]) for (let i = 0; i + 1 < g.P.length; i++) { const l = g.cum[i + 1] - g.cum[i] || 1; for (let d = Math.max(a, g.cum[i]); d < Math.min(b, g.cum[i + 1]) + 0.01; d += 3) { const t = Math.min(1, (d - g.cum[i]) / l); ground.push([g.P[i][0] + (g.P[i + 1][0] - g.P[i][0]) * t, g.P[i][1] + (g.P[i + 1][1] - g.P[i][1]) * t]); } }
+    for (const g of geo) for (const e of g.end) if (e.A?.split) for (let d = 0; d < e.out + 0.1; d += 3) ground.push(...(e.A.split(d) || []));
     const ends = [], spans = geo.map(g => ({ pts: g.bp, w: g.rw + (W[g.s.cls][2] ? 1.3 : 2.4) }));
     // where each bridge meets the ground road, and the direction that road leaves in
     for (const g of geo) { const p = g.bp, n = p.length; for (const [e, a, b] of [[0, p[1], p[0]], [1, p[n - 2], p[n - 1]]]) { if (g.end[e].t !== 'road' || g.end[e].out < 12) continue; const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; ends.push({ p: b, u: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] }); } }
+    // a walkway or cycle path that is mapped beside a bridge and follows it is part of that bridge: it runs up and over with
+    // it, behind the barrier, instead of lying on the ground beside it (Martin, 2026-12-31: "these lines", Boul. Wilfrid-Hamel)
+    const gone = [];
+    if (paths.length) {
+      const PS = []; for (const l of paths) for (let i = 0; i + 1 < l.length; i++) PS.push([l[i], l[i + 1]]);
+      const spotAt = (g, d) => { let j = 0; while (j < g.cum.length - 2 && g.cum[j + 1] < d) j++; const a = g.P[j], b = g.P[j + 1], sl = g.cum[j + 1] - g.cum[j] || 1, t = (d - g.cum[j]) / sl, u = [(b[0] - a[0]) / sl, (b[1] - a[1]) / sl]; return { c: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], u, n: [u[1], -u[0]] }; };
+      for (const g of geo) { g.side = []; 
+        const mine = PS.filter(([a, b]) => Math.max(a[0], b[0]) > g.bb[0] - 12 && Math.min(a[0], b[0]) < g.bb[2] + 12 && Math.max(a[1], b[1]) > g.bb[1] - 12 && Math.min(a[1], b[1]) < g.bb[3] + 12); if (!mine.length) continue;
+        const n = Math.max(2, Math.ceil((g.xB - g.xA) / 2)), st = (g.xB - g.xA) / n;
+        for (const sg of [1, -1]) { const at = [];
+          for (let k = 0; k <= n; k++) { const d = g.xA + k * st, { c, u, n: v } = spotAt(g, d); let far = 0;
+            for (const [a, b] of mine) { const ex = b[0] - a[0], ey = b[1] - a[1], l = Math.hypot(ex, ey); if (l < 0.3 || Math.abs(ex * u[0] + ey * u[1]) / l < 0.94) continue;
+              const pr = proj(c, a, b); if (pr.t < -0.01 || pr.t > 1.01) continue; const q = [a[0] + ex * pr.t, a[1] + ey * pr.t], o = ((q[0] - c[0]) * v[0] + (q[1] - c[1]) * v[1]) * sg; if (o < g.hw - 2 || o > g.hw + 7) continue;
+              if (geo.some(o2 => o2 !== g && near(o2.bb, [q[0], q[1], q[0], q[1]], 12) && o2.P.some((p, i) => { if (i + 1 >= o2.P.length) return false; const e = proj(q, p, o2.P[i + 1]); return e.t >= 0 && e.t <= 1 && e.d - o2.hw < o - g.hw; }))) continue;
+              far = Math.max(far, o); }
+            at[k] = far; }
+          const on = at.filter((v, k) => v && g.xA + k * st >= g.d0 - 1 && g.xA + k * st <= g.d1 + 1), all = at.filter((v, k) => g.xA + k * st >= g.d0 - 1 && g.xA + k * st <= g.d1 + 1).length;
+          if (!all || on.length < all * 0.7) continue;
+          const o = Math.max(g.hw + 2, Math.min(g.hw + 6, on.sort((a, b) => a - b)[Math.floor(on.length * 0.8)] + 1.2));
+          let k0 = Math.round((g.d0 - g.xA) / st), k1 = Math.round((g.d1 - g.xA) / st); const ok = k => at[k] || at[k - 1] || at[k + 1] || at[k - 2] || at[k + 2]; while (k0 > 0 && ok(k0 - 1)) k0--; while (k1 < n && ok(k1 + 1)) k1++;
+          g.side.push({ sg, o, a: Math.min(g.d0, g.xA + k0 * st), b: Math.max(g.d1, g.xA + k1 * st) });
+          const l = []; for (let k = k0; k <= k1; k++) { const { c, n: v } = spotAt(g, g.xA + k * st), m = (g.hw + o + 1.5) / 2; l.push([c[0] + v[0] * sg * m, c[1] + v[1] * sg * m]); } if (l.length > 1) gone.push({ l, w: (o + 1.5 - g.hw) / 2 }); } }
+    }
     const draw = groundW => {
     const out = [], meta = [];
     const add = (k, poly, b, h) => out.push({ type: 'Feature', properties: { k, b: +b.toFixed(2), h: +h.toFixed(2) }, geometry: { type: 'Polygon', coordinates: poly } });
@@ -603,7 +710,7 @@ function ENGINE() {
     // the width at both ends: the ground road's own width at the foot of a ramp, the wider one where two bridges carry on into each other
     for (const g of geo) { const { xA, xB, d0, d1, hw, Lb } = g; g.end.forEach((e, i) => { e.w0 = hw; e.wl = 1; const foot = i ? g.P[g.P.length - 1] : g.P[0];
         if (e.t === 'road') { const f = e.out < e.A.len - 0.01 || e.A.next ? null : foot, at = i ? xB : xA, q = f || (() => { let j = 0; while (j < g.cum.length - 2 && g.cum[j + 1] < at) j++; const a = g.P[j], b = g.P[j + 1], t = (at - g.cum[j]) / ((g.cum[j + 1] - g.cum[j]) || 1); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; })();
-          const u = leaves({ g, e: i }), w = groundW(q, u); if (w) { e.w0 = Math.max(1.4, w); e.wl = Math.max(4, Math.min(35, e.out + e.inn)); } }
+          const u = leaves({ g, e: i }), sp = e.A.split && e.A.split(e.out), w = sp ? Math.hypot(sp[0][0] - sp[1][0], sp[0][1] - sp[1][1]) / 2 + Math.max(...sp.map(p => groundW(p, u) || halfW(g.s.cls, true, false))) : groundW(q, u); if (w) { e.w0 = Math.max(1.4, w); e.wl = Math.max(4, Math.min(35, e.out + e.inn)); } }
         else if (e.t === 'node') { const u = leaves({ g, e: i }), on = e.mates.filter(m => { const v = leaves(m); return (e.mates.length === 1 || m.g.s.sig === g.s.sig) && u[0] * v[0] + u[1] * v[1] < -0.8; }); if (on.length === 1 && on[0].g.hw > hw + 0.1) { e.w0 = on[0].g.hw; e.wl = Math.max(2, Math.min(Lb * 0.6, (e.w0 - hw) * 6)); } } });
       const [A, B] = g.end; g.wAt = d => { let w = hw; if (A.w0 !== hw && d < xA + A.wl) w += (A.w0 - hw) * (1 - smooth01((d - xA) / A.wl)); if (B.w0 !== hw && d > xB - B.wl) w += (B.w0 - hw) * (1 - smooth01((xB - d) / B.wl)); return w; };
       // the stretch with one height and one width is drawn in one go, everything else in short pieces
@@ -664,6 +771,8 @@ function ENGINE() {
           for (let j = 0; j <= n; j++) { const ok = j < n && free(mA + Lm * (j + 0.5) / n, (r0 + r1) / 2, top);
             if (ok && from == null) from = j; else if (!ok && from != null) { if ((j - from) * Lm / n < 1.6 && Lm > 5 && k[0] === 'b' && 'br'.includes(k[1])) { from = null; continue; } /* a crumb of wall left between two bridges */ const l = sub(mA + Lm * from / n, mA + Lm * j / n); if (l.length > 1) add(k, band(l, lo, hi), b, t); from = null; } } };
         rails(F, top, hw);
+        for (const z of me.side || []) { const X = (k, r0, r1, b, t) => F(k, z.sg * r0, z.sg * r1, b, t); // the walkway behind the barrier
+          X('bm', hw, z.o, top - 0.25, top + 0.05); X('bf', hw - 0.05, z.o - 0.05, Math.max(0, top - 0.7), top - 0.25); X('bb', z.o - 0.2, z.o, top, top + 0.35); X('br', z.o - 0.16, z.o - 0.04, top + 0.97, top + 1.1); }
         paintAt((k, r0, r1, b) => F(k, r0, r1, b, b + 0.03), top);
         if (divs.length) for (let x = mA - (mA % 12); x < mB; x += 12) { const a = Math.max(x, mA), b2 = Math.min(x + 3, mB); if (b2 - a < 0.3) continue;
           const l = sub(a, b2); if (l.length > 1) dashAt((k, r0, r1, b) => { if (free((a + b2) / 2, (r0 + r1) / 2, top, true)) add(k, band(l, -r1, -r0), b, b + 0.03); }, top); }
@@ -707,6 +816,10 @@ function ENGINE() {
           const up = hAt(dm + 0.1) >= hAt(dm - 0.1) ? 1 : -1, low = Math.max(0, hAt(dm - up * st)), run = Math.max(0, Math.min(L, x0 + (up > 0 ? j + 1 : j) * st + up * 0.6)), X = flat ? null : cutAt(run);
           if (low > H) E('bd', 0, Math.max(0, h - 0.25), Math.max(h - 0.24, low - 0.08));
           const a = up > 0 || !X ? A : X, b2 = up > 0 && X ? X : B; add('bd', strip(a, b2, -a.w, a.w, -b2.w, b2.w), h, h);
+          for (const z of me.side || []) { if (dm < z.a || dm > z.b || h < 0.4 || !free(dm, z.sg * z.o, h)) continue; const g = z.sg, V = (k, i, o, b, t, a = A, c = B) => add(k, strip(a, c, Math.min(g * i(a), g * o(a)), Math.max(g * i(a), g * o(a)), Math.min(g * i(c), g * o(c)), Math.max(g * i(c), g * o(c))), b, t), wi = e => e.w, wo = e => Math.max(e.w + 1.5, z.o);
+            if (span) V('bf', wi, wo, Math.max(0, h - 0.7), h - 0.25); else if (h > 0.5) V('be', e => e.w - 0.1, e => wo(e) + 0.15, 0, h - 0.25);
+            if (low > H) V('bm', wi, wo, Math.max(0, h - 0.25), Math.max(h - 0.24, low - 0.03)); V('bm', wi, wo, h + 0.05, h + 0.05, a, b2);
+            if (h > 1) V('br', e => wo(e) - 0.16, e => wo(e) - 0.04, h + 0.97, h + 1.1); }
           const tall = Math.min(0.85, (h - 0.6) * 0.9); if (tall > 0.05) rails((k, r0, r1, b, t) => { if (!free(dm, (r0 + r1) / 2, h)) return; if (flat || k !== 'bb') return S(k, r0, r1, b, t);
             S(k, r0, r1, b, Math.max(b, t - 0.14)); const g = Math.sign(r0), i = Math.min(r0 * g, r1 * g) - w, o = Math.max(r0 * g, r1 * g) - w; add(k, strip(a, b2, g * (a.w + (g > 0 ? i : o)), g * (a.w + (g > 0 ? o : i)), g * (b2.w + (g > 0 ? i : o)), g * (b2.w + (g > 0 ? o : i))), t, t); }, h, w, tall); // the top is a sheet like the asphalt, or every small step shows as a dark line
           const pk = dash => (k, r0, r1, b) => { if (Math.max(Math.abs(r0), Math.abs(r1)) < w - 0.3 && free(dm, (r0 + r1) / 2, h, dash)) Q(k, r0, r1, b, b + 0.03); };
@@ -737,7 +850,7 @@ function ENGINE() {
     return { out, meta }; };
     // the course of every span, for its name (and to keep street names from below it out of the way)
     const names = geo.map(g => ({ c: g.bp.map(toLL), h: +g.top.toFixed(1), w: +g.hw.toFixed(1), cls: g.s.cls, L: Math.round(g.Lb) }));
-    return { ends, spans, names, draw };
+    return { ends, spans, ground, names, draw, gone };
   }
 
   // a low river bridge: a concrete walkway along both edges of the road (a narrow edge on a highway) with a barrier on its
@@ -878,9 +991,13 @@ function ENGINE() {
           const ring = offset(seg, -side * (Th - 0.1)).concat(offset(seg, -side * (Th + sh * 2 + 2)).reverse());
           s.strip = diff(s.strip, union([P(ring)])); }
       } else for (const a of ends) for (const b of ends) { // a wider road a carrying on as a narrower road b
-        if (a.s === b.s || endW(a) - endW(b) < 0.4) continue;
+        if (a.s === b.s) continue;
+        // a street that splits into its two directions: each direction starts beside the middle, only the outer kerbs have to meet
+        const split = LG && a.s.one !== b.s.one && ends.filter(e => e.s.one && !e.s.ramp && e.s.known).length === 2 && ends.filter(e => !e.s.one).length === 1; if (split && a.s.one) continue;
+        const e0 = split && (b.end > 0 ? b.s.s[0] : b.s.s[b.s.s.length - 1]), t0 = split && (a.end > 0 ? a.s.s[0] : a.s.s[a.s.s.length - 1]), aside = split ? Math.hypot(e0[0] - t0[0], e0[1] - t0[1]) : 0;
+        if (endW(a) - endW(b) - aside < 0.4) continue;
         const u = outDir(a), v = outDir(b); if (u[0] * v[0] + u[1] * v[1] > -0.82) continue;
-        const s = b.s, l = s.s, n = l.length, more = endW(a) - s.hw, len = Math.min(n - 1, Math.max(6, Math.round(more * 6))); if (len < 2) continue;
+        const s = b.s, l = s.s, n = l.length, more = endW(a) - aside - s.hw, len = Math.min(n - 1, Math.max(6, Math.round(more * 6))); if (len < 2) continue;
         s.ex = s.ex || new Array(n).fill(0);
         for (let j = 0; j <= len; j++) { const i = b.end > 0 ? j : n - 1 - j, t = 1 - j / len; s.ex[i] = Math.max(s.ex[i], more * t * t * (3 - 2 * t)); }
         const lo = b.end > 0 ? 0 : n - 1 - len, seg = l.slice(lo, lo + len + 1), ex = s.ex.slice(lo, lo + len + 1);
@@ -888,6 +1005,10 @@ function ENGINE() {
         const p = a.end > 0 ? a.s.s[0] : a.s.s[a.s.s.length - 1], h = endW(a) + 1, q = (f, r) => [p[0] - u[0] * f - u[1] * r, p[1] - u[1] * f + u[0] * r]; // the round end goes
         a.s.strip = diff(a.s.strip, union([P([q(0.1, -h), q(h, -h), q(h, h), q(0.1, h)])]));
       }
+      // the two directions leave their street at an angle: between the square ends a notch and a small bump stayed in the kerb
+      if (LG && !through.length && ends.length > 2 && ends.filter(e => !e.s.one).length === 1) { const a = ends.find(e => !e.s.one), u = outDir(a), o = ends.filter(e => e !== a && e.s.one && !e.s.ramp && (v => u[0] * v[0] + u[1] * v[1] < -0.82)(outDir(e)));
+        if (o.length === 2) { const p = a.end > 0 ? a.s.s[0] : a.s.s[a.s.s.length - 1], disc = r => { const c = []; for (let k = 0; k < 32; k++) c.push([p[0] + Math.cos(k * Math.PI / 16) * r, p[1] + Math.sin(k * Math.PI / 16) * r]); return [ccw(P(c))]; }, w = endW(a);
+          const U = inter(union([a, ...o].flatMap(e => e.s.strip)), disc(w + 22)); a.s.strip = union(a.s.strip.concat(inter(offClosed(offClosed(U, 12), -12), disc(w + 6)))); } }
     }
   }
 
@@ -898,15 +1019,20 @@ function ENGINE() {
     const R = msg.radius; laneData(msg.lanes);
     const col = collect(msg.feats, R);
     const FL = lowBridges(col, msg.feats, R); col.push(...FL); // low river bridges: ordinary road from here on
-    const D = decks(col.br, col, (msg.bs || []).map(b => ({ t: b.t, c: b.c.map(q => toM(q[0], q[1])) })), R); // before the network splits and joins the ground segments
+    const D = decks(col.br, col, (msg.bs || []).map(b => ({ t: b.t, c: b.c.map(q => toM(q[0], q[1])) })), R, [...(msg.walks || []), ...(msg.bwalks || [])].map(l => l.map(q => toM(q[0], q[1])))); // before the network splits and joins the ground segments
     const RAILS = [], TOPS = []; try { RAILS.push(...railDecks(col.rb, col, col.rg, R, TOPS)); } catch (e) { /* a rail bridge never stops the roads */ }
     const { chains, nodes } = network(col);
     const S = strokes(chains, nodes).filter(s => s.pts.length > 1);
     S.forEach(s => { s.hw = halfW(s.cls, s.one, s.ramp); s.w = s.hw * 2; s.rank = W[s.cls][2]; s.sm = smooth(s.pts); s.s = LG ? even(s.sm) : dense(s.sm, 1); s.bb = bbox(s.s);
-      profile(s);
+      profile(s); });
+    if (LG) real(S, msg.kerbs, col.br.flatMap(b => [b.a, b.b]), D.ground);
+    if (msg.quiet) for (const s of S) if (s.cls === 'minor' && s.runs) s.runs = s.runs.map(r => !r.sp.one && r.sp.n <= 2 && !r.sp.bare && !(s.real && r.sp.lw && r.sp.seen) ? { ...r, sp: { ...r.sp, bare: true } } : r); // small streets have no centre line in a measured city unless one was seen
+    if (LG) apart(S, col.br.filter(b => b.one).flatMap(b => [b.a, b.b]));
+    S.forEach(s => {
       s.cr = s.ramp ? Math.max(s.rank, 4) : s.rank; // a ramp never cuts the lane lines of the road it joins or leaves
       s.strip = offOpen([P(s.sm)], s.hw);
-      if (s.runs && s.ex.some(v => v > 0.05)) { const more = []; for (let i = 0; i < s.s.length - 1; i += 150) { const seg = s.s.slice(i, i + 152), ex = s.ex.slice(i, i + 152); if (seg.length > 1) more.push(ccw(P(slimLine(offset(seg, s.hw, ex)).concat(slimLine(offset(seg, -s.hw, ex)).reverse())))); } s.strip = union(s.strip.concat(more)); } });
+      if (s.ex && s.ex.some(v => v > 0.05)) { const more = []; for (let i = 0; i < s.s.length - 1; i += 150) { const seg = s.s.slice(i, i + 152), ex = s.ex.slice(i, i + 152); if (seg.length > 1) more.push(ccw(P(slimLine(offset(seg, s.hw, ex)).concat(slimLine(offset(seg, -s.hw, ex)).reverse())))); } s.strip = union(s.strip.concat(more)); } });
+    if (LG) flare(S);
     joins(S); S.forEach(s => { s.strip = slim(s.strip); });
     // the half width of the ground road at a point, for a road running in direction u
     const groundW = (p, u) => { let bd = 3, w = 0; for (const s of S) { if (p[0] < s.bb[0] - 3 || p[0] > s.bb[2] + 3 || p[1] < s.bb[1] - 3 || p[1] > s.bb[3] + 3) continue;
@@ -917,15 +1043,18 @@ function ENGINE() {
     const disc = circle(R);
     // 1. asphalt: every road widened with round joins, merged into one surface, then a small closing (grow 1.5 m,
     //    shrink 1.5 m) rounds the kerb corners at junctions and removes notches without filling real medians
-    let A = union([].concat(...S.map(s => s.strip)));
+    const ring0 = (t, r, n = 40) => { const c = toM(t[0], t[1]), o = []; for (let k = 0; k < n; k++) o.push([c[0] + Math.cos(k * 2 * Math.PI / n) * r, c[1] + Math.sin(k * 2 * Math.PI / n) * r]); return ccw(P(o)); };
+    const TURNS = msg.turns || [], ISLES = TURNS.filter(t => t[3]).map(t => ring0(t, t[3])); // the round turning space at the end of a dead-end street (kerbs.js)
+    let A = union([].concat(...S.map(s => s.strip), TURNS.map(t => ring0(t, t[2]))));
     A = slim(offClosed(slim(offClosed(A, 1.5)), -1.5));
     // street corners (two-way roads) get a wider kerb radius, like a real 3-4 m corner; divided roads keep the small
     // one so the gap between their two carriageways stays a median
     const twoWay = S.filter(s => !s.one).map(s => s.strip);
     if (twoWay.length) A = union(A.concat(offClosed(offClosed(slim(union([].concat(...twoWay))), 3), -3))); A = slim(A);
+    if (ISLES.length) A = diff(A, ISLES);
     // 2. medians between the two carriageways of a divided road: filled, so no kerb walls run down the middle
     const one = S.filter(s => s.one && s.rank <= 3);
-    let Mfill = [];
+    let Mfill = []; const pairs = [];
     for (let i = 0; i < one.length; i++) for (let j = i + 1; j < one.length; j++) {
       const a = one[i], b = one[j]; if (!near(a.bb, b.bb, 25)) continue;
       let hit = 0, tot = 0, gap = 0;
@@ -938,10 +1067,34 @@ function ENGINE() {
         const cos = (u[0] * v[0] + u[1] * v[1]) / ((Math.hypot(...u) * Math.hypot(...v)) || 1);
         if (cos < -0.8) { hit++; gap = Math.max(gap, bd); }
       }
-      if (tot && hit / tot >= 0.4) { const r = gap / 2 + 1; Mfill = Mfill.concat(offClosed(offClosed(union(a.strip.concat(b.strip)), r), -r)); }
+      if (tot && hit / tot >= 0.4) { const r = gap / 2 + 1, f = offClosed(offClosed(union(a.strip.concat(b.strip)), r), -r); Mfill = Mfill.concat(f); pairs.push({ a, b, f, bb: [Math.min(a.bb[0], b.bb[0]), Math.min(a.bb[1], b.bb[1]), Math.max(a.bb[2], b.bb[2]), Math.max(a.bb[3], b.bb[3])] }); }
     }
     let M = Mfill.length ? diff(union(Mfill), A) : [];
+    // where two divided roads cross, the middle of the junction is open asphalt: no piece of median (a loose bit of kerb
+    // right where the cars cross) between the two pairs of carriageways
+    const course = (s, p) => { let bd = 1e9, bi = 0; for (let m = 0; m < s.s.length; m += 2) { const d = Math.hypot(s.s[m][0] - p[0], s.s[m][1] - p[1]); if (d < bd) { bd = d; bi = m; } } const u = s.s[Math.max(0, bi - 3)], v = s.s[Math.min(s.s.length - 1, bi + 3)], l = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1; return [(v[0] - u[0]) / l, (v[1] - u[1]) / l]; };
+    const open = [];
+    if (M.length) for (let i = 0; i < pairs.length; i++) for (let j = i + 1; j < pairs.length; j++) {
+      const p = pairs[i], q = pairs[j]; if (p.a === q.a || p.a === q.b || p.b === q.a || p.b === q.b || !near(p.bb, q.bb, 0)) continue;
+      for (const ring of inter(p.f, q.f)) {
+        if (C.Clipper.Area(ring) < SC * SC) continue;
+        const c = ring.reduce((t, v) => [t[0] + v.X / ring.length / SC, t[1] + v.Y / ring.length / SC], [0, 0]), u = course(p.a, c), v = course(q.a, c);
+        if (Math.abs(u[0] * v[0] + u[1] * v[1]) < 0.82) open.push(ring);
+      }
+    }
+    if (open.length) { M = diff(M, open); A = slim(union(A.concat(open))); }
     M = M.filter(r => Math.abs(C.Clipper.Area(r)) > 4 * SC * SC); // drop slivers
+    // a crumb of median alone on the asphalt, where the two directions almost touch: asphalt too
+    { const crumb = M.filter(r => Math.abs(C.Clipper.Area(r)) < 30 * SC * SC && C.Clipper.Area(r) > 0 && diff(offClosed([r], 0.3), A.concat([r])).reduce((t, q) => t + C.Clipper.Area(q), 0) < 0.6 * SC * SC); if (crumb.length) { M = M.filter(r => !crumb.includes(r)); A = slim(union(A.concat(crumb))); } }
+    // the opening in a divided road, where the two directions of a divided side street go through: open asphalt between
+    // them too, no small island
+    { const ways = S.filter(s => s.one), isle = M.filter(r => { const ar = C.Clipper.Area(r) / SC / SC; if (ar <= 0 || ar > 150) return false;
+        const c = r.reduce((t, v) => [t[0] + v.X / r.length / SC, t[1] + v.Y / r.length / SC], [0, 0]), pr = pairs.find(p => near(p.bb, [c[0], c[1], c[0], c[1]], 0) && inter(p.f, [r]).reduce((t, q) => t + C.Clipper.Area(q), 0) > 0.8 * ar * SC * SC); if (!pr) return false;
+        const d = course(pr.a, c), side = [0, 0]; for (const s of ways) { if (s === pr.a || s === pr.b || !near(s.bb, [c[0], c[1], c[0], c[1]], 16)) continue;
+          let bd = 16, bp = null; for (const q of s.s) { const w = Math.hypot(q[0] - c[0], q[1] - c[1]); if (w < bd) { bd = w; bp = q; } } if (!bp) continue;
+          const t = course(s, c), x = d[0] * t[1] - d[1] * t[0], along = (bp[0] - c[0]) * d[0] + (bp[1] - c[1]) * d[1]; if (Math.abs(x) > 0.57 && Math.abs(along) > 1.5 && [pr.a, pr.b].every(w => s.s.some(q => w.s.some(v => Math.hypot(v[0] - q[0], v[1] - q[1]) < 3)))) side[along > 0 ? 1 : 0] = Math.sign(x); }
+        return side[0] * side[1] < 0 && diff(offClosed([r], 0.3), A.concat([r])).reduce((t, q) => t + C.Clipper.Area(q), 0) < 0.6 * SC * SC; });
+      if (isle.length) { M = M.filter(r => !isle.includes(r)); A = slim(union(A.concat(isle))); } }
     let SA = slim(inter(union(A.concat(M)), disc)), LOT = [];
     // parking lots (lots.js): one paved surface, so its lanes have no kerbs of their own. A strip of ground stays between a
     // lot and the street, except where a lane goes through and where the stalls lie along the street itself
@@ -961,7 +1114,7 @@ function ENGINE() {
     A = inter(A, disc); M = M.length ? inter(M, disc) : [];
     // the flat map roads underneath follow the raw, unsmoothed lines: wherever they would stick out past the smoothed
     // slab (outside of bends, cut corners) they are covered with the ground colour, so no dark slivers show
-    const raw = union([].concat(...S.map(s => offOpen([P(s.pts)], Math.max(s.hw, halfW(s.cls, s.one, s.ramp)) + 1.3))));
+    const raw = union([].concat(...S.map(s => offOpen([P(s.pts)], Math.max(s.real ? 0 : s.hw, halfW(s.cls, s.one, s.ramp)) + 1.3))));
     let MASK = inter(diff(raw, offClosed(SA, 0.05)), disc);
     // the flat map also draws every bridge as a road lying on the ground, right under its deck: dark patches between the
     // abutments and the road below. Real ground there is gravel or paved slope, so it gets that colour, and the footpaths
@@ -974,6 +1127,7 @@ function ENGINE() {
       for (const pg of msg.water || []) { if (!wide.length) break; const [outer, ...isles] = pg.map(r => P(r.map(q => toM(q[0], q[1])))); const w = isles.length ? diff(union([ccw(outer)]), isles.map(ccw)) : [ccw(outer)], wet = inter(wide, w); if (wet.length) { WET.push(...wet); UNDER = diff(UNDER, w); } }
       const walks = (msg.walks || []).map(l => P(l.map(q => toM(q[0], q[1])))); if (walks.length && UNDER.length) WALK = inter(offOpen(walks, 0.95), UNDER);
     }
+    if (D.gone.length) MASK = union(MASK.concat(inter(diff(union([].concat(...D.gone.map(g => offOpen([P(g.l)], g.w)))), union(SA.concat(UNDER))), disc))); // the flat map's own line of a walkway that is on the bridge now
     // roadside of the big roads: a gravel shoulder, then grass that runs up to the park or woods beside it. Never on water,
     // on another street or on a footpath. In a park the ground beside every road is grass too
     let VERGE = [], GRAVEL = [];
@@ -994,6 +1148,7 @@ function ENGINE() {
     // slivers thinner than 10 cm go, and rings that touch themselves come apart: the map filled one of those with a big pale triangle
     const clean = m => m.length ? offClosed(offClosed(m, -0.05), 0.04) : m;
     if (GREEN.length && MASK.length) { const g = inter(MASK, GREEN); if (g.length) { VERGE = union(VERGE.concat(g)); MASK = diff(MASK, g); } }
+    if (ISLES.length) { const g = inter(diff(ISLES, A), disc); if (g.length) { VERGE = union(VERGE.concat(g)); MASK = diff(MASK, g); } }
     MASK = clean(MASK);
     // 3. kerb: a band along the outside edge of the whole surface only (never across junctions, never on the radius edge)
     const inner = offClosed(SA, -0.35);
@@ -1031,7 +1186,7 @@ function ENGINE() {
       const long = lines.some(l => l.length > 1 && Math.hypot(l[l.length - 1][0] - l[0][0], l[l.length - 1][1] - l[0][1]) > 4);
       return out.filter(l => { let L = 0; for (let i = 1; i < l.length; i++) L += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); return L > (long ? 8 : 0.8); }); }; // no crumbs of a long line left in the middle of a junction
     // ---- paint lying across or along the lanes: crosswalks, stop lines, turn arrows (metres ahead f, metres left r of a point of the road) ----
-    const flatW = [], flatY = [], XW = [];
+    const flatW = [], flatY = [], XW = [], marks = [];
     const frame = (s, i) => { const l = s.s, a = l[Math.max(0, i - 2)], b = l[Math.min(l.length - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], p = l[i]; return (f, r) => [p[0] + u[0] * f - u[1] * r, p[1] + u[1] * f + u[0] * r]; };
     const put = (list, F, ring) => { const g = ring.map(([f, r]) => F(f, r)); if (g.some(p => p[0] * p[0] + p[1] * p[1] > R2)) return; const o = g.map(toLL); o.push(o[0]); list.push([o]); };
     const box = (f0, f1, r0, r1) => [[f0, r0], [f1, r0], [f1, r1], [f0, r1]];
@@ -1063,8 +1218,9 @@ function ENGINE() {
       while (left(i) > 12 && Math.abs(i - end) < 45 && !clear(s, i, 1)) i -= dir;
       for (const x of XW) if (x.s === s && left(x.i) > 0 && (i - x.i) * dir > -3 && (i - x.i) * dir < 14) i = x.i - dir * (x.stop ? 1 : 3);
       for (const back of [9, 39, 79]) { const at = i - dir * back; if (left(at) < 3) break; if (!clear(s, at, 1) || !clear(s, at + dir * 6, 1) || XW.some(x => x.s === s && Math.abs(x.i - at - dir * 3) < 5)) continue;
-        const F = frame(s, at); t.forEach((bits, k) => { const c = dir > 0 ? q.W / 2 - (q.b + q.m + k + 0.5) * q.lw : -(q.W / 2 - (q.f + q.m + k + 0.5) * q.lw);
-          for (const a of ARROWS(bits)) put(flatW, F, a.map(([f, rr]) => [dir * f, c - dir * rr])); }); }
+        const F = frame(s, at); { const m = F(dir * 2.5, 0); if (m[0] * m[0] + m[1] * m[1] < R2) for (let k = 0; k < t.length; k++) { const c = dir > 0 ? q.W / 2 - (q.b + q.m + k + 0.5) * q.lw : -(q.W / 2 - (q.f + q.m + k + 0.5) * q.lw); marks.push(toLL(F(dir * 2.5, c + (s.off ? s.off[at] : 0)))); } }
+        t.forEach((bits, k) => { const c = dir > 0 ? q.W / 2 - (q.b + q.m + k + 0.5) * q.lw : -(q.W / 2 - (q.f + q.m + k + 0.5) * q.lw);
+          for (const a of ARROWS(bits)) put(flatW, F, a.map(([f, rr]) => [dir * f, c + (s.off ? s.off[at] : 0) - dir * rr])); }); }
     }
     S.forEach(s => {
       if (s.rank >= 5) return; // service lanes: no paint
@@ -1073,18 +1229,18 @@ function ENGINE() {
       if (s.runs) { // the real lanes
         const l = s.s;
         s.runs.forEach((r, ri) => { const q = r.sp, a = r.i0, b = r.i1, T = 6, i0 = ri ? a + T : a, i1 = ri < s.runs.length - 1 ? b - T : b; // lane lines leave the taper free
-          if (!q.one && !q.single) {
+          if (!q.one && !q.single && !q.bare) {
             const two = d => along(l, l.map((_, i) => d + (d >= 0 ? s.mid[i] : s.mid2[i])), a, b);
             if (q.m) { const c = l.map((_, i) => s.mid[i] - 0.12), e = l.map((_, i) => s.mid2[i] + 0.12); Y.push(along(l, s.mid, a, b), along(l, s.mid2, a, b), ...dashes(along(l, c.map(v => v - 0.12), a, b), ac.slice(a), 3, 6), ...dashes(along(l, e.map(v => v + 0.12), a, b), ac.slice(a), 3, 6)); }
             else if (s.rank <= 3 || q.n > 2) Y.push(two(0.1), along(l, l.map((_, i) => s.mid[i] - 0.1), a, b)); else Y.push(...dashes(along(l, s.mid, a, b), ac.slice(a), 3, 6));
           }
           if (q.unknown || q.odd || q.single || i1 - i0 < 3) return;
-          const L0 = q.W / 2, div = [];
+          const L0 = q.W / 2, div = [], at = d => s.off ? Array.from(s.off, v => v + d) : d;
           for (let k = 1; k < q.b; k++) div.push([L0 - k * q.lw, -1]);
           for (let k = 1; k < q.f; k++) div.push([L0 - (q.b + q.m + k) * q.lw, 1]);
           // the last 30 m before a junction with turn lanes: solid lines, no changing lanes there
           for (const [d, dir] of div) { const arrows = dir > 0 ? q.tf : q.tb, solid = arrows ? Math.min(30, i1 - i0) : 0, x0 = dir > 0 ? i0 : i0 + solid, x1 = dir > 0 ? i1 - solid : i1;
-            if (x1 - x0 > 2) Wd.push(...dashes(along(l, d, x0, x1), ac.slice(x0), 3, 9)); if (solid > 2) Wd.push(dir > 0 ? along(l, d, x1, i1) : along(l, d, i0, x0)); }
+            if (x1 - x0 > 2) Wd.push(...dashes(along(l, at(d), x0, x1), ac.slice(x0), 3, 9)); if (solid > 2) Wd.push(dir > 0 ? along(l, at(d), x1, i1) : along(l, at(d), i0, x0)); }
           if (q.tf) lanePaint(s, q, r, 1); if (q.tb) lanePaint(s, q, r, -1);
         });
       }
@@ -1104,12 +1260,12 @@ function ENGINE() {
     // a big street whose two directions touch (no room left for a median) keeps a double yellow line between them
     const wall = []; // ... and a highway has a concrete barrier there
     S.forEach((s, si) => {
-      if (!s.one || s.rank >= 5) return; let cur = [], was = null; const flush = () => { if (cur.length > 8) { if (s.rank === 0) wall.push(cur); else for (const d of [0.1, -0.1]) yellow.push(offset(cur, d)); } cur = []; };
+      if (!s.one || s.rank >= 5) return; let cur = [], was = null; const flush = () => { if (cur.length > 8) { if (s.rank === 0) wall.push(...keep([cur], s, 3, 9).filter(l => l.length > 12)); /* it stops at a junction: a loose piece of wall stood in the middle of one */ else for (const d of [0.1, -0.1]) yellow.push(offset(cur, d)); } cur = []; };
       s.s.forEach((p, i) => {
         const l = s.s, a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
         let best = null; const gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G);
         for (let x = gx - 2; x <= gx + 2; x++) for (let y = gy - 2; y <= gy + 2; y++) { const c = grid.get(x + ':' + y); if (!c) continue;
-          for (let n = 0; n < c.length; n += 2) { const o = S[c[n]], k = c[n + 1]; if (c[n] === si || !o.one || o.rank !== s.rank) continue;
+          for (let n = 0; n < c.length; n += 2) { const o = S[c[n]], k = c[n + 1]; if ((c[n] === si && Math.abs(k - i) < 12) || !o.one || o.rank !== s.rank) continue;
             const A = o.s[k], B = o.s[k + 1], M = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1; if ((u[0] * (B[0] - A[0]) + u[1] * (B[1] - A[1])) / M > -0.9) continue;
             const pr = proj(p, A, B); if (pr.t < 0 || pr.t > 1) continue;
             const q = [A[0] + (B[0] - A[0]) * pr.t, A[1] + (B[1] - A[1]) * pr.t]; if (u[0] * (q[1] - p[1]) - u[1] * (q[0] - p[0]) <= 0) continue; // the other direction is on our left
@@ -1161,7 +1317,7 @@ function ENGINE() {
         flush();
       });
     }
-    return { type: 'FeatureCollection', decks: DK.meta, rails: TOPS, names: D.names.concat(FL.map(s => ({ low: 1, c: [toLL(s.a), toLL(s.b)], w: +(halfW(s.cls, s.one, s.ramp) + 1.5).toFixed(1) }))), features: [...DK.out, ...fc(MASK, 'gm'), ...fc(VERGE, 'gv'), ...fc(GRAVEL, 'gg'), ...fc(UNDER, 'gu'), ...fc(WALK, 'gp'), ...fc(WET, 'gw'), ...fc(A, 'a'), ...fc(LOT, 'l'), ...fc(M, 'm'), ...fc(FW.length ? union(K.concat(FW)) : K, 'k'), ...fc(FB, 'mb'), ...fc(stripes(wall, 0.6), 'mb', true), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
+    return { type: 'FeatureCollection', marks, decks: DK.meta, rails: TOPS, names: D.names.concat(FL.map(s => ({ low: 1, c: [toLL(s.a), toLL(s.b)], w: +(halfW(s.cls, s.one, s.ramp) + 1.5).toFixed(1) }))), features: [...DK.out, ...fc(MASK, 'gm'), ...fc(VERGE, 'gv'), ...fc(GRAVEL, 'gg'), ...fc(UNDER, 'gu'), ...fc(WALK, 'gp'), ...fc(WET, 'gw'), ...fc(A, 'a'), ...fc(LOT, 'l'), ...fc(M, 'm'), ...fc(FW.length ? union(K.concat(FW)) : K, 'k'), ...fc(FB, 'mb'), ...fc(stripes(wall, 0.6), 'mb', true), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
   }
   if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope)
     self.onmessage = e => { let gj = null, err = null; try { gj = compute(e.data); } catch (x) { err = String(x && x.stack || x); } self.postMessage({ id: e.data.id, gj, err }); };
@@ -1184,7 +1340,7 @@ function ENGINE() {
       paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': base, 'fill-extrusion-height': top, 'fill-extrusion-vertical-gradient': grad, 'fill-extrusion-opacity': op || 1 } }, before);
     const low = map.getLayer('trees') ? 'trees' : before; // whatever lies flat on the ground goes under the trees (nature.js), or it paints over them
     try {
-      const bg = (() => { try { const c = map.getPaintProperty('background', 'background-color'); return typeof c === 'string' ? c : null; } catch { return null; } })() || (N ? '#060a16' : '#f2efe9');
+      const bg = (() => { try { const c = map.getPaintProperty('background', 'background-color'); return typeof c === 'string' ? c : Array.isArray(c) && typeof c.at(-1) === 'string' ? c.at(-1) : null; } catch { return null; } })() || (N ? '#060a16' : '#f2efe9');
       map.addLayer({ id: 'r3d-mask', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gm'], paint: { 'fill-color': bg, 'fill-antialias': false } }, low);
       map.addLayer({ id: 'r3d-verge', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gv'], paint: { 'fill-color': N ? '#0b1c1d' : '#a9c688', 'fill-antialias': false } }, low);
       window.gpsNature?.verge?.(low); // real grass on it (nature.js)
@@ -1270,15 +1426,25 @@ function ENGINE() {
     if (!pending || id !== pending.id) return;
     const t0 = pending.t; pending = null;
     if (!gj || !map.getSource(SRC)) return;
-    DECKS = gj.decks || []; window.gpsRailH = gj.rails || []; const nm = gj.names || [], n = gj.features.length; hand({ type: gj.type, features: gj.features });
-    setTimeout(() => { try { deckNames(nm); lowBuildings(); } catch (e) { console.warn('bridge names', e); } }, 0);
+    DECKS = gj.decks || []; window.gpsRailH = gj.rails || []; const nm = gj.names || [], mk = gj.marks || [], n = gj.features.length; hand({ type: gj.type, features: gj.features });
+    setTimeout(() => { try { deckNames(nm); arrowKeep(mk); lowBuildings(); } catch (e) { console.warn('bridge names', e); } }, 0);
     setVisible(wanted());
     window.gpsRoads3d.ms = Math.round(performance.now() - t0); window.gpsRoads3d.n = n;
   }
   /* The decks cover the map's own street names, and cut the names of streets and rivers below in half. Along every deck lie
      invisible blocks that names keep clear of, and the bridge gets its own name on top, moved up to where the deck is seen. */
   const NSRC = 'r3d-names', nameLayers = ['r3d-name-keep', 'r3d-name'];
-  let nameKey = '';
+  let nameKey = '', markKey = '';
+  // road number signs (138, 540…) keep clear of the arrows painted on the road: an invisible block on each arrow, placed just
+  // before those signs, so street names and everything else stay as they are
+  function arrowKeep(l) {
+    const ids = map.getLayersOrder(), top = ids.findLastIndex(id => /shield/.test(id)); if (top < 0) return;
+    if (!map.getSource('r3d-marks')) map.addSource('r3d-marks', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    if (!map.getLayer('r3d-arrow-keep')) { map.addLayer({ id: 'r3d-arrow-keep', type: 'symbol', source: 'r3d-marks', minzoom: 16.5,
+      layout: { 'icon-image': 'r3d-block', 'icon-allow-overlap': true, 'icon-ignore-placement': false, 'icon-size': ['interpolate', ['exponential', 2], ['zoom'], 15, 0.3, 20, 9.6] }, paint: { 'icon-opacity': 0 } }, ids[top + 1]); markKey = ''; }
+    const key = l.length + '|' + l[0] + l[l.length - 1]; if (key !== markKey) { markKey = key; map.getSource('r3d-marks').setData({ type: 'FeatureCollection', features: l.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'MultiPoint', coordinates: l } }] : [] }); }
+    show('r3d-arrow-keep', on);
+  }
   function deckNames(list) {
     const N = styleName() === 'neon', c = map.getCenter(), kx = Math.cos(c.lat * Math.PI / 180) * 111320, ky = 110540, m = p => [(p[0] - c.lng) * kx, (p[1] - c.lat) * ky], feats = [];
     if (!map.getSource(NSRC)) map.addSource(NSRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -1382,13 +1548,13 @@ function ENGINE() {
       if (L) feats.push({ p: { class: p.class, subclass: p.subclass, oneway: p.oneway, ramp: p.ramp, brunnel: p.brunnel, layer: p.layer }, L, t: f.tile && f.tile.x >= 0 ? [f.tile.z, f.tile.x, f.tile.y] : null });
     }
     // what lies under the bridges: footpaths and water
-    const walks = [], water = [], green = [], photo = styleName() === 'hybrid';
+    const walks = [], bwalks = [], water = [], green = [], photo = styleName() === 'hybrid';
     if (!photo || feats.some(f => f.p.brunnel === 'bridge')) {
       const kx = 111320 * Math.cos(c.lat * Math.PI / 180), close = l => { let a = 1e9, b = 1e9, x = -1e9, y = -1e9; for (const q of l) { a = Math.min(a, q[0]); x = Math.max(x, q[0]); b = Math.min(b, q[1]); y = Math.max(y, q[1]); }
         return (a - c.lng) * kx < radius && (c.lng - x) * kx < radius && (b - c.lat) * 110540 < radius && (c.lat - y) * 110540 < radius; };
       for (const f of streets) {
-        if (f.properties.class !== 'path' || f.properties.brunnel || !/^(footway|sidewalk|pedestrian|path|steps|crossing|cycleway)$/.test(f.properties.subclass)) continue;
-        const g = f.geometry; for (const l of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []) if (close(l)) walks.push(l); }
+        if (f.properties.class !== 'path' || f.properties.brunnel === 'tunnel' || !/^(footway|sidewalk|pedestrian|path|steps|crossing|cycleway)$/.test(f.properties.subclass)) continue;
+        const g = f.geometry; for (const l of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []) if (close(l)) (f.properties.brunnel ? bwalks : walks).push(l); }
       for (const f of get('water')) { if (f.properties.brunnel === 'tunnel') continue;
         const g = f.geometry; for (const pg of g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []) if (close(pg[0])) water.push(pg); }
       if (!photo) for (const [sourceLayer, ok] of [['landcover', p => /^(grass|wood)$/.test(p.class)], ['park', () => true]]) for (const f of get(sourceLayer)) { if (!ok(f.properties)) continue;
@@ -1411,7 +1577,7 @@ function ENGINE() {
     if (lanes) { const kx = 111320 * Math.cos(c.lat * Math.PI / 180); lanes.x = lanes.x.map(p => [...p, window.gpsStops?.word(p) === 'ARRÊT' ? 1 : 0]); // Québec paints them yellow where there are no lights
       lanes.stops = window.gpsStops ? gpsStops.list().filter(s => s.dir != null && !s.hidden && Math.abs(s.p[0] - c.lng) * kx < radius && Math.abs(s.p[1] - c.lat) * 110540 < radius).map(s => [s.p[0], s.p[1], s.dir]) : []; }
     busy = true; lastRun = performance.now(); origin = c;
-    const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow, lanes, walks, water, green, lots: window.gpsLots ? gpsLots.near(c.lng, c.lat, radius).map(l => ({ k: l.k, c: l.c })) : [], bs: bridgeTypes(c) }; window.gpsRoads3d && (window.gpsRoads3d.types = msg.bs.length);
+    const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow, lanes, kerbs: lanes && window.gpsKerbs ? gpsKerbs.near(c.lng, c.lat, radius + 60) : null, turns: lanes && window.gpsKerbs?.turns ? gpsKerbs.turns(c.lng, c.lat, radius) : [], quiet: !!window.gpsKerbs?.inside(c.lng, c.lat), walks, bwalks, water, green, lots: window.gpsLots ? gpsLots.near(c.lng, c.lat, radius).map(l => ({ k: l.k, c: l.c })) : [], bs: bridgeTypes(c) }; window.gpsRoads3d && (window.gpsRoads3d.types = msg.bs.length);
     pending = { id: msg.id, t: performance.now() };
     startWorker();
     if (worker === null) { busy = false; lastRun = 0; return; } // the library is still on its way: run again when it is here
@@ -1431,7 +1597,7 @@ function ENGINE() {
   // only new map tiles (streets, live traffic) call for a rebuild. The app's own small layers (position, route,
   // weather) refresh every second, and rebuilding all the roads for each of them never let the phone rest.
   map.on('sourcedata', e => { if (e.sourceId !== SRC && e.isSourceLoaded && e.tile && map.getSource(e.sourceId)?.type === 'vector' && wanted()) schedule(700); });
-  addEventListener('gps-lanes', () => { origin = null; schedule(200); });
+  addEventListener('gps-lanes', () => { origin = null; schedule(200); }); addEventListener('gps-kerbs', () => { origin = null; schedule(300); });
   addEventListener('gps-lots', () => { origin = null; schedule(200); });
   map.on('style.load', () => { nameKey = ''; origin = null; on = false; busy = false; pending = null; lastRun = 0; window.gpsRoadLift = 0; schedule(400); });
   // the driving camera changes zoom a little all the time with the speed: only crossing street level (15) needs a rebuild

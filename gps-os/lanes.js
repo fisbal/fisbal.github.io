@@ -79,10 +79,26 @@ function at(p, dx, dy, cls, one, ramp) {
       const t = Math.max(0, Math.min(1, -(ax * sx + ay * sy) / (sl * sl))), d = Math.hypot(ax + t * sx, ay + t * sy); if (d < best) { best = d; way = w; back = cos < 0; }
     } }
   way = way || def(cls, one, ramp); if (!way) return null;
+  // the asphalt measured from the air (kerbs.js): roads3d.js moves the street there, and narrows lanes that would not fit
+  const real = window.gpsKerbs?.at(p, dx / L, dy / L);
+  if (real) { const seen = real.w > 2 && !way.unknown && way.n > 1, off = seen ? -real.m : (real.r - real.l) / 2, w = real.l + real.r - 0.3, k = seen ? real.w / way.lw : way.unknown || w >= way.W ? 1 : Math.max(0.8, w / way.W), l = lay(k !== 1 ? { ...way, lw: way.lw * k, W: way.W * k } : way, back); return l && { ...l, left: l.left + off }; }
+  // the two directions drawn too close together: roads3d.js (apart) moves each one to its own side, by this much
+  const away = one ? apart(p, dx / L, dy / L, way, k, ky) : 0;
+  if (away) return { left: away - way.W / 2, n: way.f || way.n, lw: way.lw, turns: way.tf };
+  return lay(way, back);
+}
+function lay(way, back) {
   if (way.single) return { left: -way.W / 2, n: 1, lw: way.W, turns: null };
   if (way.odd) return { left: 0, n: 1, lw: way.W / 2, turns: null };
   const n = back ? way.b : way.f; if (!n) return null;
   return { left: -way.W / 2 + ((back ? way.f : way.b) + way.m) * way.lw, n, lw: way.lw, turns: back ? way.tb : way.tf };
+}
+function apart(p, ux, uy, way, k, ky) {
+  let bd = 1e9, bw = 0;
+  for (const w of hot.w) { if (w === way || w.cls !== way.cls || !w.one || w.ramp) continue;
+    for (let i = 0; i + 1 < w.c.length; i++) { const ax = (w.c[i][0] - p[0]) * k, ay = (w.c[i][1] - p[1]) * ky, sx = (w.c[i + 1][0] - w.c[i][0]) * k, sy = (w.c[i + 1][1] - w.c[i][1]) * ky, sl = Math.hypot(sx, sy); if (sl < 0.01 || (sx * ux + sy * uy) / sl > -0.9) continue;
+      const t = Math.max(0, Math.min(1, -(ax * sx + ay * sy) / (sl * sl))), x = ax + t * sx, y = ay + t * sy, d = Math.hypot(x, y); if (d < bd && (d < 2 || (ux * y - uy * x) / d > 0.8)) { bd = d; bw = w.W / 2; } } }
+  const need = way.W / 2 + bw + 0.2 - bd; return way.ramp || bd > 1e8 || need <= 0.1 ? 0 : Math.min(need / 2, 8);
 }
 // the lane to drive in when nothing else decides: the right-hand one that goes straight on
 function keep(l) { let i = l.n - 1; if (l.turns) { let j = i; while (j >= 0 && l.turns[j] && !(l.turns[j] & 8)) j--; if (j >= 0) i = j; } return l.left + (i + 0.5) * l.lw; }
