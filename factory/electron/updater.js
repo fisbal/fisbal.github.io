@@ -1,6 +1,6 @@
 // Keeps an installed MartinB app up to date by itself (Windows and Mac).
 // At start-up, every hour and whenever the window is opened again it reads update.json from the app's rolling release. When a newer build exists it
-// downloads it in the background; the gold bar then shows "Redémarrer pour mettre à jour". The update installs
+// downloads it in the background; the gold bar then shows "Restart to update". The update installs
 // when you click that button, or by itself when you close the app. Your data is kept.
 //   Windows: the -Setup.exe runs silently (/S) into the same folder, then reopens the app if asked.
 //   Mac: the new app from the .dmg replaces this one in place, then reopens if asked.

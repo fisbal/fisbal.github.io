@@ -5,6 +5,7 @@
 set -u
 FEED="http://10.0.2.2:8000/update.json"
 ACT="$PKG/com.martinb.shell.MainActivity"
+UPD="(Update|Mettre à jour)"  # the bar speaks the page's language
 python3 -m http.server 8000 --directory feed >/dev/null 2>&1 &
 for i in $(seq 30); do curl -sf http://127.0.0.1:8000/update.json >/dev/null && break; sleep 1; done
 
@@ -58,25 +59,25 @@ fail() { why; adb logcat -d -s MBUpdate:* | tee -a android-result.txt; adb exec-
 adb logcat -c
 adb shell am start -n "$ACT" --es mbUpdateUrl "$FEED" --ez mbUpdateAsk true
 wait_log "downloaded build" 90 || fail "round 0: no download"
-tap_text "Mettre à jour" || fail "round 0: no update button"
+tap_text "$UPD" || fail "round 0: no update button"
 # A slow emulator can lose a tap while the page is still opening: the button then stays, and a person would press it again.
 if ! wait_log "installing" 8; then
   echo "the first tap did not start the install"; why
-  tap_text "Mettre à jour" 5 || fail "round 0: the install did not start and the button is gone"
+  tap_text "$UPD" 5 || fail "round 0: the install did not start and the button is gone"
 fi
 wait_log "install status -1" 30 || fail "round 0: Android did not ask"
 tap_text "(Cancel|Annuler)" || fail "round 0: no Cancel"
-has_text "Mise à jour pas terminée" 20 || fail "round 0: refused, but the bar does not say so"
+has_text "(Update not finished|Mise à jour pas terminée)" 20 || fail "round 0: refused, but the bar does not say so"
 adb exec-out screencap -p > android-update-stopped.png
 adb logcat -c
-tap_text "Mettre à jour" || fail "round 0: the button did not come back"
+tap_text "$UPD" || fail "round 0: the button did not come back"
 wait_log "install status -1" 30 || fail "round 0: the second try did not ask"
 has_text "(Cancel|Annuler)" 20 || fail "round 0: Android's question is not on the screen"
 adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell am start -n "$ACT"
 wait_log "did not complete" 50 || fail "round 0: question left unanswered, still waiting"
-has_text "Mise à jour pas terminée" 10 || fail "round 0: the bar did not come back"
-tap_text "Mettre à jour" || fail "round 0: no button after an unanswered question"
+has_text "(Update not finished|Mise à jour pas terminée)" 10 || fail "round 0: the bar did not come back"
+tap_text "$UPD" || fail "round 0: no button after an unanswered question"
 has_text "(Cancel|Annuler)" 20 || fail "round 0: the third try did not ask"
 tap_text "(Cancel|Annuler)"
 echo "Round 0 OK: refused and unanswered installs can be tried again" | tee -a android-result.txt
@@ -88,7 +89,7 @@ if [ "$PKG" = com.martinb.tablegamesos ]; then
   adb shell am start -n "$ACT" --es mbUpdateUrl "$FEED" --ez mbUpdateTable true
   wait_log "update bar shown" 60 || fail "table: no update bar before"
   wait_log "update bar hidden" 60 || fail "table: the update bar stays"
-  has_text "Mettre à jour" 2 && fail "table: the update is offered at a table"
+  has_text "$UPD\"" 2 && fail "table: the update is offered at a table"
   echo "Table OK: no update offered at a table" | tee -a android-result.txt
 fi
 adb shell am force-stop "$PKG"

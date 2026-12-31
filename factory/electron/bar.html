@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" translate="no" class="notranslate">
+<html lang="en" translate="no" class="notranslate">
 <head>
 <meta charset="utf-8">
 <!-- Rule 15: app and brand names never change in any language; stops Edge/Chrome page auto-translate. --><meta name="google" content="notranslate">
@@ -33,11 +33,11 @@
   <div class="bar" id="bar">
     <img src="icon.png" alt="">
     <span class="name" id="name"></span>
-    <button class="upd" id="upd" title="Une nouvelle version est prête. Elle s'installe aussi toute seule quand tu fermes l'app.">Redémarrer pour mettre à jour</button>
+    <button class="upd" id="upd"></button>
     <div class="ctl" id="ctl" hidden>
-      <button id="min" title="Réduire" aria-label="Réduire"><svg viewBox="0 0 12 12"><path d="M1 6.5h10"/></svg></button>
-      <button id="max" title="Agrandir" aria-label="Agrandir"><svg viewBox="0 0 12 12" id="maxIcon"><rect x="1.5" y="1.5" width="9" height="9"/></svg></button>
-      <button id="close" title="Fermer" aria-label="Fermer"><svg viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
+      <button id="min"><svg viewBox="0 0 12 12"><path d="M1 6.5h10"/></svg></button>
+      <button id="max"><svg viewBox="0 0 12 12" id="maxIcon"><rect x="1.5" y="1.5" width="9" height="9"/></svg></button>
+      <button id="close"><svg viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
     </div>
   </div>
   <script>
@@ -55,6 +55,21 @@
     }
     document.title = name;
 
+    // The bar speaks the page's language (main.js sends it), or the computer's when the page names none. Never write a text in one language only.
+    let fr = /^fr/i.test(navigator.language), version = "", busy = false, big = false;
+    const say = (en, f) => (fr ? f : en);
+    const label = (id, t) => { const b = document.getElementById(id); b.title = t; b.setAttribute("aria-label", t); };
+    function words() {
+      document.documentElement.lang = fr ? "fr" : "en";
+      label("min", say("Minimize", "Réduire"));
+      label("max", big ? say("Restore", "Restaurer") : say("Maximize", "Agrandir"));
+      label("close", say("Close", "Fermer"));
+      const b = document.getElementById("upd"), v = version ? " " + version : "";
+      b.textContent = busy ? say("Updating…", "Mise à jour…") : say("Restart to update", "Redémarrer pour mettre à jour");
+      b.title = say(`Version${v} is ready. It also installs by itself when you close the app.`, `Version${v} prête. Elle s'installe aussi toute seule quand tu fermes l'app.`);
+    }
+    words();
+
     if (window.mbWindow) {
       // Mac uses its own red / yellow / green buttons (placed in this bar), so the drawn ones stay hidden there.
       document.getElementById("ctl").hidden = mac;
@@ -63,16 +78,17 @@
       document.getElementById("close").onclick = () => mbWindow.close();
       document.getElementById("bar").ondblclick = (e) => { if (!e.target.closest(".ctl")) mbWindow.maximize(); };
       const upd = document.getElementById("upd");
-      upd.onclick = () => { upd.textContent = "Mise à jour…"; upd.disabled = true; mbWindow.update(); };
+      upd.onclick = () => { busy = true; words(); upd.disabled = true; mbWindow.update(); };
       if (mbWindow.onUpdate) mbWindow.onUpdate((u) => {
         upd.classList.toggle("on", !!u && u.status === "ready");
-        if (u && u.version) upd.title = `Version ${u.version} prête. Elle s'installe aussi toute seule quand tu fermes l'app.`;
+        if (u && u.version) { version = u.version; words(); }
       });
+      if (mbWindow.onLang) mbWindow.onLang((l) => { fr = /^fr/i.test(l || navigator.language); words(); });
       mbWindow.onState((s) => {
         document.getElementById("maxIcon").innerHTML = s === "maximized"
           ? '<rect x="1.5" y="3.5" width="7" height="7"/><path d="M3.5 3.5V1.5h7v7h-2"/>'
           : '<rect x="1.5" y="1.5" width="9" height="9"/>';
-        document.getElementById("max").title = s === "maximized" ? "Restaurer" : "Agrandir";
+        big = s === "maximized"; words();
       });
     }
   </script>
