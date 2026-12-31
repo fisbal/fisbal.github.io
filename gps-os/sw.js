@@ -47,7 +47,9 @@ self.addEventListener('fetch', e => {
   if (url.pathname.endsWith('/world.pack')) return; // kept by worldmap.js, no second copy here
   if (url.origin === location.origin || url.hostname === 'unpkg.com') {
     e.respondWith(caches.match(req, { ignoreSearch: true }).then(hit => {
-      const net = fetch(req).then(r => { if (r.ok) caches.open(SHELL).then(c => c.put(req, r.clone())); return r; }).catch(() => hit);
+      let kept = null; // copied before the page starts to read it: big files (the cities) were never kept for offline use
+      const net = fetch(req).then(r => { if (r.ok) { const copy = r.clone(); kept = caches.open(SHELL).then(c => c.put(req, copy)); } return r; }).catch(() => hit);
+      e.waitUntil(net.then(() => kept).catch(() => {}));
       return hit || net;
     }));
   }
