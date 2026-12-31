@@ -1904,6 +1904,7 @@ function renderRoute(fromLabel) {
   $('placeCard').hidden = true; $('routeCard').hidden = false; $('gpsCard').hidden = true; $('wmAsk')?.remove();
   window.gpsModes?.routeShown(r);
   window.gpsWorld?.tripShown?.(r);
+  window.gpsParking?.routeShown(r);
 }
 $('steps').addEventListener('click', e => {
   const li = e.target.closest('li[data-i]'); if (!li || S.nav) return;
@@ -2014,7 +2015,7 @@ function arrivedCheck(me, r) {
   const done = dD < 30 || timed && ((dD < 150 && still >= 30 && offRoad) || (dD < 120 && still >= 90) || (dD < 300 && still >= 180));
   if (!done) return false;
   const door = !r.trip && window.gpsHouses?.arriveText(), t = (window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived') + (door ? '. ' + door : ''); say(door && toldTurn(r.steps.at(-1).maneuver.location)?.now ? t.slice(0, t.length - door.length - 2) : t); toast(t, door ? 8000 : 5000); // the house was named a moment ago
-  S.parkAt = null; endRoute(); return true;
+  S.parkAt = null; endRoute(); window.gpsParking?.arrived(r.dest); return true;
 }
 /* Always ready before you need it: besides the route, the app keeps the other routes it found (up to 2) and,
    when a turn comes up, plans the trip as if you drove straight past it. Miss the turn or take another road that
@@ -2320,6 +2321,7 @@ else navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.sta
     if (document.body.classList.contains('hudOn')) { if (last) { tools.style.maxHeight = ''; last = ''; } return; }
     const r = sheet.getBoundingClientRect(), vis = !sheet.hidden && r.height > 0 && r.top < innerHeight - 4;
     const top = tools.getBoundingClientRect().top, room = vis ? Math.max(120, r.top - top - 10) : 0;
+    tools.classList.toggle('tight', !!room && room < 280 && innerHeight > 500); // short phones: five smaller buttons in the first column, so that the second stays under the places row
     const v = room ? room + 'px' : '';
     if (v !== last) { tools.style.maxHeight = v; last = v; }
   };
