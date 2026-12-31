@@ -1,6 +1,8 @@
 /* GPS OS · Parking helper (the round P button, and the "Parking" tab of tools.js)
    Answers: where can I leave the car, is it allowed for as long as I stay, until when, what does it cost, how far is the walk.
    - Montréal: world/park-mtl.pack, every parking sign of the city and every paid space with its price (factory/gps-parking/montreal.py).
+   - Toronto: world/park-tor.pack, the city's parking by-law turned into lines on the map (toronto.py). It does not hold the paid streets nor every ban, so a
+     kerb there is never called free: it says how long the by-law allows, and that it may be paid. Kerbs the by-law does not list are not shown.
    - Vancouver, Calgary, Winnipeg, Ottawa, Edmonton, Sherbrooke, Rimouski: world/park-cities.pack, what each city publishes (cities.py).
    - Canada: world/park-ca.pack, lots, garages and marked street parking, plus hotels, airports and stations to look around (places.py).
    Both work with no signal; a newer copy made every week on the branch "parking" replaces them by itself. Elsewhere: OpenStreetMap, live.
@@ -46,9 +48,10 @@ async function refresh(name, made) { // quietly, once a day at most while the li
 const inMtl = p => p[0] > -73.99 && p[0] < -73.46 && p[1] > 45.39 && p[1] < 45.71;
 /* the other cities that publish their paid parking openly, all in one list (factory/gps-parking/cities.py): which box, and does it hold this place */
 const TOWNS = [[-123.25, 49.17, -123, 49.34, 'Vancouver'], [-114.4, 50.83, -113.85, 51.22, 'Edmonton'], [-97.3, 49.78, -97, 50, 'Winnipeg'], [-76.1, 45.1, -75.35, 45.56, 'Toronto'], [-113.72, 53.4, -113.3, 53.68, 'Edmonton'], [-72.1, 45.28, -71.7, 45.5, 'Toronto'], [-68.8, 48.3, -68.4, 48.56, 'Toronto']];
-const inBox = (b, p) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3], inTown = p => TOWNS.some(b => inBox(b, p));
+const TOR = [-79.65, 43.57, -79.1, 43.86];
+const inBox = (b, p) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3], inTown = p => TOWNS.some(b => inBox(b, p)), inTor = p => inBox(TOR, p);
 /* the signs of a city count by the clock of that city: how much later its clock is than this phone's */
-const ahead = p => { const z = (inMtl(p) ? 'Toronto' : TOWNS.find(b => inBox(b, p))?.[4]); if (!z) return 0; const n = new Date(); return Math.round((new Date(n.toLocaleString('en-US', { timeZone: 'America/' + z })) - new Date(n.toLocaleString('en-US'))) / 9e5) * 9e5; };
+const ahead = p => { const z = (inMtl(p) || inTor(p) ? 'Toronto' : TOWNS.find(b => inBox(b, p))?.[4]); if (!z) return 0; const n = new Date(); return Math.round((new Date(n.toLocaleString('en-US', { timeZone: 'America/' + z })) - new Date(n.toLocaleString('en-US'))) / 9e5) * 9e5; };
 /* Cities that publish no list of their streets, lots or signs, but do publish their general rules: read on the city's own pages, with the day
    it was read. poly = roughly the city. Only what the page says; what it does not say is not here. */
 const RULES = [
@@ -67,6 +70,11 @@ const RULES = [
 const inside = (g, p) => { let r = false; for (let i = 0, j = g.length - 1; i < g.length; j = i++) if ((g[i][1] > p[1]) !== (g[j][1] > p[1]) && p[0] < (g[j][0] - g[i][0]) * (p[1] - g[i][1]) / (g[j][1] - g[i][1]) + g[i][0]) r = !r; return r; };
 function general(o) { const c = o && RULES.find(c => inside(c.poly, o)); if (!c) return ''; const [a, ...more] = c.say();
   return `<details class="pkNote small"${P.rulesOpen ? ' open' : ''}><summary><b>${esc(c.name)}</b>${L(': ', ' : ')}${a} <u>${L('More', 'Plus')}</u></summary><ul>${more.map(x => `<li>${x}</li>`).join('')}</ul><span class="muted">${L('General rules of the city, read on ', 'Règles générales de la Ville, lues le ')}${c.read}. ${L('The city publishes no open list of its lots and signs, so the sign on site decides.', 'La Ville ne publie pas de liste ouverte de ses stationnements et panneaux : le panneau sur place a raison.')} <a href="${c.web}" target="_blank" rel="noopener">${L('City page', 'Page de la Ville')}</a>${c.web2 ? ` · <a href="${c.web2[0]}" target="_blank" rel="noopener">${L(c.web2[1], c.web2[2])}</a>` : ''}</span></details>`; }
+function part() { const M = P.src?.find(s => s[1]?.part)?.[1]; if (!M) return '';
+  return `<details class="pkNote small"${P.rulesOpen ? ' open' : ''}><summary><b>Toronto</b>${L(': the lines come from the city’s parking by-law. No line means not known, not free.', ' : les lignes viennent du règlement de stationnement de la Ville. Pas de ligne veut dire inconnu, pas gratuit.')} <u>${L('More', 'Plus')}</u></summary><ul>${[
+    L('Paid streets and overnight permit streets are not in this list.', 'Les rues payantes et les rues à permis de nuit ne sont pas dans cette liste.'),
+    L('Where no sign says otherwise, a car may stay 3 h at most on any street.', 'Là où aucun panneau ne dit autre chose, une auto peut rester 3 h au plus dans une rue.'),
+    L('About one line of the by-law in five could not be placed on the map.', 'Environ une ligne du règlement sur cinq n’a pas pu être placée sur la carte.')].map(x => `<li>${x}</li>`).join('')}</ul><span class="muted">${L('By-law read on ', 'Règlement lu le ')}${esc(M.made)}. ${L('The sign on the street decides.', 'Le panneau dans la rue a raison.')} <a href="${esc(M.cities[0].web)}" target="_blank" rel="noopener">${L('City page', 'Page de la Ville')}</a></span></details>`; }
 const cityAt = (M, p) => M?.cities?.find(c => inBox(c.box, p));
 const inCa = p => p[0] > -142 && p[0] < -52 && p[1] > 41.6;
 const low = (a, v) => { let l = 0, h = a.length; while (l < h) { const m = (l + h) >> 1; if (a[m] < v) l = m + 1; else h = m; } return l; };
@@ -160,7 +168,7 @@ async function spaces() { // free spaces now in the Edmonton city garages: only 
 }
 async function find(o, at, mins, R) {
   const items = [], lines = [], src = []; let lots = [], own = null;
-  const town = inMtl(o) ? 'mtl' : inTown(o) ? 'cities' : ''; if (town) { const M = own = await load(town); if (M) {
+  const town = inMtl(o) ? 'mtl' : inTor(o) ? 'tor' : inTown(o) ? 'cities' : ''; if (town) { const M = own = await load(town); if (M) {
     const X = o[0] * 1e5, Y = o[1] * 1e5, seen = new Set(), k = kx(o[1]) / 1e5, by = new Map(), rr = Math.min(R, 700), res = new Map();
     for (let a = Math.floor((X - rr / k) / 300); a <= (X + rr / k) / 300; a++) for (let b = Math.floor((Y - rr / 1.112) / 200); b <= (Y + rr / 1.112) / 200; b++) for (const i of M.grid.get(a * 1e5 + b) || []) seen.add(i);
     for (const i of seen) if (i >= 0) {
@@ -169,8 +177,9 @@ async function find(o, at, mins, R) {
         const dx = (x - a[0]) * k, dy = (y - a[1]) * 1.112, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((X - a[0]) * k * dx + (Y - a[1]) * 1.112 * dy) / l)) : 0, px = a[0] + (x - a[0]) * t, py = a[1] + (y - a[1]) * t, d = Math.hypot((px - X) * k, (py - Y) * 1.112); len += Math.sqrt(l); if (d < best) { best = d; bp = [px, py]; } }
       if (best > rr) continue;
       const key = q[1].join(); let s = res.get(key); if (!s) res.set(key, s = stay(q[1].map(r => M.rules[r]), at, mins));
-      const ok = !s.no && (s.until == null || s.until >= at + mins * MIN), it = { id: 'k' + i, type: 'kerb', name: M.names[q[0]] || L('Street', 'Rue'), lng: bp[0] / 1e5, lat: bp[1] / 1e5, d: best, st: s, ok, free: !s.no, rules: q[1].map(r => M.rules[r]), len };
-      lines.push({ c, s: s.no ? 'no' : ok ? 'ok' : 'short', it });
+      const ok = !s.no && (s.until == null || s.until >= at + mins * MIN), it = { id: 'k' + i, type: 'kerb', name: M.names[q[0]] || L('Street', 'Rue'), lng: bp[0] / 1e5, lat: bp[1] / 1e5, d: best, st: s, ok, free: !s.no && !M.part, may: !!M.part, rules: q[1].map(r => M.rules[r]), len };
+      if (M.part && (s.no ? s.why[0] === 'N' : !it.rules.some(r => r[0] === 'L'))) continue; // a list with holes: only bans that hold now, and kerbs it says are allowed
+      lines.push({ c, s: s.no ? 'no' : !ok ? 'short' : it.may ? 'may' : 'ok', it });
       if (s.no) continue;
       const g = it.name + '|' + ok + '|' + s.until, old = by.get(g); if (!old || old.d > it.d) by.set(g, it); // one line in the list per street and end time: its closest piece
     } else {
@@ -234,7 +243,7 @@ function way(it) { // "🚗 3 min · 1.2 km", or to a place: "🚗 24 min, then 
 }
 /* the best deal: the money, the walk (25 cents a minute), and what is not sure */
 function score(it, sort) {
-  const near = P.ctx === 'here' ? it.go : it.walk, w = near ? near.m : walkMin(it.d); let c = it.st?.paid ? it.st.cost : 0;
+  const near = P.ctx === 'here' ? it.go : it.walk, w = near ? near.m : walkMin(it.d); let c = it.st?.paid ? it.st.cost : it.may ? 5 : 0;
   if (it.osm) c = it.free ? 0 : it.pay ? 14 : 18; // no price known: after every place whose price is known
   const doubt = (it.guest ? 30 : 0) + (it.ok === false ? 40 : 0) + (it.osm && it.free && it.max ? 1 : 0) + (it.ev ? 20 : 0) + (it.osm && !it.free && !it.pay && it.noName && it.kind === 's' ? 2 : 0);
   return sort === 'near' ? w * 80 + it.d / 100 + (it.ok === false ? 400 : 0) + (it.ev ? 1000 : 0) : sort === 'cheap' ? c * 100 + doubt * 100 + w : c + doubt + w * .25;
@@ -263,7 +272,7 @@ async function self_(o) { P.near = null; const C = inCa(o) && await load('ca'); 
 const STAY = [30, 60, 120, 240, 480, 1440];
 function tag(it) { // [words, colour class]
   const s = it.st;
-  if (s) { const end = s.until; if (it.free) return [it.ok ? L('Free', 'Gratuit') : L('Free, but short', 'Gratuit, mais court'), it.ok ? 'ok' : 'mid']; return [money(s.cost), it.ok ? '' : 'mid']; }
+  if (s) { const end = s.until; if (it.free) return [it.ok ? L('Free', 'Gratuit') : L('Free, but short', 'Gratuit, mais court'), it.ok ? 'ok' : 'mid']; return [it.may ? L('May be paid', 'Peut-être payant') : money(s.cost), it.ok ? '' : 'mid']; }
   if (it.guest) return [it.only ? L('Reserved', 'Réservé') : L('Customers', 'Clients'), 'muted'];
   return it.free ? it.ok === false ? [L('Free, but short', 'Gratuit, mais court'), 'mid'] : [L('Free', 'Gratuit'), 'ok'] : it.pay ? [L('Paid', 'Payant'), ''] : ['?', 'muted'];
 }
@@ -271,7 +280,7 @@ function line(it) {
   const s = it.st, b = [];
   if (s) {
     const lim = s.why && 'LUM'.includes(s.why[0]) && s.until - P.at <= s.why[1] * MIN + 1000; // only when the limit runs from the start
-    if (s.paid) b.push(`${rate(it.cents)}/h`);
+    if (s.paid) b.push(`${rate(it.cents)}/h`); if (it.may) b.push(L('allowed', 'permis'));
     b.push(s.until == null ? L('no end time on the signs', 'aucune heure de fin sur les panneaux') : `<em class="${it.ok ? 'ok' : 'no'}">${L('until ', 'jusqu’à ')}${when(s.until)}</em>` + (lim ? ` (${dur(s.why[1])} ${L('at most', 'au plus')})` : ''));
     if (it.type === 'lot') b.push(L('City lot', 'Terrain municipal')); else if (it.type === 'paid' && it.n) b.push(`${it.n} ${L(it.n > 1 ? 'spaces' : 'space', it.n > 1 ? 'places' : 'place')}`);
     if (it.ev) b.push(`<em class="no">${L('Electric cars charging only', 'Autos électriques en recharge seulement')}</em>`);
@@ -288,7 +297,8 @@ function detail(it) {
   const m = [];
   if (it.rules) m.push(...it.rules.slice().sort((a, b) => 'APLUMGN'.indexOf(a[0]) - 'APLUMGN'.indexOf(b[0])).map(said)); if (it.most) m.push(L('At most ', 'Au plus ') + money(it.most / 100) + L(' a day', ' par jour'));
   if (it.hours) m.push(L('Hours: ', 'Heures : ') + (it.hours === '24/7' ? L('day and night', 'jour et nuit') : esc(it.hours))); if (it.cond) m.push(L('Payment: ', 'Paiement : ') + esc(it.cond));
-  const M = P.src?.find(s => s[0] === 'mtl')?.[1], T = it.by || !M && cityAt(P.src?.find(s => s[0] === 'cities')?.[1], [it.lng, it.lat]);
+  const M = P.src?.find(s => s[0] === 'mtl')?.[1], T = it.by || !M && cityAt(P.src?.find(s => s[0] === 'cities' || s[0] === 'tor')?.[1], [it.lng, it.lat]);
+  if (it.may) m.push(L('Meters are not in this list: look for one before you leave the car.', 'Les parcomètres ne sont pas dans cette liste : cherchez-en un avant de laisser l’auto.'));
   m.push(`<span class="muted">${T && (it.by || !it.osm) ? `${L('Source: ', 'Source : ')}<a href="${esc(T.web)}" target="_blank" rel="noopener">${esc(T.name)}</a>, ${esc(T.date)}. ${L('The sign on the street decides.', 'Le panneau dans la rue a raison.')}` : it.osm ? L('Source: OpenStreetMap, written by volunteers. The sign on site decides.', 'Source : OpenStreetMap, écrit par des bénévoles. Le panneau sur place a raison.') : it.cents ? L('Source: Agence de mobilité durable, ', 'Source : Agence de mobilité durable, ') + esc(M?.prices) + '. ' + L('The price on the machine decides.', 'Le prix sur la borne a raison.') : L('Source: signs of the Ville de Montréal, ', 'Source : panneaux de la Ville de Montréal, ') + esc(M?.made) + '. ' + L('The sign on the street decides.', 'Le panneau dans la rue a raison.')}</span>`);
   return `<ul class="pkRules">${m.map(x => `<li>${x}</li>`).join('')}</ul><div class="btnrow npAct"><button class="primary" data-pk="go">${by() === 'car' ? L('Park here', 'Me garer ici') : L('Go there', 'Y aller')}</button>${!P.off && P.at < Date.now() + 6e5 && it.st?.until ? `<button class="ghost" data-pk="bell">🔔 ${L('Remind me', 'Me le rappeler')}</button>` : ''}</div>`;
 }
@@ -304,12 +314,12 @@ function paint() {
   else {
     h += (t?.name ? `<div class="pkAt">${P.hub ? `<button class="npIcon" data-pk="hubs" aria-label="${L('Back to the list', 'Retour à la liste')}">‹</button>` : ''}<div><b>${esc(t.name)}</b>${P.at - P.off > Date.now() + 6e4 ? `<small class="muted">${L('Arriving about ', 'Arrivée vers ')}${when(P.at)}</small>` : ''}</div></div>` : '')
       + (hub?.k === 'a' ? `<p class="small pkNote">✈️ ${L('Airports change their parking prices often and publish no list we can use.', 'Les aéroports changent souvent leurs prix de stationnement et ne publient pas de liste utilisable.')}${/^https?:\/\//.test(hub.web || '') ? ` <a href="${esc(hub.web)}" target="_blank" rel="noopener">${L('See their site', 'Voir leur site')}</a>` : ''}</p>` : hub?.k === 'h' ? `<p class="small pkNote">🏨 ${L('Ask the hotel first: many have their own parking for guests.', 'Demandez d’abord à l’hôtel : plusieurs ont un stationnement pour leurs clients.')}</p>` : '')
-      + general(t ? [t.lng, t.lat] : here()) + (P.off ? `<p class="small pkNote">🕐 ${L('The hours below are the local time of that city.', 'Les heures ci-dessous sont à l’heure locale de cette ville.')}</p>` : '')
+      + general(t ? [t.lng, t.lat] : here()) + part() + (P.off ? `<p class="small pkNote">🕐 ${L('The hours below are the local time of that city.', 'Les heures ci-dessous sont à l’heure locale de cette ville.')}</p>` : '')
       + `<div class="pkStay"><small>${L('I stay', 'Je reste')}</small>${STAY.map(m => `<button data-m="${m}" aria-pressed="${P.mins === m}">${m < 60 ? m + ' min' : m === 1440 ? L('24 h', '24 h') : m / 60 + ' h'}</button>`).join('')}</div>`
       + `<div class="seg pkSort">${[['deal', L('Best deal', 'Meilleur choix')], ['cheap', L('Cheapest', 'Moins cher')], ['near', L('Closest', 'Plus proche')]].map(([k, w]) => `<button data-s="${k}" aria-pressed="${P.sort === k}">${w}</button>`).join('')}</div><div class="pkTwo"><label class="row"><input type="checkbox" id="pkFree" ${P.freeOnly ? 'checked' : ''}> ${L('Free only', 'Gratuits')}</label><div class="pkBy" role="group" aria-label="${L('How I go there', 'Comment j’y vais')}">${Object.keys(BY).filter(k => k !== 'bike' || modeBy() === 'bike').map(k => `<button data-by="${k}" aria-pressed="${by() === k}" title="${L(BY[k][1], BY[k][2])}" aria-label="${L(BY[k][1], BY[k][2])}">${BY[k][0]}</button>`).join('')}</div></div>`;
-    if (P.lines.length) h += `<p class="pkKey small"><i style="background:#12a150"></i>${L('Allowed', 'Permis')}<i style="background:#f59f00"></i>${L('Too short', 'Trop court')}<i style="background:#0a5cff"></i>${L('Paid', 'Payant')}<i style="background:#d93025"></i>${L('No', 'Interdit')}</p>`;
+    if (P.lines.length) h += `<p class="pkKey small">${P.src?.some(s => s[1]?.part) ? `<i style="background:#0ca5b0"></i>${L('Allowed, may be paid', 'Permis, peut-être payant')}` : `<i style="background:#12a150"></i>${L('Allowed', 'Permis')}`}<i style="background:#f59f00"></i>${L('Too short', 'Trop court')}<i style="background:#0a5cff"></i>${L('Paid', 'Payant')}<i style="background:#d93025"></i>${L('No', 'Interdit')}</p>`;
     h += P.busy ? `<p class="muted small"><span class="spin"></span> ${L('Looking for parking…', 'Recherche de stationnement…')}</p>` : !I.length ? `<p class="muted small">${P.freeOnly && P.items.length ? L('No free parking known here for this stay.', 'Aucun stationnement gratuit connu ici pour cette durée.') : navigator.onLine || P.src?.length ? L('No parking known close by.', 'Aucun stationnement connu tout près.') : L('No signal: parking here needs a connection.', 'Pas de signal : le stationnement ici demande une connexion.')}</p>`
-      : `<ul id="pkList">${I.map((it, i) => { const [w, c] = tag(it); return `<li data-id="${it.id}" class="${it.id === P.sel ? 'sel' : ''}"><div class="npRow"><span class="npBadge pkP">P</span><div class="npMain"><b>${esc(it.name)}${i === 0 && P.sort === 'deal' && it.ok !== false && (it.free || it.st) && !it.guest ? ` <i class="tag">${L('Best deal', 'Meilleur choix')}</i>` : ''}</b><small>${line(it)}</small><small class="muted">${way(it)}</small></div><div class="pkTag ${c}">${w}</div></div>${it.id === P.sel ? detail(it) : ''}</li>`; }).join('')}</ul>`;
+      : `<ul id="pkList">${I.map((it, i) => { const [w, c] = tag(it); return `<li data-id="${it.id}" class="${it.id === P.sel ? 'sel' : ''}"><div class="npRow"><span class="npBadge pkP">P</span><div class="npMain"><b>${esc(it.name)}${i === 0 && P.sort === 'deal' && it.ok !== false && (it.free || it.st) && !it.may && !it.guest ? ` <i class="tag">${L('Best deal', 'Meilleur choix')}</i>` : ''}</b><small>${line(it)}</small><small class="muted">${way(it)}</small></div><div class="pkTag ${c}">${w}</div></div>${it.id === P.sel ? detail(it) : ''}</li>`; }).join('')}</ul>`;
     if (by() === 'bus' && I.length) h += `<p class="small muted">🚌 ${L('Bus times come from the timetables, wait included, if you leave now.', 'Les temps en bus viennent des horaires, attente comprise, si vous partez maintenant.')}</p>`;
     if (winter()) h += `<p class="small pkNote">❄️ ${L('Snow clearing: temporary signs win over everything shown here.', 'Déneigement : les panneaux temporaires passent avant tout ce qui est affiché ici.')}</p>`;
     h += `<p class="small muted">${P.items?.some(i => i.left != null) ? L('Free spaces are known only where a number is shown.', 'Les places libres ne sont connues que là où un nombre est affiché.') : L('Nobody publishes which spaces are empty here, so the app can’t know.', 'Personne ne publie ici quelles places sont libres : l’appli ne peut pas le savoir.')} ${L('Keep 5 m from corners and hydrants.', 'Restez à 5 m des coins de rue et des bornes-fontaines.')}</p>`;
@@ -330,7 +340,7 @@ function bind(el) {
 }
 function select(id, scroll) {
   P.sel = id; let it = P.items.find(x => x.id === id);
-  if (id && !it) { it = P.lines.find(l => l.it.id === id)?.it; if (it?.st?.no) { P.sel = null; toast(`${it.name} : ${said(it.st.why)}${it.st.opens ? L('. Allowed from ', '. Permis dès ') + when(it.st.opens) : ''}`, 7000); return; } if (it) P.items.push(it); }
+  if (id && !it) { it = P.lines.find(l => l.it.id === id)?.it; if (it?.st?.no) { P.sel = null; toast(`${it.name} : ${said(it.st.why)}${it.st.opens ? (it.may ? L('. This ban ends ', '. Cette interdiction finit ') : L('. Allowed from ', '. Permis dès ')) + when(it.st.opens) : ''}`, 7000); return; } if (it) P.items.push(it); }
   paint(); draw(); if (!it) return;
   if (scroll) P.el.querySelector('li.sel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   if (!S.nav) try { map.easeTo({ center: [it.lng, it.lat], zoom: Math.max(16, map.getZoom()), padding: window.gpsNearby.pad(), duration: 600 }); } catch {}
@@ -375,7 +385,7 @@ function routeShown(r) {
   el.innerHTML = `<span class="pkP">P</span><div><b>${L('Need parking there?', 'Besoin de vous garer là-bas ?')}</b><small></small></div><button type="button" class="primary" data-q="yes">${L('Yes', 'Oui')}</button><button type="button" class="ghost" data-q="no">${L('No', 'Non')}</button>`;
   el.onclick = e => { const a = e.target.closest('[data-q]')?.dataset.q; if (a === 'yes') window.gpsNearby.open('park', 'dest'); else if (a === 'no') { Q.no = key; el.remove(); toast(L('OK. If you change your mind, tap the P button.', 'D’accord. Si vous changez d’idée, touchez le bouton P.')); } };
   // looks by itself, after the route is on the screen
-  setTimeout(async () => { if (Q.key !== key || !inCa([d.lng, d.lat])) return; try { const o = [d.lng, d.lat], f = await find(o, Date.now() + r.duration * 1000, P.mins, 700), it = f.items.filter(x => (x.free || x.st) && !x.guest && !x.ev && x.ok !== false).sort((a, b) => score(a, 'deal') - score(b, 'deal'))[0]; const sm = el.querySelector('small'); if (!el.isConnected || !sm) return;
+  setTimeout(async () => { if (Q.key !== key || !inCa([d.lng, d.lat])) return; try { const o = [d.lng, d.lat], f = await find(o, Date.now() + r.duration * 1000, P.mins, 700), it = f.items.filter(x => (x.free || x.st) && !x.may && !x.guest && !x.ev && x.ok !== false).sort((a, b) => score(a, 'deal') - score(b, 'deal'))[0]; const sm = el.querySelector('small'); if (!el.isConnected || !sm) return;
     sm.textContent = it ? `${it.free ? L('Free', 'Gratuit') : money(it.st.cost) + L(' for ', ' pour ') + dur(P.mins)}, ${walkMin(it.d)} min ${L('walk', 'à pied')} · ${it.name}` : f.items.length ? `${f.items.length} ${L('parking places close by', 'stationnements tout près')}` : ''; } catch (e) { console.warn('parking', e); } }, 900);
 }
 
@@ -465,7 +475,7 @@ setInterval(tick, 1000); let hidAt = 0;
 document.addEventListener('visibilitychange', () => { if (document.hidden) hidAt = Date.now(); else if (hidAt && Date.now() - hidAt > 5 * MIN) B.seen = false; });
 
 /* ---------------- on the map ---------------- */
-const SRC = 'gpspark', COL = ['match', ['get', 's'], 'ok', '#12a150', 'short', '#f59f00', 'pay', '#0a5cff', '#d93025'], fc = f => ({ type: 'FeatureCollection', features: f }); let drawn = false;
+const SRC = 'gpspark', COL = ['match', ['get', 's'], 'ok', '#12a150', 'may', '#0ca5b0', 'short', '#f59f00', 'pay', '#0a5cff', '#d93025'], fc = f => ({ type: 'FeatureCollection', features: f }); let drawn = false;
 function draw() {
   if (!P.open && !drawn) return; if (!map.getStyle?.()) return;
   try {
