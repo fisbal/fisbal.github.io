@@ -79,9 +79,9 @@ function ride(root, name) {
   const box = new THREE.Box3(); root.traverse(o => { if (o.isMesh && !/^joint/.test(o.name)) box.expandByObject(o); }); // the joint reaches into the next car
   const size = box.getSize(v3());
   if (!softTex) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.shadowColor = '#000'; g.shadowBlur = 16; g.shadowOffsetX = 256; g.fillStyle = '#000'; g.fillRect(-238, 14, 92, 100); softTex = new THREE.CanvasTexture(c); }
-  const shade = (w, l, z, y, a) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), new THREE.MeshBasicMaterial({ map: softTex, color: 0x000000, transparent: true, opacity: a, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.position.set(0, y, z); m.renderOrder = -1; wrap.add(m); };
+  const shade = (w, l, z, y, a) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), new THREE.MeshBasicMaterial({ map: softTex, color: 0x000000, transparent: true, opacity: a, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.position.set(0, y, z); m.renderOrder = -1; m.userData.a = a; shades.push(m); wrap.add(m); }, shades = [];
   if (name === 'plane') { shade(5.5, size.z * 1.05, 0, 0.02, 0.34); shade(size.x * 1.02, 6.5, -0.5, 0.02, 0.3); } else shade(size.x * 1.7, size.z * 1.03, 0, 0.03, 0.6);
-  wrap.userData = { length: size.z, width: size.x, height: size.y, model: name, ride: name === 'railcar' ? 'train' : name };
+  wrap.userData = { length: size.z, width: size.x, height: size.y, model: name, ride: name === 'railcar' ? 'train' : name, shades };
   return wrap;
 }
 
@@ -342,7 +342,11 @@ function create(map) {
     const P = car.userData, train = P.ride === 'train', head = train ? layTrain(s, scale) : null;
     if (!train) car.scale.set(-scale, scale, scale); // undo the mirror in getMatrixForModel so faces are not culled
     if (!train) car.rotation.y = -s.hdg * Math.PI / 180 + Math.PI;
-    if (P.ride === 'plane') car.position.y = 0;
+    if (P.ride === 'plane') { // on the ground, or in the air with its nose up (takeoff.js): the shadow stays down there and fades
+      const f = st.fly, e = f?.now ? 1 : 0.12; s.tip = (s.tip || 0) + ((f?.pitch || 0) - (s.tip || 0)) * e; const h = f?.h || 0;
+      car.rotation.order = 'YXZ'; car.rotation.x = -s.tip * Math.PI / 180; car.position.y = h + Math.abs(s.tip) * 0.06 * scale;
+      for (const o of P.shades || []) { o.position.y = 0.02 - h / scale; o.material.opacity = o.userData.a * Math.max(0, 1 - h / 60); o.visible = o.material.opacity > 0.01 && Math.abs(s.tip) < 6; }
+    }
     const now = performance.now();
     if (P.person) {
       // idle when standing, walk, then run, blended by the real GPS speed; stride matches the speed
@@ -396,6 +400,7 @@ function create(map) {
     // even parked, kept the phone's graphics chip at full load: hot, then slow.
     clearTimeout(st.wake);
     const left = Math.abs(st.lng - s.lng) + Math.abs(st.lat - s.lat), turn = Math.abs(((st.hdg - s.hdg + 540) % 360) - 180);
+    if (P.ride === 'plane' && Math.abs((st.fly?.pitch || 0) - (s.tip || 0)) > 0.05) map.triggerRepaint();
     if (left > 2e-7 || turn > 0.2 || Math.abs(deck - s.lift) > 0.01 || (P.person && st.speed >= 0.4)) map.triggerRepaint();
     else if (P.person) st.wake = setTimeout(() => map.triggerRepaint(), 80); // standing still: a calm idle move
     // waiting at the light with the signal on: a few redraws a second, and none after two minutes without moving

@@ -37,9 +37,17 @@ export class Roads {
     return this.made = out;
   }
 }
+const DAY = 864e5, CARS = 500, ID = /^[0-9a-f]{32}$/;
+export function letter(n) { return n && typeof n === 'object' && Object.keys(n).sort().join() === 'b,w' && (n.w === 'car' || n.w === 'own') && typeof n.b === 'string' && /^[\w-]{40,700}$/.test(n.b) ? n : null; }
+export class Cars { // id -> { car: { b, t }, own: { b, t }, seen }: the last letter of each side, and when the owner's phone last looked
+  constructor() { this.m = new Map(); }
+  clean(now = Date.now()) { for (const [k, c] of this.m) if (now - Math.max(c.car?.t || 0, c.own?.t || 0) > DAY) this.m.delete(k); return this.m.size; }
+  put(id, n, now = Date.now()) { let c = this.m.get(id); if (!c) { if (n.w !== 'car' || this.m.size >= CARS && this.clean(now) >= CARS) return null; this.m.set(id, c = {}); } c[n.w] = { b: n.b, t: now }; return this.get(id, n.w === 'car' ? 'own' : 'car', now); }
+  get(id, side, now = Date.now(), look) { const c = this.m.get(id); if (!c) return {}; if (look) c.seen = now; const l = c[side]; return { ...(l && now - l.t < DAY ? { b: l.b, age: Math.round((now - l.t) / 1000) } : {}), ...(side === 'own' && c.seen ? { seen: Math.round((now - c.seen) / 1000) } : {}) }; }
+}
 export class Hub {
-  constructor(state) { this.state = state; this.squares = new Map(); this.timer = null; }
-  clean() { for (const [k, r] of this.squares) { r.clean(Date.now()); if (!r.notes.length) this.squares.delete(k); } return this.squares.size; }
+  constructor(state) { this.state = state; this.squares = new Map(); this.cars = new Cars(); this.timer = null; }
+  clean() { for (const [k, r] of this.squares) { r.clean(Date.now()); if (!r.notes.length) this.squares.delete(k); } return this.squares.size + this.cars.clean(); }
   /* Memory only, so the object must not sleep while notes are young. Cloudflare puts an object with nothing to do to sleep after 10 seconds
      and it forgets; a running timer stops that, and the alarm each minute stops the second limit (about 70 to 140 seconds without a call). */
   async awake() {
@@ -47,6 +55,11 @@ export class Hub {
     if (this.state.storage && await this.state.storage.getAlarm() == null) await this.state.storage.setAlarm(Date.now() + 60e3);
   }
   async fetch(req) {
+    const car = new URL(req.url).pathname.split('/'); // /car/<id>
+    if (car[1] === 'car') {
+      if (req.method !== 'POST') return Response.json(this.cars.get(car[2], 'car', Date.now(), true));
+      const r = this.cars.put(car[2], await req.json()); if (r) await this.awake(); return Response.json(r || { full: true });
+    }
     if (req.method === 'POST') {
       const n = await req.json(), k = square(n.x, n.y); let r = this.squares.get(k); if (!r) this.squares.set(k, r = new Roads()); r.add(n);
       await this.awake();
@@ -66,6 +79,11 @@ export default {
       const x = await req.text(); let n = null; if (x.length < 200) try { n = check(JSON.parse(x)); } catch {}
       if (!n) return say({ error: 'not a road note' }, 400);
       await hub.fetch('https://roads/', { method: 'POST', body: JSON.stringify(n) }); return say(null, 204);
+    }
+    const c = /^\/car\/(\w+)$/.exec(u.pathname);
+    if (c && ID.test(c[1]) && (req.method === 'GET' || req.method === 'POST')) {
+      let n = null; if (req.method === 'POST') { const x = await req.text(); if (x.length < 800) try { n = letter(JSON.parse(x)); } catch {} if (!n) return say({ error: 'not a letter' }, 400); }
+      const r = await (await hub.fetch('https://roads/car/' + c[1], n ? { method: 'POST', body: JSON.stringify(n) } : undefined)).json(); return r.full ? say({ error: 'not possible now' }, 503) : say(r);
     }
     const m = /^\/live\/(-?\d{1,4}_-?\d{1,4})$/.exec(u.pathname);
     if (req.method === 'GET' && m) { const r = await hub.fetch('https://roads/' + m[1]); return say(await r.json(), 200, { 'cache-control': 'public, max-age=60' }); }

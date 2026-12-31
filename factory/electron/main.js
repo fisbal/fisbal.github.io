@@ -63,6 +63,36 @@ function showWin() {
   try { updater.checkSoon(); } catch (_) { }
 }
 
+// The words of the gold bar and of the Mac menu follow the page's language (<html lang>), or the computer's when the page
+// names none. The page answers once at each load, then again each time it changes its language.
+let pageLang = "";
+function setLang(l) {
+  pageLang = String(l || "");
+  if (win) win.webContents.send("mb-lang", pageLang);
+  buildMenu();
+}
+async function followLang(wc) {
+  const ask = (code) => wc.executeJavaScript(`(()=>{const d=document.documentElement;${code}})()`);
+  try {
+    let l = await ask("return d.lang||''");
+    for (;;) {
+      if (wc.isDestroyed() || !view || view.webContents !== wc) return;
+      setLang(l);
+      l = await ask(`return new Promise(r=>{const now=()=>d.lang||'';if(now()!==${JSON.stringify(String(l))})return r(now());const o=new MutationObserver(()=>{o.disconnect();r(now())});o.observe(d,{attributes:true,attributeFilter:['lang']})})`);
+    }
+  } catch (e) { } // the page was left: the next one starts its own watch
+}
+// Mac needs a menu for Cmd+Q, copy / paste and the Window menu; Windows has none.
+function buildMenu() {
+  const fr = /^fr/i.test(pageLang || app.getLocale());
+  Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([
+    { label: cfg.name, submenu: [{ role: "about" }, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] },
+    { role: "editMenu" },
+    { label: fr ? "Affichage" : "View", submenu: [{ label: fr ? "Recharger" : "Reload", accelerator: "Cmd+R", click: () => view && view.webContents.reload() }, { role: "togglefullscreen" }] },
+    { role: "windowMenu" }
+  ]) : null);
+}
+
 function layout() {
   if (!win || !view) return;
   const [w, h] = win.getContentSize();
@@ -104,6 +134,7 @@ function createWindow() {
   layout();
 
   const wc = view.webContents;
+  wc.on("did-finish-load", () => followLang(wc));
   wc.loadURL(HOME);
   if (studio) wc.on("did-start-navigation", (e) => { if (e.isMainFrame && !e.isSameDocument) studio.stopAll(); }); // a reloaded page starts clean
 
@@ -147,7 +178,7 @@ function createWindow() {
   });
   // Windows signing out / shutting down: quit cleanly (a pending update installs on the way).
   win.on("session-end", () => { app.isQuitting = true; });
-  win.webContents.on("did-finish-load", () => win.webContents.send("mb-update-state", updateState));
+  win.webContents.on("did-finish-load", () => { win.webContents.send("mb-update-state", updateState); win.webContents.send("mb-lang", pageLang); });
   win.on("closed", () => { win = null; view = null; });
 }
 
@@ -157,7 +188,7 @@ ipcMain.on("mb-window", (e, action) => {
   if (action === "minimize") win.minimize();
   if (action === "maximize") { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
   if (action === "close") win.close();
-  // "Redémarrer pour mettre à jour" in the gold bar: install the downloaded version now and reopen.
+  // "Restart to update" in the gold bar: install the downloaded version now and reopen.
   if (action === "update" && updater.apply(true)) app.quit();
 });
 
@@ -249,13 +280,7 @@ app.whenReady().then(() => {
     if (!file.startsWith(WWW) || !fs.existsSync(file)) return new Response("Not found", { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
   });
-  // Mac needs a menu for Cmd+Q, copy / paste and the Window menu; Windows has none.
-  Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([
-    { label: cfg.name, submenu: [{ role: "about" }, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] },
-    { role: "editMenu" },
-    { label: "Affichage", submenu: [{ label: "Recharger", accelerator: "Cmd+R", click: () => view && view.webContents.reload() }, { role: "togglefullscreen" }] },
-    { role: "windowMenu" }
-  ]) : null);
+  buildMenu();
   createWindow();
   updater.start();
   if (auto) auto.init({ diagnostics, repair: require("./repair"), getWin: () => win, showWin,

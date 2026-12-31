@@ -35,7 +35,7 @@ const S = {
   terrain: store.get('terrain', true),
   buildings: store.get('buildings', true),
   voice: store.get('voice', true),
-  mode: store.get('mode', 'car'),
+  mode: store.get('mode', 'car') === 'bike' ? 'bike' : 'car', // the app opens with your car: after one look at Train, Plane or Walk, a walking person stood there instead at every opening (Martin, 2026-12-31). A saved trip brings its own mode back (resumeTrip)
   vehicle: (v => (['dot', 'sport', 'black', 'pearl', 'blue', 'taxi', 'police', 'concept', 'gclass', 'jeep', 'jeepblk', 'jeepred', 'holo'].includes(v) ? v : v === 'bike' ? 'dot' : v === 'suv' ? 'gclass' : 'sport'))(store.get('vehicle', 'sport')),
   pos: null, heading: null, follow: false, watch: null, northUp: store.get('northUp', false),
   place: null, route: null, nav: false, stepIdx: 0, offCount: 0, lastReroute: 0, spoken: {},
@@ -519,8 +519,8 @@ let car3d = null;
 // the 3D figure that moves for you: your car, or a walking person on foot and on transit (until you board)
 const riding = () => bySched() && !!window.gpsModes?.riding?.();
 const asTrain = () => !!window.gpsTrain?.isTrain(); // the marker is a train
-const use3d = () => car3d && (S.mode === 'car' ? S.vehicle !== 'dot' : S.mode === 'foot' || (S.mode === 'plane' && onRoad()) || asTrain() || (bySched() && !riding()));
-const kind3d = () => (S.mode === 'car' ? use3dKind() : S.mode === 'plane' && onRoad() ? 'plane' : asTrain() ? 'train' : 'walker');
+const use3d = () => car3d && (S.show || S.mode === 'car' ? S.vehicle !== 'dot' : S.mode === 'foot' || (S.mode === 'plane' && onRoad()) || asTrain() || (bySched() && !riding()));
+const kind3d = () => (S.show ? 'plane' : S.mode === 'car' ? use3dKind() : S.mode === 'plane' && onRoad() ? 'plane' : asTrain() ? 'train' : 'walker');
 const meEl = document.createElement('div'); meEl.className = 'me';
 function drawMe() {
   // walking and transit: the classic blue dot with a heading cone; bike and plane: their own top-down icon
@@ -537,7 +537,7 @@ function drawMe() {
 window.gpsCarRing = () => meEl.classList.toggle('under', !!(use3d() && car3d.st.car));
 window.gpsDrawMe = () => { drawMe(); updateHeadingMarker(); };
 function sync3d() {
-  if (!car3d) return;
+  if (!car3d || S.show) return; // the take-off show moves the plane itself (takeoff.js)
   car3d.setSpeed?.(S.pos?.spd);
   if (use3d() && S.pos && !depot()?.wait) { if (gliding()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg); else car3d.setPose(S.pos.lng, S.pos.lat, S.heading ?? 0); } else car3d.hide();
 }
@@ -1244,7 +1244,7 @@ SIDE.addEventListener('change', () => setTimeout(() => {
 }, 250));
 $('gpsHead').addEventListener('click', () => { if (SIDE.matches) document.body.classList.toggle('posOpen'); });
 function followCam() {
-  if (!S.pos || LOOK.held) return;
+  if (!S.pos || LOOK.held || S.show) return;
   if (onRoad() && smooth() && (S.free || S.heading != null)) {
     GL.zoom = depot() ? (S.mode === 'plane' ? 17.4 : 17.9) : (onTrain() ? Math.max(16.6, Math.min(18.5, 18.5 - (S.pos.spd || 0) / 22)) : Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16))) - sideZoom();
     return;
@@ -1260,7 +1260,7 @@ function followCam() {
     // The centre is pinned to the ground height under the car, so hills and terrain don't push the car off screen.
     opts.bearing = S.heading ?? map.getBearing(); opts.pitch = 60; opts.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)); opts.easing = t => t;
     // walking: close over the shoulder; bike: a bit higher; bus/train: see the next stops; plane: see the land below
-    const M = { foot: [18.6, 55], bike: [18, 58], transit: [16.4, 50], train: [16.4, 50], plane: [8.5, 45] }[S.mode];
+    const M = { foot: [18.6, 55], bike: [18, 58], transit: [16.4, 50], train: [16.4, 50], plane: [window.gpsShow?.zoom() ?? 8.5, 45] }[S.mode];
     if (M) { opts.zoom = M[0]; opts.pitch = M[1]; if (bySched()) opts.zoom = Math.max(15, 17.2 - (S.pos.spd || 0) / 12); }
     if (S.mode === 'plane' && (S.pos.spd || 0) < 45) { opts.zoom = Math.max(16, Math.min(18, 18 - (S.pos.spd || 0) / 16)); opts.pitch = 58; } // driving to the airport
     if (S.mode !== 'plane') opts.pitch += sideTilt();
@@ -1316,7 +1316,7 @@ function routeBrg(now) {
 function glide(now) {
   sideLens();
   if (!(onRoad() && smooth() && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; GL.sent = null; GL.ring = null; meEl.style.visibility = ''; car3d?.setSignal?.(''); setTimeout(() => requestAnimationFrame(glide), 150); return; }
-  requestAnimationFrame(glide);
+  requestAnimationFrame(glide); if (S.show) return;
   // slower devices: a steady 30 (or 20) pictures a second leaves room for taps, GPS and the voice
   const gap = window.gpsPerf?.gap || 0; if (gap && now - GL.last < gap - 6) return;
   const dt = GL.last ? Math.min(0.1, (now - GL.last) / 1000) : 0.016; GL.last = now; window.gpsPerf?.camera?.();
@@ -1927,6 +1927,7 @@ function endRoute() {
 /* ---------- turn-by-turn navigation ---------- */
 $('btnGo').addEventListener('click', () => (S.nav ? stopNav() : startNav()));
 async function startNav() {
+  if (window.gpsDepot?.board()) return; // a flight: the car takes you to the airport first (depot.js)
   window.gpsScout?.forget(); window.gpsFree?.trip();
   if (!S.pos) { startLocation(); toast(gpsL('Waiting for your position to start…', 'En attente de votre position pour partir…')); }
   keepRoute(S.route?.src, S.route?.dest);

@@ -172,7 +172,7 @@ function tick(force) {
   const now = performance.now(); if (!force && now - F.t < 450) return; F.t = now;
   for (const b of $('freeMode').children) { const on = String(b.dataset.free === S.mode); if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on); }
   const mins = Math.floor((Date.now() - F.from) / 60000);
-  if (!S.pos) { set('freeRoad', L('Finding you…', 'Recherche de votre position…')); set('freeTown', L('Go near a window or outside', 'Approchez-vous d’une fenêtre ou sortez')); size(); return; }
+  if (!S.pos) { const g = S.mode === 'plane' && window.gpsDepot?.blind(); set('freeRoad', g ? g[0] : L('Finding you…', 'Recherche de votre position…')); set('freeTown', g ? g[1] : L('Go near a window or outside', 'Approchez-vous d’une fenêtre ou sortez')); $('freeTown').hidden = false; size(); return; }
   const raw = S.raw ? [S.raw.lng, S.raw.lat] : [S.pos.lng, S.pos.lat], me = [S.pos.lng, S.pos.lat];
   // distance of this outing: only while really moving, so a parked phone adds nothing
   if (F.prev) { const d = dist(F.prev, raw); if (d > 400) F.prev = raw; else if ((S.pos.spd ?? 1) > 0.5 && d > Math.min(25, Math.max(10, (S.pos.acc || 5) * 1.6))) { F.km += d; F.prev = raw; } } else F.prev = raw;
@@ -213,7 +213,7 @@ function start(mode, auto) {
     : mode === 'car' ? L('Free drive: the map follows you', 'Conduite libre : la carte vous suit') : L('Free walk: the map follows you', 'Marche libre : la carte vous suit'), 2600);
 }
 let quietTill = 0, fast = 0; // "End" is respected: no automatic start again until the car has been parked 2 minutes
-function stop(byHand) { F.resume = false; if (byHand) { quietTill = Infinity; F.from = 0; } if (S.free) window.gpsFreeCam(false); }
+function stop(byHand) { F.resume = false; if (byHand) { quietTill = Infinity; F.from = 0; } if (S.free) window.gpsFreeCam(false); if (byHand && !S.nav && !S.route && ['foot', 'train', 'plane'].includes(S.mode)) window.gpsSetMode('car'); } // ended by hand: your car is back
 const pause = () => { if (S.free) { stop(); F.resume = true; } };
 const resume = () => { if (F.resume && !S.route && !S.nav && !S.place && !window.gpsScout?.state.on) start(['foot', 'train', 'plane'].includes(S.mode) ? S.mode : 'car', 'back'); };
 for (const b of document.querySelectorAll('#freeRow [data-free]')) b.addEventListener('click', () => start(b.dataset.free));

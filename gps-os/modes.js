@@ -128,11 +128,11 @@ const F = (k, coords, p = {}) => ({ type: 'Feature', properties: { k, ...p }, ge
 
 /* ============================== TRANSIT ============================== */
 const RAIL = 'HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,SUBURBAN'; // trains only, no metro
-async function fetchPlan(from, dest, only) {
+async function fetchPlan(from, dest, only, late = 0) { // late: seconds to reach the station first
   const q = new URLSearchParams({ fromPlace: `${from.lat.toFixed(6)},${from.lng.toFixed(6)}`, toPlace: `${dest.lat.toFixed(6)},${dest.lng.toFixed(6)}`,
     arriveBy: String(!!M.arriveBy), numItineraries: '5', detailedTransfers: 'true', maxPreTransitTime: '1500', maxPostTransitTime: '1500', maxDirectTime: '3600' });
   if (only) { q.set('transitModes', only); q.set('maxPreTransitTime', '1800'); q.set('maxPostTransitTime', '1800'); }
-  if (M.when) q.set('time', M.when.toISOString());
+  if (M.when || late) q.set('time', new Date((M.when ? +M.when : Date.now()) + (M.arriveBy ? 0 : late * 1000)).toISOString());
   if (fr()) q.set('language', 'fr');
   let last;
   for (const v of ['v6', 'v5']) {
@@ -204,8 +204,11 @@ function choose(i, quiet) {
   const it = M.trips[i]; if (!it) return;
   M.sel = i; M.said = {};
   const r = tripRoute(it);
-  window.gpsSetTrip(r, M.from, M.dest, M.label, quiet);
+  const on = r.trip.legs.filter(l => kindOf(l.mode) === 'train' && l.coords.length > 2); M.rail = on.length ? window.gpsWorld?.way?.add(on.flatMap(l => l.coords)) || null : null; // to save before leaving
+  const s = it.st; M.access = s ? { ...s, it } : null;
+  window.gpsSetTrip(r, s ? { lng: s.at[0], lat: s.at[1] } : M.from, M.dest, M.label, quiet);
   drawTrip(r.trip);
+  if (s) { const a = M.access, gen = M.gen; drive([M.from.lng, M.from.lat], s.at, s.how).then(w => { if (gen !== M.gen || M.access !== a) return; a.secs = w.duration; if (data.features.length) { data.features.unshift(F(s.how === 'foot' ? 'walk' : 'ground', w.coords)); setData(data); } if (S.route?.trip === r.trip && !S.nav) routeShown(S.route); }); }
 }
 async function planTransit(from, dest, label, quiet) {
   const gen = ++M.gen; M.from = from; M.dest = dest; M.label = label;
@@ -216,9 +219,15 @@ async function planTransit(from, dest, label, quiet) {
   try {
     if (!train) j = await fetchPlan(from, dest);
     else { // the trains by themselves, and the trips that reach the train by bus or metro: together, best arrival first
-      const all = await Promise.allSettled([fetchPlan(from, dest, RAIL), fetchPlan(from, dest)]), ok = all.filter(a => a.status === 'fulfilled').map(a => a.value); if (!ok.length) throw all[0].reason;
+      // a train starts at a station, never at home: the nearest ones are asked, and your way there comes first (depot.js)
+      const near = !S.nav && !M.here && await window.gpsDepot?.starts([from.lng, from.lat]).catch(() => null) || [], ask = async (s, only) => { const j = await fetchPlan({ lng: s.at[0], lat: s.at[1] }, dest, only, s.secs + 300); for (const x of j.itineraries || []) x.st = s; return { itineraries: j.itineraries }; };
+      let all = await Promise.allSettled(near.length ? [...near.map(s => ask(s, RAIL)), ask(near[0])] : [fetchPlan(from, dest, RAIL), fetchPlan(from, dest)]), ok = all.filter(a => a.status === 'fulfilled').map(a => a.value);
+      if (near.length > 1 && gen === M.gen && !ok.some(o => o.itineraries?.some(hasTrain))) { all = await Promise.allSettled(near.slice(1).map(s => ask(s))); ok = [...ok, ...all.filter(a => a.status === 'fulfilled').map(a => a.value)]; }
+      if (!ok.length) throw all[0].reason;
+      const byRail = x => { const on = x.legs.filter(l => kindOf(l.mode) !== 'walk'), t = on.filter(l => kindOf(l.mode) === 'train').reduce((s, l) => s + l.duration, 0); return t * 2 >= on.reduce((s, l) => s + l.duration, 0); }; // most of the ride is by train
+      const good = ok.some(o => o.itineraries?.some(x => hasTrain(x) && byRail(x)));
       const seen = new Set(), key = x => x.legs.filter(l => kindOf(l.mode) !== 'walk').map(l => l.tripId || lineName(l) + l.startTime).join('|');
-      j = { itineraries: ok.flatMap(o => o.itineraries || []).filter(x => hasTrain(x) && !seen.has(key(x)) && seen.add(key(x))).sort((a, b) => M.arriveBy ? new Date(b.startTime) - new Date(a.startTime) : new Date(a.endTime) - new Date(b.endTime) || new Date(b.startTime) - new Date(a.startTime)).slice(0, 6) };
+      j = { itineraries: ok.flatMap(o => o.itineraries || []).filter(x => hasTrain(x) && (!good || byRail(x)) && !seen.has(key(x)) && seen.add(key(x))).sort((a, b) => M.arriveBy ? new Date(b.startTime) - new Date(a.startTime) : new Date(a.endTime) - new Date(b.endTime) || new Date(b.startTime) - new Date(a.startTime)).slice(0, 6) };
     }
   } catch (e) { toast(L('Transit unavailable right now: ', 'Transport en commun indisponible : ') + gpsErr(e.message), 6000); return; }
   if (gen !== M.gen) return;
@@ -258,14 +267,14 @@ function arc(a, b, n = 160) {
   return out;
 }
 const brg = (a, b) => { const r = Math.PI / 180, y = Math.sin((b[0] - a[0]) * r) * Math.cos(b[1] * r), x = Math.cos(a[1] * r) * Math.sin(b[1] * r) - Math.sin(a[1] * r) * Math.cos(b[1] * r) * Math.cos((b[0] - a[0]) * r); return (Math.atan2(y, x) / r + 360) % 360; };
-async function drive(a, b) {
+async function drive(a, b, how = 'car') {
   const km = hav(a, b);
-  if (km < 300) return { coords: [a, b], distance: km, duration: km / 8 };
+  if (km < 300) return { coords: [a, b], distance: km, duration: km / (how === 'foot' ? 1.3 : 8) };
   try {
-    const j = await (await fetch(`${OSRM('car')}${a[0]},${a[1]};${b[0]},${b[1]}?overview=simplified&geometries=geojson`, { signal: AbortSignal.timeout(5000) })).json(); // a silent server must not hold the flight: estimate below
+    const j = await (await fetch(`${OSRM(how)}${a[0]},${a[1]};${b[0]},${b[1]}?overview=simplified&geometries=geojson`, { signal: AbortSignal.timeout(5000) })).json(); // a silent server must not hold the flight: estimate below
     const r = j.routes?.[0]; if (r) return { coords: r.geometry.coordinates, distance: r.distance, duration: r.duration };
   } catch {}
-  return { coords: [a, b], distance: km * 1.3, duration: km * 1.3 / 16 };
+  return { coords: [a, b], distance: km * 1.3, duration: km * 1.3 / (how === 'foot' ? 1.3 : 16) };
 }
 // Block time ≈ 30 min (taxi, climb, approach) + distance at ~830 km/h cruise: within a few minutes of airline schedules on most routes.
 const flightSecs = m => 1800 + m / 830e3 * 3600;
@@ -277,7 +286,9 @@ async function planFlight(from, dest, label, quiet, pickA, pickB) {
   const A = pickA ? As.find(x => x.a.iata === pickA) || As[0] : As[0], B = pickB ? Bs.find(x => x.a.iata === pickB) || Bs[0] : Bs[0];
   const pa = [A.a.lng, A.a.lat], pb = [B.a.lng, B.a.lat], gc = hav(pa, pb);
   if (A.a.iata === B.a.iata || gc < 150e3) { toast(L('Too close to fly: driving, the train or the bus is faster here.', 'Trop proche pour l\u2019avion : l\u2019auto, le train ou le bus sont plus rapides.'), 6000); }
-  const [g1, g2] = await Promise.all([drive([from.lng, from.lat], pa), drive(pb, [dest.lng, dest.lat])]);
+  // cars go to the terminal, not to the middle of the runways (depot.js)
+  const door = i => Promise.race([window.gpsDepot?.door(i).catch(() => null), new Promise(r => setTimeout(r, 2500, null))]), [doorA, doorB] = await Promise.all([door(A.a.iata), door(B.a.iata)]);
+  const [g1, g2] = await Promise.all([drive([from.lng, from.lat], doorA || pa), drive(doorB || pb, [dest.lng, dest.lat])]);
   if (gen !== M.gen || S.mode !== 'plane') return;
   const intl = A.a.cc !== B.a.cc, before = intl ? 3 * 3600 : 1.5 * 3600, after = intl ? 50 * 60 : 25 * 60, fly = flightSecs(gc);
   const path = arc(pa, pb), unwrap = p => { const l0 = path[path.length - 1][0]; let x = p[0]; while (x - l0 > 180) x -= 360; while (x - l0 < -180) x += 360; return [x, p[1]]; };
@@ -290,7 +301,8 @@ async function planFlight(from, dest, label, quiet, pickA, pickB) {
     { maneuver: { type: 'arrive', modifier: 'straight', location: g2c[g2c.length - 1] }, name: L('Your destination', 'Votre destination'), text: window.gpsI18n ? gpsI18n.t('arrive') : 'Arrive at your destination', icon: '⚑', distance: 0, duration: 0 }
   ];
   const coords = [...g1.coords, ...path, ...g2c], total = g1.duration + before + fly + after + g2.duration;
-  M.flight = { A, B, As, Bs, path, gc, fly, before, after, g1, g2, intl, total };
+  const way = window.gpsWorld?.way?.add(g2.coords, path) || null; // the drive over there, for no signal (worldmap.js)
+  M.flight = { way, A, B, As, Bs, path, gc, fly, before, after, g1, g2, intl, total, doorA };
   window.gpsSetTrip({ geometry: { type: 'LineString', coordinates: coords }, distance: g1.distance + gc + g2.distance, duration: total, legs: [{ steps }], trip: { kind: 'plane' } }, from, dest, label, quiet);
   setData({ type: 'FeatureCollection', features: [F('ground', g1.coords), F('ground', g2c), F('flight', path),
     F('hub', pa, { c: '#1a73e8', n: `${A.a.iata} · ${A.a.city || A.a.name}` }), F('hub', path[path.length - 1], { c: '#1a73e8', n: `${B.a.iata} · ${B.a.city || B.a.name}` }), F('plane', path[0], { r: brg(path[0], path[1]) })] });
@@ -312,6 +324,9 @@ function animate() {
   M.anim = requestAnimationFrame(step);
 }
 
+// the flight on the map while the plane waits or flies (depot.js)
+function flightLine(A, B) { const path = arc(A.at, B.at); setData({ type: 'FeatureCollection', features: [F('flight', path), F('hub', A.at, { c: '#1a73e8', n: A.iata }), F('hub', path[path.length - 1], { c: '#1a73e8', n: B.iata })] }); }
+
 /* ============================== route card ============================== */
 function walkExtras(r) {
   // a typical stride is ~0.75 m walking; ~0.05 kcal per kg-km... shown for an average 70 kg adult
@@ -327,7 +342,9 @@ function box() {
     b.addEventListener('click', e => {
       const o = e.target.closest('[data-trip]'); if (o) { choose(+o.dataset.trip); return; }
       const a = e.target.closest('[data-ap]'); if (a) { const f = M.flight; planFlight(M.from, M.dest, M.label, false, a.dataset.side === 'A' ? a.dataset.ap : f.A.a.iata, a.dataset.side === 'B' ? a.dataset.ap : f.B.a.iata); return; }
-      if (e.target.closest('#tripDrive')) { const f = M.flight; window.gpsSetMode?.('car'); window.gpsRouteTo?.({ name: f.A.a.name, lng: f.A.a.lng, lat: f.A.a.lat }); }
+      if (e.target.closest('#flSave button')) { window.gpsWorld.way.save(); flSave(); return; }
+      if (e.target.closest('#tripShow')) window.gpsShow.start();
+      if (e.target.closest('#tripDrive')) $('btnGo').click(); // the same as Start: the car first, the flight stays remembered
     });
     b.addEventListener('change', e => {
       if (e.target.id === 'tWhen' || e.target.id === 'tKind') {
@@ -354,12 +371,14 @@ function routeShown(r) {
     $('rTime').textContent = fmtT(it.duration);
     $('rDist').textContent = `${clock(it.startTime)} → ${clock(it.endTime)} · ${it.transfers ? L(`${it.transfers} transfer${it.transfers > 1 ? 's' : ''}`, `${it.transfers} correspondance${it.transfers > 1 ? 's' : ''}`) : L('direct', 'direct')}`;
     b.hidden = false;
-    b.innerHTML = `<div class="tWhen"><select id="tKind"><option value="now"${kind === 'now' ? ' selected' : ''}>${L('Leave now', 'Partir maintenant')}</option><option value="depart"${kind === 'depart' ? ' selected' : ''}>${L('Depart at', 'Départ à')}</option><option value="arrive"${kind === 'arrive' ? ' selected' : ''}>${L('Arrive by', 'Arrivée à')}</option></select><input id="tWhen" type="datetime-local" value="${wk}"${kind === 'now' ? ' hidden' : ''}></div>` +
+    const ac = M.access, acT = ac && fmtT(Math.max(60, ac.secs));
+    b.innerHTML = (ac ? `<p class="tExtra">${ac.how === 'foot' ? '🚶' : '🚗'} ${L(`${acT} to <b>${esc(ac.name)}</b>, then your train. Start shows you the way there first.`, `${acT} jusqu’à <b>${esc(ac.name)}</b>, puis votre train. Départ vous y conduit d’abord.`)}</p>` : '') + `<div class="tWhen"><select id="tKind"><option value="now"${kind === 'now' ? ' selected' : ''}>${L('Leave now', 'Partir maintenant')}</option><option value="depart"${kind === 'depart' ? ' selected' : ''}>${L('Depart at', 'Départ à')}</option><option value="arrive"${kind === 'arrive' ? ' selected' : ''}>${L('Arrive by', 'Arrivée à')}</option></select><input id="tWhen" type="datetime-local" value="${wk}"${kind === 'now' ? ' hidden' : ''}></div>` +
       `<div class="tOpts">${M.trips.map((x, i) => {
         const late = x.legs.some(l => l.realTime && l.startTime !== l.scheduledStartTime);
         const chips = x.legs.filter(l => !(kindOf(l.mode) === 'walk' && l.duration < 90)).map(l => badge(l)).join('<i class="tSep">›</i>');
         return `<button class="tOpt${i === M.sel ? ' on' : ''}" data-trip="${i}"><div class="tChips">${chips}</div><div class="tTimes"><b>${fmtT(x.duration)}</b><span>${clock(x.startTime)} → ${clock(x.endTime)}${late ? ` · <em class="${'rt'}">${L('live', 'en direct')}</em>` : ''}</span></div></button>`;
-      }).join('')}</div>`;
+      }).join('')}</div><div id="flSave" hidden><p class="muted small" role="status"></p><button type="button" class="wide"></button></div>`;
+    flSave();
     // timeline instead of the plain list
     $('steps').innerHTML = timeline(t, r);
     return;
@@ -375,7 +394,10 @@ function routeShown(r) {
       <div class="fBar"><span style="flex:${f.g1.duration}" title="${L('Drive', 'Auto')}">${ICON.car}</span><span style="flex:${f.before}" class="air" title="${L('Airport', 'Aéroport')}">${fmtT(f.before)}</span><span style="flex:${f.fly}" class="fly">${ICON.plane}</span><span style="flex:${f.after + f.g2.duration}">${ICON.car}</span></div>
       <p class="muted small">${L(`If you leave now: arrive about ${clock(arr)} (your time). ${f.intl ? 'International: 3 h at the airport before take-off.' : 'Domestic: 1 h 30 at the airport before take-off.'} Flight time is an estimate from the distance; check your airline.`, `En partant maintenant : arrivée vers ${clock(arr)} (votre heure). ${f.intl ? 'International : 3 h à l\u2019aéroport avant le décollage.' : 'Intérieur : 1 h 30 à l\u2019aéroport avant le décollage.'} Durée estimée selon la distance; vérifiez auprès du transporteur.`)}</p>
       <div class="fAps"><span>${L('From', 'Départ')}</span>${ap(f.As, 'A', f.A.a.iata)}</div><div class="fAps"><span>${L('To', 'Arrivée')}</span>${ap(f.Bs, 'B', f.B.a.iata)}</div>
+      <div id="flSave" hidden><p class="muted small" role="status"></p><button type="button" class="wide"></button></div>
+      ${window.gpsShow?.can() ? `<button id="tripShow" class="wide">${ICON.plane} ${L('See the take-off and landing', 'Voir le décollage et l’atterrissage')}</button>` : ''}
       <button id="tripDrive" class="wide">${ICON.car} ${L(`Drive to ${f.A.a.iata} now`, `Aller à ${f.A.a.iata} en auto`)}</button></div>`;
+    flSave();
   }
 }
 function timeline(t, r) {
@@ -392,6 +414,24 @@ function timeline(t, r) {
 }
 
 /* ============================== while travelling ============================== */
+// is the phone ready for a flight without internet?
+function flSave() {
+  const el = $('flSave'), f = M.flight, line = f ? f.way : M.rail, w = window.gpsWorld?.way; if (!el) return; el.hidden = !line || !w; if (el.hidden) return;
+  const s = w.state(line), [p, b] = el.children, city = f ? (f.B.a.city || f.B.a.name).replace(/ \(.*/, '') : '';
+  if (!f) { const t = s.ok ? L('✓ Ready without internet: the maps along the line are saved', '✓ Prêt sans Internet : les cartes le long de la ligne sont enregistrées') : s.going ? L(`Saving the maps along the line: ${s.pct}%. Keep the app open.`, `Enregistrement des cartes le long de la ligne : ${s.pct} %. Gardez l’appli ouverte.`)
+      : s.full ? L('Not enough free space to save the maps along the line.', 'Pas assez d’espace libre pour enregistrer les cartes le long de la ligne.') : L('Trains often lose the internet. Save the maps before you leave.', 'Internet coupe souvent dans le train. Enregistrez les cartes avant de partir.');
+    if (p.textContent !== t) p.textContent = t; b.hidden = s.ok || s.going || !navigator.onLine; const n = L(`Save for the train (about ${s.mb} MB)`, `Enregistrer pour le train (environ ${s.mb} Mo)`); if (b.textContent !== n) b.textContent = n; return; }
+  const t = s.ok ? L(`✓ Ready without internet: the drive from ${city} is saved`, `✓ Prêt sans Internet : la route depuis ${city} est enregistrée`) : s.going ? L(`Saving the maps for your arrival: ${s.pct}%. Keep the app open.`, `Enregistrement des cartes pour l’arrivée : ${s.pct} %. Gardez l’appli ouverte.`)
+    : s.full ? L('Not enough free space to save the maps for your arrival.', 'Pas assez d’espace libre pour enregistrer les cartes de l’arrivée.') : L('There may be no internet when you land. Save the maps before you leave.', 'Il n’y aura peut-être pas d’Internet à l’arrivée. Enregistrez les cartes avant de partir.');
+  if (p.textContent !== t) p.textContent = t; b.hidden = s.ok || s.going || !navigator.onLine; const n = L(`Save for the flight (about ${s.mb} MB)`, `Enregistrer pour le vol (environ ${s.mb} Mo)`); if (b.textContent !== n) b.textContent = n;
+}
+// no GPS in the train (a tunnel, a middle seat): the next stop comes from the timetable
+setInterval(() => {
+  const r = S.route, t = r?.trip; if (!S.nav || t?.kind !== 'transit' || S.pos && !S.gpsLost) return; const s = r.steps[S.stepIdx], l = s?.alight && t.legs[s.ride]; if (!l) return;
+  const now = Date.now(), at = p => new Date(p.arrival || p.departure || p.scheduledArrival || 0), n = [...(l.intermediateStops || []), { ...l.to, arrival: l.to.arrival || l.endTime }].find(p => +at(p) > now);
+  hudExtra(n ? L(`No GPS · ${n.name} ≈ ${clock(at(n))}`, `Sans GPS · ${n.name} ≈ ${clock(at(n))}`) : L('No GPS · you should be there', 'Sans GPS · vous devriez y être'));
+}, 3000);
+setInterval(() => { if ((M.flight || M.rail) && !S.nav && $('flSave')) flSave(); }, 1500);
 function tick(me) {
   const r = S.route, t = r?.trip; if (!t || !S.nav) return;
   const s = r.steps[S.stepIdx];
@@ -434,7 +474,8 @@ function hudExtra(text) {
 if (window.gpsHud) {
   const up = window.gpsHud.update;
   window.gpsHud.update = d => {
-    up(d);
+    $('hudToward')?.classList.remove('tExtraHud'); up(d);
+    if ($('hudToward')?.hidden) hudExtra(window.gpsDepot?.after()); // on the way to the airport: the flight that follows
     const r = S.route, t = r?.trip, s = r?.steps?.[Math.min(S.stepIdx, (r?.steps?.length || 1) - 1)], a = $('hudArrow');
     if (!s || !a) return;
     if (t?.kind === 'transit' && s.ride != null && s.board) a.innerHTML = `<div class="hudBadge">${badge(t.legs[s.ride], true, true)}</div>`;
@@ -450,7 +491,7 @@ const pin = (bg, svg) => `<svg viewBox="0 0 48 48" width="46" height="46"><circl
 window.gpsModeIcon = k => k === 'walker' ? pin('#0a5cff', ICON.walk) : ICON[k] && k !== 'plane' && k !== 'walk' ? pin(DEF[k] || '#0a5cff', ICON[k]) : k === 'plane' ? '<img src="models/plane-top.png" width="64" height="64" alt="">' : null;
 
 function clear() {
-  M.gen++; M.flight = null; cancelAnimationFrame(M.anim);
+  M.gen++; M.flight = null; M.access = null; M.rail = null; cancelAnimationFrame(M.anim);
   if (data.features.length) setData(empty());
   const b = $('tripBox'); if (b) { b.hidden = true; b.innerHTML = ''; }
 }
@@ -492,5 +533,17 @@ function reached(step, d) {
   return null;
 }
 window.gpsDrawMe?.(); // now that the walker / vehicle drawings exist
-window.gpsModes = { airportsNear, plan, clear, routeShown, reached, riding, tick: () => { /* called each GPS fix; the HUD wrapper does the work */ }, modeChanged };
+window.gpsModes = { airportsNear, flightLine, arc, get flight() { return M.flight; }, get access() { return M.access; },
+  // the app was opened again on the way: the same trip goes on, also without internet (depot.js)
+  resume(it, dest) {
+    const a = it.legs[0].from; M.gen++; Object.assign(M, { trips: [{ ...it, st: null }], from: S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : { lng: a.lon, lat: a.lat }, dest, label: '' }); choose(0, true);
+    const r = S.route, now = Date.now(); let k = 1; r?.steps.forEach((s, i) => { const l = s.ride != null && r.trip.legs[s.ride]; if (!l) return;
+      if (s.board && now > +new Date(l.startTime) + 60e3 && !(S.pos && hav([S.pos.lng, S.pos.lat], s.maneuver.location) < 250)) k = i + 1; if (s.alight && now > +new Date(l.endTime) + 300e3) k = i + 1; });
+    return r ? Math.max(1, Math.min(k, r.steps.length - 1)) : 0;
+  },
+  // at the station: the trip that was chosen, or a new one when its train has gone (depot.js)
+  async take(it, dest) { const p = { lng: S.pos.lng, lat: S.pos.lat }, l = it.legs.find(x => kindOf(x.mode) !== 'walk');
+    if (l && new Date(l.startTime) > Date.now() - 60e3) { M.gen++; Object.assign(M, { trips: [{ ...it, st: null }], from: p, dest, label: '' }); choose(0, true); return; }
+    M.here = true; M.when = null; M.arriveBy = false; try { await planTransit(p, dest, '', true); } finally { M.here = false; } },
+  plan, clear, routeShown, reached, riding, tick: () => { /* called each GPS fix; the HUD wrapper does the work */ }, modeChanged };
 })();

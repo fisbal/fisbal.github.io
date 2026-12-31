@@ -7,5 +7,6 @@ contextBridge.exposeInMainWorld("mbWindow", {
   close: () => ipcRenderer.send("mb-window", "close"),
   update: () => ipcRenderer.send("mb-window", "update"),
   onUpdate: (fn) => ipcRenderer.on("mb-update-state", (_e, state) => fn(state)),
+  onLang: (fn) => ipcRenderer.on("mb-lang", (_e, lang) => fn(lang)),
   onState: (fn) => ipcRenderer.on("mb-window-state", (_e, state) => fn(state))
 });

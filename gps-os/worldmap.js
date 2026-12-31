@@ -162,6 +162,7 @@ function tripLine(from, to) {
 }
 function tripIds(list = trips) {
   const ids = new Set(), at = (p, z) => { const n = 2 ** z, r = p[1] * Math.PI / 180; return [(p[0] + 180) / 360 * n, (1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * n]; };
+  for (const { air } of list) for (const [x, y] of air || []) ids.add(PK.keyOf('roads', x, y)); // the land under a flight
   for (const { line } of list) for (let i = 0; i < line.length; i++) {
     const a = line[Math.max(0, i - 1)], b = line[i], n = Math.max(1, Math.ceil(km(a, b) / 2));
     for (let k = 1; k <= n; k++) {
@@ -200,6 +201,19 @@ function tripShown(r) { // called each time a route is shown
   }
   tripPaint();
 }
+// a flight (modes.js): the drive after landing is saved before leaving, there may be no signal over there
+const way = {
+  roads(p) { const n = 64, r = p[1] * Math.PI / 180; return !!reg[PK.keyOf('roads', Math.floor((((p[0] + 540) % 360) / 360) * n), Math.floor((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * n))]; }, // main roads saved here?
+  under(arc) { const all = new Set(Object.values(lands).flat()), out = new Map(); for (const p of arc) { const n = 64, r = p[1] * Math.PI / 180, x = Math.floor((((p[0] + 540) % 360) / 360) * n), y = Math.floor((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * n); if (all.has(x * 64 + y)) out.set(x * 64 + y, [x, y]); } return [...out.values()].slice(0, 60); },
+  add(coords, arc) {
+    if (!coords || coords.length < 3) return null; const line = []; let m = 0;
+    coords.forEach((p, i) => { const l = line[line.length - 1]; if (i) m += km(coords[i - 1], p) * 1000; if (!l || i === coords.length - 1 || km(l, p) >= .5) line.push([+p[0].toFixed(4), +p[1].toFixed(4)]); });
+    if (m > TRIP_MAX) return null; let t = trips.find(t => line.every(p => offLine(p, t.line) < 2)); if (t) t.t = Date.now(); else t = { line, t: Date.now() };
+    if (arc) t.air = way.under(arc); trips = [t, ...trips.filter(x => x !== t)].slice(0, 6); store.set('tripLines', trips); return t;
+  },
+  state(t) { const ids = [...tripIds([t])], miss = ids.filter(i => !reg[i]), going = job && miss.includes(job.id); return { ok: !miss.length, going: !!going || (tripGo && busy), pct: Math.floor((ids.length - miss.length + (going ? job.p : 0)) / ids.length * 100), mb: Math.max(1, Math.round(miss.length * 1.9)), full: note === 'full' }; },
+  save() { tripGo = true; pause = {}; work(); }
+};
 function tripPaint() {
   let el = $('tripSave');
   if (!shown || !S.route || S.route.trip) { if (el) el.hidden = true; return; }
@@ -499,6 +513,6 @@ conn?.addEventListener?.('change', () => { nudge = false; if (blocked() === 'cel
 setInterval(() => { if ((S.nav || S.free) && !tripGo) { halt(); $('wmAsk')?.remove(); } else work(); }, 60e3);
 Promise.all(['countries', 'streets'].map(f => fetch(`world/${f}.json`).then(r => r.json()))).then(([a, b]) => { lands = a; small = b; names = null; labels(); if (landStreets().some(i => reg[i])) setTimeout(() => { if (!S.nav) loadNames(); }, 12000); }).catch(() => {}).finally(() => setTimeout(async () => { try { await navigator.storage?.persist?.(); } catch {} work(); }, store.get('packs', null) ? 8000 : 4000));
 labels();
-Object.assign(window.gpsWorld, { saved: streetsAt, gapWarn, tripLine, tripShown, search, nearest, closest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
+Object.assign(window.gpsWorld, { saved: streetsAt, way, gapWarn, tripLine, tripShown, search, nearest, closest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
 }
 })();
