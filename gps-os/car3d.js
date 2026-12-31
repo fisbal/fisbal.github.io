@@ -244,7 +244,11 @@ function create(map) {
       if (car) scene.add(car);
     },
     onRemove() { try { envRT?.dispose(); renderer?.dispose(); } catch {} renderer = null; },
-    render(gl, args) { try { draw(args); } catch (e) { if (!st.err) console.error('car3d', e); st.err = e; } }
+    render(gl, args) {
+      try { others(args); } catch (e) { if (!st.err2) console.error('trains', e); st.err2 = e; }
+      try { draw(args); } catch (e) { if (!st.err) console.error('car3d', e); st.err = e; }
+      if (far?.on) try { others(args, true); } catch {}
+    }
   };
   /* Bridges are drawn after the car (so it can pass under them), and would cover the beam and the circle of a car driving ON one.
      There they are drawn by a small layer of its own, kept above the bridge layers. */
@@ -285,6 +289,32 @@ function create(map) {
     const now = performance.now(); // which cars are under a road bridge: asked 4 times a second
     if (window.gpsTrain?.hidden && !(now - st.lowAt < 250)) { st.lowAt = now; st.low = window.gpsTrain.hidden(s.lng, s.lat, s.hdg, want.slice(0, n), at.slice(0, n)); }
     return at[0];
+  }
+  /* Real trains passing by (trains.js): standing in the map like the houses, so houses hide them. Your own vehicle forgets all
+     heights when it is drawn; theirs are written again after it (after = true), so the bridges, drawn last, cover only what is under them. */
+  let far = null, farAsk = 0;
+  function look(cam, args, lng, lat, alt) { // the map's camera, for things placed in metres around this point
+    const full = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(new THREE.Matrix4().fromArray(map.transform.getMatrixForModel([lng, lat], alt)));
+    const eye = new THREE.Vector4(0, 0, 1, 0).applyMatrix4(full.clone().invert()); // the real eye position, for the reflections
+    if (Math.abs(eye.w) > 1e-12) cam.position.set(eye.x / eye.w, eye.y / eye.w, eye.z / eye.w); else cam.position.set(0, 0, 0);
+    cam.updateMatrixWorld(true); cam.projectionMatrix = full.multiply(cam.matrixWorld);
+  }
+  function others(args, after) {
+    const list = window.gpsTrains?.near; if (!renderer || !list?.length) { if (far) far.on = false; return; }
+    if (!far) { if (farAsk++) return; Promise.all([loadModel('train'), loadModel('coach')]).then(([a, b]) => {
+      const g = new THREE.Group(); g.add(dress(a, 'train'), ...[1, 2, 3].map(() => dress(b, 'train'))); g.traverse(o => { if (o.userData.dark) o.visible = false; });
+      const sc = new THREE.Scene(); sc.add(g, new THREE.HemisphereLight(0xffffff, 0x445566, 1.4)); const sun = new THREE.DirectionalLight(0xfff3e0, 2.4); sun.position.set(30, 60, 20); sc.add(sun);
+      far = { cam: new THREE.Camera(), sc, g, depth: new THREE.MeshBasicMaterial({ colorWrite: false }) }; map.triggerRepaint(); }).catch(() => { setTimeout(() => { farAsk = 0; }, 30e3); }); return; }
+    if (!after) far.on = false;
+    const cars = far.g.children, n = window.gpsPerf?.level ? 3 : 4;
+    for (const t of list) {
+      const lat = t.pt[1], k = 111320 * Math.cos(lat * Math.PI / 180), mpp = 78271.517 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.getZoom()), scale = Math.min(2.2, Math.max(1, 30 * mpp / cars[0].userData.length));
+      if (!after) { let back = 0; const p = t.place(cars.slice(0, n).map((c, i) => { const l = c.userData.length, a = back + (i ? l / 2 : 0); back = a + l / 2 + GAP; return [a * scale, l * 0.36 * scale]; })); if (!p) continue; t.set = p; let alt = 0; try { alt = map.queryTerrainElevation(p.pt) || 0; } catch {} t.alt = alt; }
+      if (!t.set) continue; const p = t.set;
+      cars.forEach((c, i) => { const q = p.at[i]; c.visible = i < n; if (!q) return; c.scale.set(-scale, p.low[i] ? 1 : scale, scale); c.rotation.order = 'YXZ'; c.rotation.set(-q.tilt, -q.hdg * Math.PI / 180 + Math.PI, 0); // under a bridge: never taller than real
+        c.position.set((q.pt[0] - p.pt[0]) * k, q.h, -(q.pt[1] - p.pt[1]) * 110540); for (const o of c.children) if (o.userData.last) o.visible = i === n - 1; else if (o.userData.dark) o.visible = st.dark; });
+      far.sc.environment = envRT.texture; far.sc.overrideMaterial = after ? far.depth : null; look(far.cam, args, p.pt[0], p.pt[1], t.alt); renderer.resetState(); renderer.render(far.sc, far.cam); far.on = true;
+    }
   }
   function draw(args) {
     if (!renderer || !car || st.lng == null || !st.visible) return;
