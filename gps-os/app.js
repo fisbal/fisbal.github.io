@@ -36,7 +36,7 @@ const S = {
   buildings: store.get('buildings', true),
   voice: store.get('voice', true),
   mode: store.get('mode', 'car') === 'bike' ? 'bike' : 'car', // the app opens with your car: after one look at Train, Plane or Walk, a walking person stood there instead at every opening (Martin, 2026-12-31). A saved trip brings its own mode back (resumeTrip)
-  vehicle: (v => (['dot', 'sport', 'black', 'pearl', 'blue', 'taxi', 'police', 'concept', 'gclass', 'jeep', 'jeepblk', 'jeepred', 'holo'].includes(v) ? v : v === 'bike' ? 'dot' : v === 'suv' ? 'gclass' : 'sport'))(store.get('vehicle', 'sport')),
+  vehicle: (v => (['dot', 'sport', 'black', 'pearl', 'blue', 'taxi', 'police', 'concept', 'gclass', 'jeep', 'jeepblk', 'jeepred', 'pickup', 'pickupblk', 'pickupred', 'bus', 'school', 'boxtruck', 'bigtruck', 'holo'].includes(v) ? v : v === 'bike' ? 'dot' : v === 'suv' ? 'gclass' : 'sport'))(store.get('vehicle', 'sport')),
   pos: null, heading: null, follow: false, watch: null, northUp: store.get('northUp', false),
   place: null, route: null, nav: false, stepIdx: 0, offCount: 0, lastReroute: 0, spoken: {},
   wake: null,
@@ -513,8 +513,8 @@ function vehicleSVG(k) {
   return s.join('');
 }
 /* Marker choices: 3D glossy vehicles (car3d.js), with flat drawings as a fallback. */
-const PICK = [['dot', gpsL('Dot', 'Point')], ['sport', 'Sport'], ['black', gpsL('Black', 'Noire')], ['pearl', gpsL('Pearl', 'Perle')], ['blue', gpsL('Blue', 'Bleue')], ['taxi', 'Taxi'], ['police', 'Police'], ['concept', 'Concept'], ['gclass', 'G-Class'], ['jeep', 'Jeep'], ['jeepblk', gpsL('Jeep Black', 'Jeep noir')], ['jeepred', gpsL('Jeep Red', 'Jeep rouge')], ['holo', gpsL('Hologram', 'Holo')]];
-const FLAT = { sport: 'car', black: 'car', pearl: 'car', blue: 'car', concept: 'car', gclass: 'car', jeep: 'car', jeepblk: 'car', jeepred: 'car', holo: 'car' };
+const PICK = [['dot', gpsL('Dot', 'Point')], ['sport', 'Sport'], ['black', gpsL('Black', 'Noire')], ['pearl', gpsL('Pearl', 'Perle')], ['blue', gpsL('Blue', 'Bleue')], ['taxi', 'Taxi'], ['police', 'Police'], ['concept', 'Concept'], ['gclass', 'G-Class'], ['jeep', 'Jeep'], ['jeepblk', gpsL('Jeep Black', 'Jeep noir')], ['jeepred', gpsL('Jeep Red', 'Jeep rouge')], ['pickup', 'Pickup'], ['pickupblk', gpsL('Pickup Black', 'Pickup noir')], ['pickupred', gpsL('Pickup Red', 'Pickup rouge')], ['bus', gpsL('City bus', 'Autobus')], ['school', gpsL('School bus', 'Autobus scolaire')], ['boxtruck', gpsL('Delivery truck', 'Camion de livraison')], ['bigtruck', gpsL('Big truck', 'Camion lourd')], ['holo', gpsL('Hologram', 'Holo')]];
+const FLAT = { sport: 'car', black: 'car', pearl: 'car', blue: 'car', concept: 'car', gclass: 'car', jeep: 'car', jeepblk: 'car', jeepred: 'car', pickup: 'car', pickupblk: 'car', pickupred: 'car', school: 'bus', boxtruck: 'truck', bigtruck: 'truck', holo: 'car' };
 let car3d = null;
 // the 3D figure that moves for you: your car, or a walking person on foot and on transit (until you board)
 const riding = () => bySched() && !!window.gpsModes?.riding?.();
@@ -547,11 +547,15 @@ function drawPicker() {
 drawPicker();
 $('vehGrid').addEventListener('click', e => {
   const b = e.target.closest('button[data-v]'); if (!b) return;
-  S.vehicle = b.dataset.v; store.set('vehicle', S.vehicle);
+  store.set('vehicle', b.dataset.v); window.gpsSetVehicle(b.dataset.v);
+});
+/* Show another vehicle for a while (the truck and bus modes) without forgetting the person's own; with no id, back to their own. */
+window.gpsSetVehicle = id => {
+  S.vehicle = PICK.some(([k]) => k === id) ? id : store.get('vehicle', 'sport');
   if (use3d()) car3d.setKind(kind3d());
   drawMe(); updateHeadingMarker();
-  for (const x of $('vehGrid').children) x.setAttribute('aria-pressed', String(x === b));
-});
+  for (const x of $('vehGrid').children) x.setAttribute('aria-pressed', String(x.dataset.v === S.vehicle));
+};
 /* Headlights: on after sunset, or whenever the night map is showing. */
 function carLights() { car3d?.setDark?.(S.style === 'neon' || window.gpsWeather?.isDay?.() === false); }
 setInterval(carLights, 30e3);

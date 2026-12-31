@@ -4,6 +4,10 @@
    - models/concept.glb: Car Concept, Khronos glTF Sample Assets, by Eric Chadwick, CC BY 4.0 (from a CC0 model by Unity Fan).
    - models/gclass.glb: "Mercedes-Benz G-Class Free Download" by slowpoly (Sketchfab), CC BY 4.0.
    - models/jeep.glb: "JEEP COMPASS 2021" by fazt.3ds (Sketchfab), CC BY 4.0.
+   - models/pickup.glb: "The all new Isuzu D'Max 2021 Model." by mynameisjohn, models/citybus.glb: "Bus" by Mentailst,
+     models/schoolbus.glb: "School Bus" by Macaroniii, models/boxtruck.glb: "Light Commercial Truck '07" by DanielZhabotinsky,
+     models/bigtruck.glb: "Autotruck" by webuild, models/trailer.glb: "Truck Trailer" by cmitche1 (all Sketchfab, CC BY 4.0,
+     simplified, repainted, brand names removed; made by factory/gps-vehicles/build.mjs, in metres and mirrored for the map).
    - models/walker.glb: "X Bot" animated person (walk / run / idle) from mixamo.com, as shipped in the three.js examples.
      Shown when walking or taking transit, repainted glossy white with blue joints, animated by your real speed.
    - models/train.glb: "Amtrak Cities Sprinter" by Mavis_Ow (Sketchfab), CC BY 4.0, repainted in GPS OS black and gold.
@@ -29,6 +33,14 @@ const KINDS = {
   jeep:    { label: 'Jeep',     model: 'jeep', paint: 0xf4f4f2 },
   jeepblk: { label: 'Jeep Black', model: 'jeep', paint: 0x0a0b0d },
   jeepred: { label: 'Jeep Red', model: 'jeep', paint: 0x8e0a12 },
+  // px = size on screen (84 for a car): long vehicles are drawn longer, but not wider than their lane
+  pickup:  { label: 'Pickup',   model: 'pickup', paint: 0xf4f4f2, px: 98, flip: true },
+  pickupblk: { label: 'Pickup Black', model: 'pickup', paint: 0x0a0b0d, px: 98, flip: true },
+  pickupred: { label: 'Pickup Red', model: 'pickup', paint: 0x8e0a12, px: 98, flip: true },
+  bus:     { label: 'City bus', model: 'citybus', px: 165, flip: true },
+  school:  { label: 'School bus', model: 'schoolbus', px: 158, flip: true },
+  boxtruck: { label: 'Delivery', model: 'boxtruck', paint: 0xf2f3f4, px: 108, flip: true },
+  bigtruck: { label: 'Big truck', model: 'bigtruck', paint: 0x9c0812, px: 112, flip: true, tow: 'trailer' }, // pulls a trailer that follows it in the turns
   holo:    { label: 'Hologram', model: 'ferrari', holo: true },
   walker:  { label: 'Walker',   model: 'walker', person: true },
   train:   { label: 'Train',    model: 'railcar', ride: true }, // two driving cars and two cars between them, each on its own piece of track
@@ -121,8 +133,17 @@ const LAMPS = {
   ferrari: { head: [0.66, 0.62, 1.92], fsig: [0.92, 0.72, 1.6], tail: [0.66, 0.84, -2.14], rsig: [0.84, 0.84, -2.08] },
   concept: { head: [0.72, 0.82, 2.04], fsig: [0.86, 0.8, 1.9], tail: [0.55, 1.13, -2.02], rsig: [0.86, 1.13, -1.86] },
   gclass: { head: [0.7, 1.02, 2.4], fsig: [0.76, 1.3, 2.1], tail: [0.76, 0.76, -2.2], rsig: [0.78, 0.92, -2.2] },
-  jeep: { head: [0.7, 1.0, 2.05], fsig: [0.84, 0.92, 1.95], tail: [0.62, 1.12, -2.1], rsig: [0.82, 1.12, -2.0] }
+  jeep: { head: [0.7, 1.0, 2.05], fsig: [0.84, 0.92, 1.95], tail: [0.62, 1.12, -2.1], rsig: [0.82, 1.12, -2.0] },
+  pickup: { head: [0.72, 1.05, 2.62], fsig: [0.78, 0.76, 2.52], tail: [0.84, 1.18, -2.66], rsig: [0.84, 0.95, -2.66] },
+  citybus: { head: [0.87, 1.0, 6.02], fsig: [1.13, 1.0, 5.92], tail: [1.14, 0.92, -6.0], rsig: [1.14, 1.24, -6.0] },
+  schoolbus: { head: [0.88, 1.0, 5.32], fsig: [1.02, 1.12, 5.1], tail: [0.98, 1.6, -5.5], rsig: [0.76, 1.6, -5.5] },
+  boxtruck: { head: [0.85, 0.85, 3.36], fsig: [1.02, 0.86, 3.25], tail: [0.95, 0.66, -3.42], rsig: [0.72, 0.66, -3.42] },
+  bigtruck: { head: [0.83, 1.2, 3.86], fsig: [1.02, 1.2, 3.8] },
+  trailer: { tail: [1.05, 0.94, -5.52], rsig: [1.0, 1.33, -5.52] }
 };
+/* The big truck pulls its trailer by a pin on its back axles: where the pin is on the truck, and on the trailer how far
+   it stands from the middle and from the axles (metres). */
+const TOW = { pin: -2.5, own: 4.6, axle: 8.1 };
 /* The light the car throws on the road, painted once: two low beams that widen, melt together and fade out ahead,
    and a soft red pool behind the car, and the amber flash of a turn signal beside it. One flat picture each: next to nothing to draw, so it stays on at every speed level. */
 const BEAM = { w: 15, l: 25, y0: -0.6 }, POOL = { w: 4.2, l: 3.4 }, FLASH = 3.6;
@@ -159,7 +180,7 @@ function roadLights() {
 }
 const emissive = (c, i = 4) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i });
 
-function dress(base, kind, tail) {
+function dress(base, kind, tail, towed) {
   if (base.userData.ride) { // lamps only: white in front, red at the back of the last coach, brighter in the dark
     const car = base.clone(true), { length: L, width: W, model: m } = base.userData, two = [-1, 1]; car.userData = { ...base.userData };
     const lamp = (c, s, x, y, z, dark) => { const g = glow(c, s, x, y, z); if (dark) { g.userData.dark = 1; g.visible = false; } car.add(g); };
@@ -188,14 +209,24 @@ function dress(base, kind, tail) {
     const body = new THREE.MeshPhysicalMaterial({ color: k.paint ?? 0xf4f4f2, metalness: 0.6, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.04 });
     car.traverse(o => { if (o.isMesh && o.material && o.material.name === '00_-_BODY') o.material = body; });
   }
+  if (k.flip && k.paint != null) {
+    const body = new THREE.MeshPhysicalMaterial({ color: k.paint, metalness: 0.5, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.04, side: THREE.DoubleSide });
+    car.traverse(o => { if (o.isMesh && o.material && o.material.name === 'paint') o.material = body; });
+  }
   // realistic contact shadow under the car
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.42, L * 1.15), new THREE.MeshBasicMaterial({ map: ao(), blending: THREE.MultiplyBlending, toneMapped: false, transparent: true, premultipliedAlpha: true, depthWrite: false }));
   sh.rotation.x = -Math.PI / 2; sh.position.y = 0.01; sh.renderOrder = 2; car.add(sh);
+  if (towed) { // the trailer turns around its pin
+    const t = towed.clone(true), pin = new THREE.Group(), s2 = sh.clone(), Q = towed.userData;
+    s2.geometry = new THREE.PlaneGeometry(Q.width * 1.42, Q.length * 1.1); t.add(s2); t.position.z = -TOW.own; pin.position.z = TOW.pin; pin.add(t); car.add(pin);
+    car.userData.pin = pin; car.userData.box = t; car.userData.back = TOW.own + Q.length / 2; // from the pin to the rear doors
+  }
+  const rear = car.userData.box || car, bat = towed ? LAMPS.trailer : null; // who carries the rear lamps
   // lamps: small by day, brighter in the dark
-  const at = LAMPS[base.userData.model] || LAMPS.ferrari;
+  const at = { ...(LAMPS[base.userData.model] || LAMPS.ferrari), ...bat };
   for (const s of [-1, 1]) {
     car.add(glow(0xdcecff, 0.42, s * at.head[0], at.head[1], at.head[2]));
-    car.add(glow(0xff2a2a, 0.4, s * at.tail[0], at.tail[1], at.tail[2]));
+    rear.add(glow(0xff2a2a, 0.4, s * at.tail[0], at.tail[1], at.tail[2]));
   }
   const roofY = H * 0.86, roofZ = -0.75; // on the rear deck, behind the seats
   if (k.taxi) {
@@ -220,15 +251,15 @@ function dress(base, kind, tail) {
     }
     car.traverse(o => { if (o.isSprite) o.visible = false; });
   }
-  const lit = (o, key, v) => { o.userData[key] = v; o.visible = false; car.add(o); };
+  const lit = (o, key, v, on = car) => { o.userData[key] = v; o.visible = false; on.add(o); };
   for (const s of [-1, 1]) {
     lit(glow(0xeaf3ff, 0.8, s * at.head[0], at.head[1], at.head[2] + 0.05), 'dark', 1);
-    lit(glow(0xff1a14, 0.62, s * at.tail[0], at.tail[1], at.tail[2] - 0.05), 'dark', 1);
+    lit(glow(0xff1a14, 0.62, s * at.tail[0], at.tail[1], at.tail[2] - 0.05), 'dark', 1, rear);
     // turn signals, front and rear (the map mirrors the model: on screen +x is the car's right side): an amber lamp and its glow
-    for (const [p, z] of [[at.fsig, 0.04], [at.rsig, -0.04]]) {
+    for (const [p, z, on] of [[at.fsig, 0.04, car], [at.rsig, -0.04, rear]]) {
       const lamp = glow(0xff9500, 0.7, s * p[0], p[1], p[2] + z); lamp.material.blending = THREE.NormalBlending; lamp.renderOrder = 3;
-      lit(lamp, 'signal', s > 0 ? 'right' : 'left');
-      const halo = glow(0xff8a00, 1.9, s * p[0], p[1], p[2] + z); halo.renderOrder = 4; halo.material.depthTest = false; lit(halo, 'signal', s > 0 ? 'right' : 'left');
+      lit(lamp, 'signal', s > 0 ? 'right' : 'left', on);
+      const halo = glow(0xff8a00, 1.9, s * p[0], p[1], p[2] + z); halo.renderOrder = 4; halo.material.depthTest = false; lit(halo, 'signal', s > 0 ? 'right' : 'left', on);
     }
   }
   return car;
@@ -299,6 +330,15 @@ function create(map) {
     if (window.gpsTrain?.hidden && !(now - st.lowAt < 250)) { st.lowAt = now; st.low = window.gpsTrain.hidden(s.lng, s.lat, s.hdg, want, at); }
     st.row = cars; return at[0];
   }
+  /* The trailer of the big truck: its axles roll straight after the pin, like a real one, so it cuts the corner in a turn. */
+  function pull(s, scale, P) {
+    const k = 111320 * Math.cos(s.lat * Math.PI / 180), a = s.hdg * Math.PI / 180, pin = [s.lng + Math.sin(a) * TOW.pin * scale / k, s.lat + Math.cos(a) * TOW.pin * scale / 110540];
+    let q = st.axle && Math.atan2((pin[0] - st.axle[0]) * k, (pin[1] - st.axle[1]) * 110540), off = q == null ? 0 : ((q - a) * 180 / Math.PI % 360 + 540) % 360 - 180;
+    if (!st.axle || Math.hypot((pin[0] - st.axle[0]) * k, (pin[1] - st.axle[1]) * 110540) > 4 * TOW.axle * scale) off = 0; // just shown, or moved far away at once: straight behind
+    off = Math.max(-70, Math.min(70, off)); q = a + off * Math.PI / 180;
+    st.axle = [pin[0] - Math.sin(q) * TOW.axle * scale / k, pin[1] - Math.cos(q) * TOW.axle * scale / 110540];
+    P.pin.rotation.y = q - a; return q - a;
+  }
   /* Real trains passing by (trains.js): standing in the map like the houses, so houses hide them. Your own vehicle forgets all
      heights when it is drawn; theirs are written again after it (after = true), so the bridges, drawn last, cover only what is under them. */
   let far = null, farAsk = 0, blank = null;
@@ -338,7 +378,7 @@ function create(map) {
     alt += (rides ? 0 : window.gpsRoadLift || 0) + s.lift;
     const mpp = 78271.517 * Math.cos(s.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
     // a readable size when zoomed out; in the low driving view the car sits close to the eye, so it needs less
-    const px = rides === 'plane' ? 140 : rides ? 60 : map.getPitch() > 66 ? 72 : 84, scale = Math.max(1, (px * mpp) / car.userData.length);
+    const px = rides === 'plane' ? 140 : rides ? 60 : (KINDS[st.of]?.px || 84) * (map.getPitch() > 66 ? 72 / 84 : 1), scale = Math.max(1, (px * mpp) / car.userData.length);
     const P = car.userData, train = P.ride === 'train', head = train ? layTrain(s, scale) : null;
     if (!train) car.scale.set(-scale, scale, scale); // undo the mirror in getMatrixForModel so faces are not culled
     if (!train) car.rotation.y = -s.hdg * Math.PI / 180 + Math.PI;
@@ -347,6 +387,7 @@ function create(map) {
       car.rotation.order = 'YXZ'; car.rotation.x = -s.tip * Math.PI / 180; car.position.y = h + Math.abs(s.tip) * 0.06 * scale;
       for (const o of P.shades || []) { o.position.y = 0.02 - h / scale; o.material.opacity = o.userData.a * Math.max(0, 1 - h / 60); o.visible = o.material.opacity > 0.01 && Math.abs(s.tip) < 6; }
     }
+    const bend = P.pin ? pull(s, scale, P) : 0;
     const now = performance.now();
     if (P.person) {
       // idle when standing, walk, then run, blended by the real GPS speed; stride matches the speed
@@ -381,10 +422,11 @@ function create(map) {
       const [beam, red, front, rear, ring, mark] = road.children, dark = st.dark && !P.person, side = (st.signal === 'left' ? -1 : 1) * (P.width / 2 + 0.25), flash = !!st.signal && on && !P.person;
       // above the kerbs and medians, which stand up to 16 cm over the asphalt: any lower and they cut through the circle
       const high = Math.max(up == null ? 0.04 : 0.1, 0.3 / scale);
+      const end = (x, z) => { if (!P.pin) return [x, z - nose]; const c = Math.cos(bend), n = Math.sin(bend), b = z - P.back; return [x * c + b * n, TOW.pin - x * n + b * c]; }; // a spot at the very back, also behind a trailer that is turned
       const put = (m, show, x, z) => { m.visible = show; m.position.set(x, high + lean * z, z); m.rotation.x = -Math.PI / 2 - lean; };
-      put(beam, dark, 0, nose + BEAM.l / 2 + BEAM.y0); put(red, dark, 0, -nose - 0.3);
-      put(front, flash, side, nose - 0.5); put(rear, flash, side, 0.5 - nose); put(ring, true, 0, 0); put(mark, false, 0, 0);
-      ring.scale.set(P.length * (P.person ? 0.9 : 1.36), P.length * (P.person ? 0.9 : 1.36), 1); mark.scale.copy(ring.scale); ring.material.color.set(document.body.classList.contains('neon') ? 0xff7828 : 0x0a5cff);
+      put(beam, dark, 0, nose + BEAM.l / 2 + BEAM.y0); put(red, dark, ...end(0, -0.3));
+      put(front, flash, side, nose - 0.5); put(rear, flash, ...end(side, 0.5)); put(ring, true, 0, 0); put(mark, false, 0, 0);
+      const round = P.length * (P.person ? 0.9 : P.length > 9 ? 1.12 : 1.36); ring.scale.set(round, round, 1); // closer around a bus mark.scale.copy(ring.scale); ring.material.color.set(document.body.classList.contains('neon') ? 0xff7828 : 0x0a5cff);
       if (up == null) renderer.render(roadScene, camera); else onTop(now);
     } else st.ramp = null;
     renderer.clearDepth(); // your vehicle always stays visible, even beside tall buildings
@@ -413,7 +455,8 @@ function create(map) {
     if (car && st.of && sort(st.of) !== sort(st.kind)) { scene?.remove(car); car = null; st.car = null; } // a train is never shown as the car it was a moment ago
     const base = await loadModel(KINDS[st.kind].model);
     if (ticket !== want) return;
-    let next = dress(base, st.kind);
+    const tow = KINDS[st.kind].tow ? await loadModel(KINDS[st.kind].tow) : null; if (ticket !== want) return;
+    let next = dress(base, st.kind, false, tow); st.axle = null;
     if (st.kind === 'train') { // a driving car, two cars, and a driving car that looks back
       const mid = await loadModel('railcar-mid'); if (ticket !== want) return;
       const all = new THREE.Group(); all.userData = { ...next.userData }; all.add(next, dress(mid, 'train'), dress(mid, 'train'), dress(base, 'train', true)); next = all; st.lit = null;
@@ -436,17 +479,23 @@ function create(map) {
 }
 
 /* Pictures of each vehicle for the picker (used once to make models/thumbs/*.png). */
-async function thumbnails(size = 320) {
+async function thumbnails(size = 320, only) {
   const c = document.createElement('canvas'); c.width = size; c.height = Math.round(size * 0.75);
   const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: true, preserveDrawingBuffer: true });
   r.toneMapping = THREE.ACESFilmicToneMapping;
   const sc = new THREE.Scene(), pm = new THREE.PMREMGenerator(r);
   sc.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
   const out = {};
-  for (const k of Object.keys(KINDS).filter(k => !KINDS[k].person && !KINDS[k].ride)) {
-    const v = dress(await loadModel(KINDS[k].model), k), L = v.userData.length;
+  for (const k of Object.keys(KINDS).filter(k => !KINDS[k].person && !KINDS[k].ride && (!only || only.includes(k)))) {
+    const K = KINDS[k], v = dress(await loadModel(K.model), k, false, K.tow && await loadModel(K.tow)), L = v.userData.length;
+    if (K.flip) v.scale.x = -1; // made mirrored for the map
     const cam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 200);
     cam.position.set(L * 1.1, L * 0.62, L * 1.2); cam.lookAt(0, 0.45, 0);
+    if (K.flip) { // long and tall ones: fill the picture exactly
+      cam.updateMatrixWorld(true); v.updateMatrixWorld(true); const b = new THREE.Box2(), q = v3(); v.traverse(o => { const p = o.isMesh && o.geometry.attributes.position; if (p && !/Plane/.test(o.geometry.type)) for (let i = 0; i < p.count; i += 3) { q.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).project(cam); b.expandByPoint(q); } });
+      const c = b.getCenter(new THREE.Vector2()), z = b.getSize(new THREE.Vector2()), f = Math.min(1.84 / z.x, 1.84 / z.y);
+      cam.projectionMatrix.premultiply(new THREE.Matrix4().makeScale(f, f, 1).setPosition(-c.x * f, -c.y * f - (0.9 - z.y * f / 2) * 0.35, 0)); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    }
     sc.add(v); r.setClearColor(0x060a16, k === 'holo' ? 1 : 0); r.clear(); r.render(sc, cam); out[k] = c.toDataURL('image/png'); sc.remove(v);
   }
   r.dispose();
