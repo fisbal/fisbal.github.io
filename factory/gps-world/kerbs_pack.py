@@ -115,20 +115,21 @@ def neck(res): # a street that gets narrow and wide again within 35 m, or wide a
     for i, (P, L, R, sh, far) in res.items():
         if len(L) < 9: continue
         f = lambda a: ni.gaussian_filter1d(ni.grey_opening(ni.grey_closing(np.pad(a, 8, mode='edge'), 7), 5)[8:-8], 1, mode='nearest'); res[i] = P, f(L), f(R), sh, far
-def meet(res, G, C): # where a street goes on as another piece, or splits into its two directions, the kerb goes on without a step
+def meet(res, G, C, last=False): # last: with the finished edges, bigger steps too, eased out over 10 m for every metre; where a street goes on as another piece, or splits into its two directions, the kerb goes on without a step
     N = collections.defaultdict(list); n = 0
     for i in res:
         c = shapely.get_coordinates(G[i]); P = res[i][0]
         if len(P) < 6: continue
         for end in (0, 1): p = c[0] if end == 0 else c[-1]; q = shapely.get_coordinates(shapely.line_interpolate_point(G[i], min(18, G[i].length / 2) if end == 0 else max(G[i].length - 18, G[i].length / 2)))[0]; v = q - p; N[round(p[0], 1), round(p[1], 1)].append((i, end, v / max(np.hypot(*v), 1e-9)))
     def fix(i, end, right, want): # right: seen by someone walking away from the node
-        r = list(res[i]); k = 2 if right == (end == 0) else 1; a = r[k].copy(); m = min(7, len(a) - 1); w = np.linspace(1, 0, m + 1)[:-1]; e = a[0] if end == 0 else a[-1]
+        r = list(res[i]); k = 2 if right == (end == 0) else 1; a = r[k].copy(); m = min(max(7, int(2 * abs(want - (a[0] if end == 0 else a[-1])))) if last else 7, len(a) - 1); w = np.linspace(1, 0, m + 1)[:-1]; e = a[0] if end == 0 else a[-1]
         if end == 0: a[:m] += (want - e) * w
         else: a[-m:] += (want - e) * w[::-1]
         r[k] = a; res[i] = tuple(r)
     def edge(i, end, right): a = res[i][2 if right == (end == 0) else 1]; return a[0] if end == 0 else a[-1]
     def far(i, end): return res[i][4][0 if end == 0 else -1]
     for q in N.values():
+        if last: k = [b for b in q if C[b[0]] in CLS]; q = k if len(k) > 1 else q # a small side street changes nothing for the main one
         if len(q) < 2 or len(q) > 3 or len({C[i] for i, _, _ in q}) > 1 or any(far(i, e) for i, e, _ in q): continue
         for a in q:
             o = [b for b in q if b is not a]
@@ -137,6 +138,9 @@ def meet(res, G, C): # where a street goes on as another piece, or splits into i
             for right, b in ((True, o[-1]), (False, o[0])): # my right hand walking away is their left hand
                 e, f = edge(a[0], a[1], right), edge(b[0], b[1], not right)
                 if .15 < abs(e - f) < 4.5: m = (e + f) / 2; fix(a[0], a[1], right, m); fix(b[0], b[1], not right, m); n += 1
+                elif last and 4.5 <= abs(e - f) < 16: # one of them was cut short by bright paint: the one whose street further on agrees with the other one gives in
+                    g = lambda i, end, right: (lambda v: v[min(12, len(v) - 1)] if end == 0 else v[-1 - min(12, len(v) - 1)])(res[i][2 if right == (end == 0) else 1]); x = abs(g(a[0], a[1], right) - f) < 3; y = abs(g(b[0], b[1], not right) - e) < 3; m = f if x and not y else e if y and not x else max(e, f) if x else (e + f) / 2
+                    fix(a[0], a[1], right, m); fix(b[0], b[1], not right, m); n += 1
             break
     print(n, 'steps in the kerb gone where a street goes on as another piece')
 def houses(res, FL, out, name, T): # no street goes through a house: where a yard or a lot beside it was taken for street, the edge comes back in front of the wall, and eases out again along the street
@@ -242,6 +246,7 @@ if __name__ == '__main__':
             lab, q = ni.label(gg == 4)
             for r in ni.find_objects(lab):
                 if r[0].stop - r[0].start > 2: l = shapely.get_coordinates(shapely.simplify(shapely.LineString(res[i][0][r]), .15)); add.append((C[i], [[round(v, 5) for v in T.transform(*q, direction='INVERSE')] for q in l])); seen['4 lanes the map did not have, m'] += 5 * (r[0].stop - r[0].start)
+    meet(res, G, C, True)
     json.dump(add, open(f'{out}/{name}-lanes-add.json', 'w'))
     json.dump(odd, open(f'{out}/{name}-lanes.json', 'w')); print(len(odd), 'places where the lines say another number of lanes'); print(dict(seen))
     V = line_kind.limits(out, name, s); K = {} # one line, double or dashed
