@@ -1,6 +1,6 @@
 {
-  "name": "GPS OS",
-  "short_name": "GPS OS",
+  "name": "TruVoie OS",
+  "short_name": "TruVoie OS",
   "description": "Free, open-source GPS navigation for phone, tablet and PC.",
   "start_url": "./",
   "scope": "./",
