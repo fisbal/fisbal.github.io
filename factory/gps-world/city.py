@@ -216,8 +216,8 @@ if __name__ == '__main__':
     X, Y = zip(*[T.transform(a, b) for a in np.linspace(W, E, 20) for b in np.linspace(S_, N, 20)])
     J = [(x, y, at(x + 500, y + 500)) for x in range(int(min(X) // 1000) * 1000, int(max(X)), 1000) for y in range(int(min(Y) // 1000) * 1000, int(max(Y)), 1000)]
     H, TR, TA, UP = {}, [], [], {}
-    with ProcessPoolExecutor(8) as ex: moves(ex, J)
-    with ProcessPoolExecutor(8) as ex:
+    with ProcessPoolExecutor(int(os.environ.get('JOBS', 8))) as ex: moves(ex, J)
+    with ProcessPoolExecutor(int(os.environ.get('JOBS', 8))) as ex:
         for h, t, m in ex.map(job, J):
             for u, v in h.items():
                 if len(v) > 4: UP.setdefault(u, []).extend(v[4])
