@@ -45,11 +45,16 @@ function heard(from, f) {
 // many sentences cut short by the next one, a stop, or another app in front: how long is the page held up by one call?
 const HURRY = `new Promise(async(ok)=>{const nap=(t)=>new Promise(r=>setTimeout(r,t));let top=0,n=0;const at=(f)=>{const t=performance.now();f();top=Math.max(top,performance.now()-t);n++};
 for(let i=0;i<12;i++){at(()=>MBVoice.speak('In '+(100+i)+' metres, turn left onto Main Street.','en-US','f',1,1,1));await nap([0,40,150,400,900][i%5]);if(i%3===2)at(()=>MBVoice.stop())}ok(JSON.stringify({calls:n,longest:Math.round(top)}))})`;
-let bad = 0;
+let bad = 0; const refs = {}, heards = []; // the old app is heard first, and judged once the whole sentences are known
+function judge(v, k, how, x, e) {
+  const c = compare(x, refs[k]);
+  say(`${v} ${k} ${how}: ${JSON.stringify(c)} events ${e.map((z) => z[0][0] + (z[1] - e[0][1])).join(' ')}`);
+  if (v === 'new' && (c.fit < 0.9 || c.endMissing > 60 || c.startMissing > 60)) bad++;
+  if (c.fit < 0.95) for (const [n, y] of [['whole', refs[k]], ['heard', x]]) { const [a, b] = span(y), top = Math.max(...y); say(n + ' |' + y.slice(a, b + 1).map((z) => ' .:-=+*#%@'[Math.min(9, Math.round(z / top * 14))]).join('') + '|'); } // one sign = 10 ms
+}
 try {
   try { adb('root'); } catch {} await wait(3000); adb('wait-for-device');
-  const refs = {};
-  for (const [round, v] of ['new', 'base', 'new'].entries()) {
+  for (const [round, v] of ['base', 'new', 'new'].entries()) {
     adb('install', '-r', '-d', v + '.apk'); adb('shell', 'am', 'force-stop', PKG); for (const x of ['ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS']) try { adb('shell', 'pm', 'grant', PKG, 'android.permission.' + x); } catch {}
     adb('shell', 'cmd', 'media_session', 'volume', '--stream', '3', '--set', '12');
     adb('shell', 'am', 'start', '-n', `${PKG}/com.martinb.shell.MainActivity`);
@@ -60,20 +65,19 @@ try {
       await run(`gpsVoice.say(${JSON.stringify(T[k])},{turn:true});${how === 'followed' ? `setTimeout(()=>gpsVoice.say('Slow down.',{turn:false}),2500);` : ''}0`);
       await wait(how === 'followed' ? 13000 : 11000);
       const ev = await run('JSON.stringify(__t)');
-      if (!round && how === 'alone') { adb('pull', `/data/data/${PKG}/cache/voice.wav`, `ref-${k}.wav`); const r = wav(`ref-${k}.wav`); refs[k] = env(r.x, r.sr); }
+      if (round === 1 && how === 'alone') { adb('pull', `/data/data/${PKG}/cache/voice.wav`, `ref-${k}.wav`); const r = wav(`ref-${k}.wav`); refs[k] = env(r.x, r.sr); }
       const w = heard(from, f), top = w.x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
       if (top < 0.01) throw new Error(`nothing heard: ${size() - from} bytes at ${w.sr} Hz, top ${top}, ${fs.readdirSync('.')}`);
-      const heardE = env(w.x, w.sr), c = compare(heardE, refs[k]); const e = JSON.parse(ev), t = e.map((x) => x[0][0] + (x[1] - (e[0]?.[1] || 0))).join(' ');
-      say(`${k} ${how}: ${JSON.stringify(c)} events ${t}`);
-      if (v === 'new' && (c.fit < 0.9 || c.endMissing > 60 || c.startMissing > 60)) bad++;
-      if (c.fit < 0.95) for (const [n, x] of [['whole', refs[k]], ['heard', heardE]]) { const [a, b] = span(x); say(n + ' |' + x.slice(a, b + 1).map((z) => ' .:-=+*#%@'[Math.min(9, Math.round(z * 60))]).join('') + '|'); } // one sign = 10 ms
+      heards.push([v, k, how, env(w.x, w.sr), JSON.parse(ev)]);
     }
+    if (round) for (const h of heards.splice(0)) judge(...h);
+    await run(`MBKeepAlive.set(true,'Test','Test');0`); await wait(1500); // as on a trip: the page goes on behind another app
     for (let i = 0; i < 6; i++) {
       const h = run(HURRY); await wait(300); if (i % 2) adb('shell', 'am', 'start', '-a', 'android.settings.SETTINGS');
       const r = JSON.parse(await h); say(`hurry ${i}: ${JSON.stringify(r)}`); if (v === 'new' && r.longest > 1500) bad++;
       if (i % 2) adb('shell', 'am', 'start', '-n', `${PKG}/com.martinb.shell.MainActivity`); await wait(1500);
     }
-    await run('gpsVoice.stop();__t=[];0'); await wait(4000); await run(`gpsVoice.say('Turn left.',{turn:true});0`); await wait(5000);
+    await run('MBKeepAlive.set(false,'','');gpsVoice.stop();__t=[];0').catch((x) => say('keep: ' + x.message)); await wait(4000); await run(`gpsVoice.say('Turn left.',{turn:true});0`); await wait(5000);
     const last = await run('JSON.stringify(__t.map((x)=>x[0]))'); say('after the hurry: ' + last); if (v === 'new' && last !== '["start","done"]') bad++;
   }
   if (!Object.values(refs).length) bad++;
