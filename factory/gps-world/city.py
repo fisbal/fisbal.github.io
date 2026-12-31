@@ -31,6 +31,8 @@ def fetch(): # what Overture knows, kept in the work folder
     for name, k, f, cols in (('b', 'theme=buildings/type=building/', None, ['id', 'height', 'min_height', 'num_floors', 'has_parts', 'is_underground', 'sources', 'geometry']),
                              ('p', 'theme=buildings/type=building_part/', None, ['building_id', 'height', 'min_height', 'num_floors', 'is_underground', 'geometry']),
                              ('s', 'theme=transportation/type=segment/', F('class').isin(list(HALF)), ['class', 'road_flags', 'geometry']),
+                             ('o', 'theme=transportation/type=segment/', F('class').isin(list(HALF)), ['access_restrictions', 'geometry']),
+                             ('v', 'theme=transportation/type=segment/', F('class').isin(list(HALF)), ['speed_limits', 'geometry']),
                              ('a', 'theme=addresses/type=address/', None, ['number', 'geometry']),
                              ('w', 'theme=base/type=water/', F('subtype').isin(['river', 'lake', 'stream', 'canal', 'reservoir', 'ocean', 'pond', 'water', 'human_made']), ['subtype', 'geometry']),
                              ('l', 'theme=base/type=infrastructure/', F('class') == 'parking', ['class', 'geometry']),
@@ -96,6 +98,11 @@ def load():
     B = np.concatenate([moved(proj(geo(b))), proj(geo(p))]) if p.num_rows else moved(proj(geo(b))); S = proj(geo(s))
     s = s.to_pydict(); BR = bridges(S, s['road_flags']); D = np.array([q.buffer(HALF[s['class'][i]] + 6) for i, q in BR]) if BR else np.array([], object)
     lots = proj(geo(pq.read_table(f'{OUT}/{NAME}-l.parquet'))); lots = lots[shapely.area(lots) > 0]; m = mapped()[0]; return B, shapely.STRtree(B), S, s['class'], shapely.STRtree(S), lots, shapely.STRtree(lots), np.c_[T.transform(m[:, 0], m[:, 1])] if len(m) else m, D, shapely.STRtree(D)
+ISLE = None
+def load_isles(): # kerbs_isles.py finds them later: run city.py again after it
+    global ISLE; f = os.path.join(os.path.dirname(os.path.abspath(__file__)), f'../../gps-os/world/city/{NAME}.isles.json'); g = []
+    for q in json.load(open(f)) if os.path.exists(f) else []: c = np.cumsum(np.array(q[1:]).reshape(-1, 2), 0) / 1e6; g.append(shapely.buffer(shapely.make_valid(shapely.Polygon(np.c_[T.transform(c[:, 0], c[:, 1])])), -.3))
+    ISLE = np.array(g, object), shapely.STRtree(g)
 def disk(r): y, x = np.mgrid[-r:r + 1, -r:r + 1]; return x * x + y * y <= r * r + 1
 def ring(r): y, x = np.mgrid[-r:r + 1, -r:r + 1]; a = np.nonzero(abs(np.hypot(x, y) - r) <= .5); return a[0] - r, a[1] - r
 RINGS = [ring(r) for r in range(1, 8)]
@@ -148,6 +155,8 @@ def survey(x0, y0, size, k, B, BT, S, C, ST, LT, LTT, M, D, DT, pad=20): # one s
         road = rasterize(((S[i].buffer(HALF[C[i]], cap_style='flat'), 1) for i in si), out_shape=sh, transform=tr, dtype='u1')
         di = DT.query(q); road = np.maximum(road, rasterize(((D[i], 1) for i in di), out_shape=sh, transform=tr, dtype='u1')) if len(di) else road
         near = rasterize(((S[i].buffer(45), 1) for i in si), out_shape=sh, transform=tr, dtype='u1')
+    if ISLE is None: load_isles()
+    for i in ISLE[1].query(q): road[rasterize([(ISLE[0][i], 1)], out_shape=sh, transform=tr, dtype='u1') > 0] = 0 # trees do stand on the middle strip of a divided street
     bm = ni.binary_dilation(ids > 0); hh = np.clip(h, 0, 45); c = np.where(bm, 0, hh); s = ni.gaussian_filter(c, 0.9)
     top = s >= np.where(s > 13, ni.maximum_filter(s, footprint=disk(3)), ni.maximum_filter(s, footprint=disk(2)))
     m = np.flatnonzero((M[:, 0] >= x0) & (M[:, 0] < x0 + size) & (M[:, 1] >= y0) & (M[:, 1] < y0 + size)) if len(M) else np.zeros(0, int)
@@ -294,5 +303,5 @@ if __name__ == '__main__':
     d = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../gps-os/world/city'); os.makedirs(d, exist_ok=True)
     f = f'{d}/{NAME}.pack'; open(f, 'wb').write(b'GCT1' + struct.pack('<I', len(head)) + b''.join(head) + b''.join(body))
     idx = json.load(open(f'{d}/index.json')) if os.path.exists(f'{d}/index.json') else {}
-    idx[NAME] = [x0, y0, x1, y1, time.strftime('%Y%m%d')]; json.dump(idx, open(f'{d}/index.json', 'w'), indent=1)
+    idx[NAME] = [x0, y0, x1, y1, time.strftime('%Y%m%d'), *idx.get(NAME, [])[5:]]; json.dump(idx, open(f'{d}/index.json', 'w'), indent=1)
     print(len(head), 'squares; buildings', round(sb / 1e6, 2), 'MB, trees', round(st_ / 1e6, 2), 'MB', round(time.time() - t0), 's')

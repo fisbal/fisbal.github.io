@@ -80,8 +80,9 @@ function at(p, dx, dy, cls, one, ramp) {
     } }
   way = way || def(cls, one, ramp); if (!way) return null;
   // the asphalt measured from the air (kerbs.js): roads3d.js moves the street there, and narrows lanes that would not fit
-  const real = window.gpsKerbs?.at(p, dx / L, dy / L);
-  if (real) { const seen = real.w > 2 && !way.unknown && way.n > 1, off = seen ? -real.m : (real.r - real.l) / 2, w = real.l + real.r - 0.3, k = seen ? real.w / way.lw : way.unknown || w >= way.W ? 1 : Math.max(0.8, w / way.W), l = lay(k !== 1 ? { ...way, lw: way.lw * k, W: way.W * k } : way, back); return l && { ...l, left: l.left + off }; }
+  const real = window.gpsKerbs?.at(p, dx / L, dy / L, /^(motorway|trunk|primary|secondary|tertiary)$/.test(cls) ? one ? 'one' : 'two' : null);
+  if (real) { const seen = real.w > 2 && !way.unknown && way.n > 1, off = seen || real.w === 2 ? -real.m : (real.r - real.l) / 2, w = real.l + real.r - 0.3, k = seen ? real.w / way.lw : way.unknown || w >= way.W ? 1 : Math.max(0.8, w / way.W), l = lay(k !== 1 ? { ...way, lw: way.lw * k, W: way.W * k } : way, back); if (!l) return l; if ((seen || real.w === 2) && !one && !way.odd && !way.single) return { ...l, left: off + way.m * l.lw / 2 }; // from the painted middle line
+    return { ...l, left: l.left + off }; }
   // the two directions drawn too close together: roads3d.js (apart) moves each one to its own side, by this much
   const away = one ? apart(p, dx / L, dy / L, way, k, ky) : 0;
   if (away) return { left: away - way.W / 2, n: way.f || way.n, lw: way.lw, turns: way.tf };
