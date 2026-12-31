@@ -59,9 +59,13 @@ function settle() { // the track or the runway comes with its piece of map: aske
 function fix(p) {
   if (!active()) { if (D.mode) { D.mode = null; reset(); D.mode = null; } return false; }
   if (D.mode !== S.mode) reset();
+  if (S.mode === 'plane' && S.pos.spd == null && !S.pos.est) { // some phones give no speed in a plane: from one position to the next
+    const o = D.was, dt = o ? (S.pos.t - o.t) / 1000 : 0; if (!o || dt > 300) D.was = { p, t: S.pos.t }; else if (dt >= 2) { const m = dist(o.p, p); D.vv = m / dt < 400 && m > (S.pos.acc || 0) ? m / dt : 0; if (D.vv > 5) S.heading = D.hh = brgOf(o.p, p); D.was = { p, t: S.pos.t }; }
+    S.pos.spd = D.vv || 0; if (D.vv > 5) S.pos.hdg = D.hh; }
   const v = S.pos.spd || 0, h = S.pos.hdg, now = Date.now();
   if (D.go) {
-    if (S.mode === 'plane') { D.slow = v < 25 ? D.slow + 1 : 0; if (D.slow < 10) return false; }
+    if (S.mode === 'plane') { if (W?.B && v > 45) { const o = W.last; W.last = { t: now, left: Math.round(globe(p, W.B.at)), v: Math.round(v) }; if (!o || now - (W.kept || 0) > 30000) { W.kept = now; keep(); } }
+      D.slow = v < 25 ? D.slow + 1 : 0; if (D.slow < 10) return false; }
     else { if (gpsTrain.path) { D.rail = now; return false; } if (now - D.rail < (v > 5 ? Math.min(180e3, D.rail - D.since) : 0) + 10e3) return false; }
     const m = S.mode; reset(); D.mode = m; // got off
   }
@@ -123,6 +127,12 @@ let W = store.get(), fresh = !!W, busy = false; if (W && !(Date.now() < W.till &
 if (W) { W.seen = 0; W.calm = 0; W.line = false; }
 const keep = () => store.set(W), drop = () => { if (W?.line && !S.route) gpsModes.clear(); W = null; going = null; store.set(null); };
 const globe = (a, b) => { const r = Math.PI / 180, h = Math.sin((b[1] - a[1]) * r / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin((b[0] - a[0]) * r / 2) ** 2; return 12742e3 * Math.asin(Math.min(1, Math.sqrt(h))); }; // the long way over the sea
+// no satellite in the cabin: where the flight should be by now
+function guessed() { const l = W?.last; if (!l || W.stage !== 'wait' || Date.now() - l.t > 6 * 3600e3) return null; const left = Math.max(0, l.left - Math.max(l.v, l.left > 300e3 ? 200 : 60) * (Date.now() - l.t) / 1000); return left < 5000 ? 0 : left; }
+const near5 = m => (m >= 20e3 ? Math.round(m / 1e4) * 10 : Math.round(m / 1000)) + ' km';
+const window5 = () => L('No GPS: move closer to the window', 'Sans GPS : approchez-vous du hublot');
+// freedrive.js, when no position came yet since the app was opened
+const blind = () => { const g = guessed(); return g == null ? null : [g ? '≈ ' + near5(g) + L(' to ', ' jusqu’à ') + W.B.city : L('Almost at ', 'Presque à ') + W.B.city, window5()]; };
 const port = x => ({ n: x.a.name, city: `${(x.a.city || x.a.name).replace(/ \(.*/, '')} (${x.a.iata})`, iata: x.a.iata, at: [x.a.lng, x.a.lat] });
 // app.js: Start was pressed. true: it is a flight, taken care of here
 function board() {
@@ -133,7 +143,7 @@ function board() {
   if (r?.trip?.kind !== 'plane' || !f) return false;
   let dest; try { dest = JSON.parse(JSON.stringify(r.dest)); } catch { dest = { lng: r.dest.lng, lat: r.dest.lat, name: r.dest.name }; }
   const A = port(f.A), B = port(f.B); A.door = f.doorA || null; A.to = A.door || A.at;
-  W = { stage: 'new', A, B, dest, fly: f.fly, till: Date.now() + f.total * 1000 + 12 * 3600e3, seen: Date.now(), calm: 0 }; fresh = false; keep();
+  W = { stage: 'new', A, B, dest, way: f.way, fly: f.fly, till: Date.now() + f.total * 1000 + 12 * 3600e3, seen: Date.now(), calm: 0 }; fresh = false; keep();
   if (S.pos) begin(); else window.gpsFree.start('plane'); // it asks for the position
   return true;
 }
@@ -157,16 +167,17 @@ function wait() { W.stage = 'wait'; W.seen = Date.now(); W.n = 0; keep(); if (W.
 async function land() { // the way from the airport to the real destination, with its Start button; no signal yet: tried again
   const w = W, d = w.dest; w.tried = Date.now(); window.gpsFree.stop(); if (S.route) window.gpsEndRoute();
   window.gpsSetMode(dist(me(), [d.lng, d.lat]) < 1000 ? 'foot' : 'car'); await window.gpsRouteTo(d);
-  if (W !== w) return; if (S.route) { drop(); const t = L(`Welcome to ${w.B.city.replace(/ \(.*/, '')}. Press Start when you are ready to go.`, `Bienvenue à ${w.B.city.replace(/ \(.*/, '')}. Touchez Départ quand vous êtes prêt.`); window.gpsToast(t, 9000); window.gpsSay?.(t); } else keep();
+  if (W !== w) return; if (S.route) { drop(); const t = L(`Welcome to ${w.B.city.replace(/ \(.*/, '')}. Press Start when you are ready to go.`, `Bienvenue à ${w.B.city.replace(/ \(.*/, '')}. Touchez Départ quand vous êtes prêt.`); window.gpsToast(t, 9000); window.gpsSay?.(t); } else { keep(); setTimeout(() => window.gpsToast(L('No way to your destination without internet yet. It comes as soon as there is a signal.', 'Pas encore d’itinéraire sans Internet. Il arrive dès qu’il y a du signal.'), 8000), 5600); }
 }
 setInterval(async () => {
-  if (!W || busy) return; const now = Date.now(), p = me(); if (now > W.till) return drop(); if (!p) return;
+  if (!W || busy) return; const now = Date.now(), p = me(); if (now > W.till) return drop();
+  if (!p) { if (W.stage === 'wait' && W.last && fresh && !S.free && !S.nav && !S.route && performance.now() > 9000) { fresh = false; W.seen = now; window.gpsFree.start('plane'); } return; }
   if (W.stage === 'new') return begin();
   const v = S.pos.spd || 0, b = W.B ? dist(p, W.B.at) : 1e9, to = S.route?.dest, mine = to && (dist(W.A.to, [to.lng, to.lat]) <= 60 || to.pk && dist(W.A.to, [to.pk.lng, to.pk.lat]) <= 60);
   if (S.route && !mine) return drop(); // another trip was chosen
   // landed: standing still at the other airport. Also right after the phone was off for the whole flight
   if (W.stage !== 'land') { W.calm = b < 8000 && b < dist(p, W.A.at) && v < 2 && !S.nav ? W.calm + 1 : 0; if (W.calm >= 8) { W.stage = 'land'; W.tried = 0; keep(); } }
-  if (W.stage === 'land') { if (now - (W.tried || 0) > 20000) { busy = true; try { await land(); } finally { busy = false; } } return; }
+  if (W.stage === 'land') { if (now - (W.tried || 0) > 20000 && (!(W.n > 1) || navigator.onLine)) { W.n = (W.n || 0) + 1; busy = true; try { await land(); } finally { busy = false; } } return; }
   if (W.it && W.stage === 'wait' && !S.route && !S.nav) { if (now - (W.tried || 0) > 15000 && now - (W.seen || 0) > 1500) { W.n ||= 0; busy = true; try { await ride(); } finally { busy = false; } } return; }
   const air = !W.it && S.free && S.mode === 'plane';
   if (air && !W.line) { W.line = true; gpsModes.flightLine(W.A, W.B); } else if (!air && W.line) { W.line = false; if (!S.route) gpsModes.clear(); }
@@ -174,9 +185,21 @@ setInterval(async () => {
   if (S.nav || S.route || S.free && !W.it || now < (W.hold || 0) || S.place || window.gpsFree.state.resume) { W.seen = now; fresh = false; return; }
   W.seen ||= now; const idle = now - W.seen;
   if (fresh && W.stage === 'go' && idle < 25000 && !/^(null)?$/.test(localStorage.getItem('gpsos.trip') || '')) return; // app.js is bringing the drive back
-  if (fresh && (W.stage === 'wait' || dist(p, W.A.at) < 5000 || idle > 45000)) { if (idle > 2500) { fresh = false; if (W.stage === 'wait' || dist(p, W.A.at) < 5000) wait(); else drop(); } } // the app was opened again
+  if (fresh && (W.stage === 'wait' || dist(p, W.A.at) < 5000 || !W.it && v > 60 || idle > 45000)) { if (idle > 2500) { fresh = false; if (W.stage === 'wait' || dist(p, W.A.at) < 5000 || !W.it && v > 60) wait(); else drop(); } } // the app was opened again
   else if (!fresh && idle > 6000) drop(); // you ended it
 }, 1000);
+
+/* ---------- a bus or train trip under way comes back when the app is opened again ---------- */
+{ const KEY = 'gpsos.ride', put = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch {} };
+  let old = null, on = null, since = performance.now(); try { old = JSON.parse(localStorage.getItem(KEY)); } catch {} if (old && !(Date.now() < old.till && old.it?.legs && old.dest)) { old = null; put(null); }
+  setInterval(() => {
+    const t = S.nav && S.route?.trip?.kind === 'transit' ? S.route.trip : null;
+    if (t) { old = null; if (on !== t) { on = t; put({ it: { ...t.it, st: null }, dest: { ...S.route.dest }, mode: S.mode, till: +new Date(t.it.endTime) + 2 * 3600e3 }); } return; }
+    if (on && !S.nav) { on = null; put(null); return; } // ended, or arrived
+    if (!old || W || !S.pos && performance.now() - since < 10000) return; const o = old; old = null; if (S.nav || S.route || S.place || S.free && S.mode !== 'train' && (S.pos?.spd || 0) < 1) { put(null); return; }
+    window.gpsFree.stop(); window.gpsSetMode(o.mode); const k = gpsModes.resume(o.it, o.dest); if (!k) return put(null);
+    window.gpsToast(L('Your trip goes on', 'Votre trajet continue'), 3000); $('btnGo').click(); S.stepIdx = k; window.showStep?.();
+  }, 2000); }
 
 /* ---------- the card (freedrive.js calls it) ---------- */
 const box = $('trainStops') || document.body, set = (id, t) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
@@ -185,6 +208,8 @@ let chips = [];
 function card(p) { // true: the card is written
   if (!active()) return false; const plane = S.mode === 'plane';
   if (D.go) { if (!plane) return false;
+    const lost = W && (S.pos.est || performance.now() - S.fixAt > 25000) ? guessed() : null;
+    if (lost != null) { const [a, b] = blind(); set('freeRoad', a); set('freeNext', b); $('freeNext').hidden = false; $('freeTown').hidden = $('freeRef').hidden = true; box.hidden = true; return 'live'; }
     if (W) { const left = globe(p, W.B.at), v = S.pos.spd || 0, t = new Date(Date.now() + (left / (v > 100 ? v : 230) + 600) * 1000);
       set('freeRoad', fmt(left) + L(' to ', ' jusqu’à ') + W.B.city); set('freeNext', L('Lands about ', 'Atterrit vers ') + t.toLocaleTimeString(L('en-CA', 'fr-CA'), { hour: 'numeric', minute: '2-digit' })); $('freeNext').hidden = false; $('freeTown').hidden = $('freeRef').hidden = true; box.hidden = true; return 'live'; }
     const a = D.air; if (!D.airT || Date.now() - D.airT > 20000) { D.airT = Date.now(); around('plane', p).then(l => { D.air = l[0] || null; }).catch(() => {}); }
@@ -199,6 +224,7 @@ function card(p) { // true: the card is written
   $('freeArrow').firstElementChild.style.transform = `rotate(${Math.round((there ? s.brg : brgOf(p, s.at)) - map.getBearing())}deg)`;
   if (D.times && (dist(D.times.p, p) > 400 || (there !== D.times.d < near() && !(there && s.door)))) times();
   const T = D.times, l = []; for (const how of ways()) l.push({ how, i: how === 'foot' ? '🚶' : '🚗', n: how === 'foot' ? L('Walk there', 'Y aller à pied') : L('Drive there', 'Y aller en auto'), t: (T.est ? '≈ ' : '') + mins(T[how]) });
+  const sv = plane && W?.way && window.gpsWorld?.way?.state(W.way); if (sv && !sv.ok && navigator.onLine) l.push({ save: true, i: '💾', n: L('Save for the flight', 'Enregistrer pour le vol'), t: sv.going ? sv.pct + ' %' : sv.mb + L(' MB', ' Mo') });
   if (plane && W && window.gpsShow?.can()) l.push({ show: true, i: '🛫', n: L('Take off', 'Décoller'), t: '' });
   l.push({ find: true, i: '🔍', n: W ? L('Another destination', 'Une autre destination') : L('Choose a destination', 'Choisir une destination'), t: '' });
   let n = 0; for (const x of [...D.list].sort((a, b) => a.d - b.d)) { if (x.n === s.n || n >= 3 || x.d > (plane ? 150e3 : 60e3)) continue; n++; l.push({ x, i: plane ? '✈️' : '🚉', n: x.n, t: fmt(dist(p, x.at)) }); }
@@ -210,7 +236,7 @@ function card(p) { // true: the card is written
 }
 box.addEventListener('click', e => { // before train.js, whose chips are the wake-up
   if (!at()) return; e.stopImmediatePropagation(); const b = e.target.closest('button'), c = b && chips[[...box.children].indexOf(b)]; if (!c) return;
-  if (c.show) window.gpsShow.start(); else if (c.how) leave(c.how); else if (c.find) $('freeFind').click(); else if (c.x) { D.hand = true; D.spot = null; D.times = null; D.t0 = 0; D.next = c.x; D.sig = ''; settle(); window.gpsFree.tick(true); }
+  if (c.save) { window.gpsWorld.way.save(); D.sig = ''; } else if (c.show) window.gpsShow.start(); else if (c.how) leave(c.how); else if (c.find) $('freeFind').click(); else if (c.x) { D.hand = true; D.spot = null; D.times = null; D.t0 = 0; D.next = c.x; D.sig = ''; settle(); window.gpsFree.tick(true); }
 }, true);
 
 /* ---------- runways and taxiways up close: their usual real width (45 m and 18 m) and the dashed middle line ---------- */
@@ -230,5 +256,5 @@ async function starts(p) {
   return l.filter(x => x.d < l[0].d * 3 + 5000).map(x => ({ name: title(x.n, 'train'), at: x.at, d: x.d, how: x.d < 1500 ? 'foot' : 'car', secs: guess(x.d, x.d < 1500) }));
 }
 const door = async iata => { const t = (await stations()).t?.[iata]; return t ? t.map(v => v / 1e5) : null; };
-window.gpsDepot = { at, fix, card, arrived, reset, around, board, door, after: () => W?.stage !== 'go' ? '' : W.it ? `🚆 ${L('then', 'puis')} ${W.say}` : `✈ ${L('then', 'puis')} ${W.A.iata} → ${W.B.iata}`, starts, get flight() { return W; }, get state() { return D; }, get going() { return going; } };
+window.gpsDepot = { at, fix, card, arrived, reset, around, board, blind, door, after: () => W?.stage !== 'go' ? '' : W.it ? `🚆 ${L('then', 'puis')} ${W.say}` : `✈ ${L('then', 'puis')} ${W.A.iata} → ${W.B.iata}`, starts, get flight() { return W; }, get state() { return D; }, get going() { return going; } };
 })();

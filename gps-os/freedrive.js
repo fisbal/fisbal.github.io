@@ -172,7 +172,7 @@ function tick(force) {
   const now = performance.now(); if (!force && now - F.t < 450) return; F.t = now;
   for (const b of $('freeMode').children) { const on = String(b.dataset.free === S.mode); if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on); }
   const mins = Math.floor((Date.now() - F.from) / 60000);
-  if (!S.pos) { set('freeRoad', L('Finding you…', 'Recherche de votre position…')); set('freeTown', L('Go near a window or outside', 'Approchez-vous d’une fenêtre ou sortez')); size(); return; }
+  if (!S.pos) { const g = S.mode === 'plane' && window.gpsDepot?.blind(); set('freeRoad', g ? g[0] : L('Finding you…', 'Recherche de votre position…')); set('freeTown', g ? g[1] : L('Go near a window or outside', 'Approchez-vous d’une fenêtre ou sortez')); $('freeTown').hidden = false; size(); return; }
   const raw = S.raw ? [S.raw.lng, S.raw.lat] : [S.pos.lng, S.pos.lat], me = [S.pos.lng, S.pos.lat];
   // distance of this outing: only while really moving, so a parked phone adds nothing
   if (F.prev) { const d = dist(F.prev, raw); if (d > 400) F.prev = raw; else if ((S.pos.spd ?? 1) > 0.5 && d > Math.min(25, Math.max(10, (S.pos.acc || 5) * 1.6))) { F.km += d; F.prev = raw; } } else F.prev = raw;
