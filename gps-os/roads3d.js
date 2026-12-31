@@ -1002,6 +1002,10 @@ function ENGINE() {
         const p = a.end > 0 ? a.s.s[0] : a.s.s[a.s.s.length - 1], h = endW(a) + 1, q = (f, r) => [p[0] - u[0] * f - u[1] * r, p[1] - u[1] * f + u[0] * r]; // the round end goes
         a.s.strip = diff(a.s.strip, union([P([q(0.1, -h), q(h, -h), q(h, h), q(0.1, h)])]));
       }
+      // the two directions leave their street at an angle: between the square ends a notch and a small bump stayed in the kerb
+      if (LG && !through.length && ends.length > 2 && ends.filter(e => !e.s.one).length === 1) { const a = ends.find(e => !e.s.one), u = outDir(a), o = ends.filter(e => e !== a && e.s.one && !e.s.ramp && (v => u[0] * v[0] + u[1] * v[1] < -0.82)(outDir(e)));
+        if (o.length === 2) { const p = a.end > 0 ? a.s.s[0] : a.s.s[a.s.s.length - 1], disc = r => { const c = []; for (let k = 0; k < 32; k++) c.push([p[0] + Math.cos(k * Math.PI / 16) * r, p[1] + Math.sin(k * Math.PI / 16) * r]); return [ccw(P(c))]; }, w = endW(a);
+          const U = inter(union([a, ...o].flatMap(e => e.s.strip)), disc(w + 22)); a.s.strip = union(a.s.strip.concat(inter(offClosed(offClosed(U, 12), -12), disc(w + 6)))); } }
     }
   }
 
@@ -1077,6 +1081,8 @@ function ENGINE() {
     }
     if (open.length) { M = diff(M, open); A = slim(union(A.concat(open))); }
     M = M.filter(r => Math.abs(C.Clipper.Area(r)) > 4 * SC * SC); // drop slivers
+    // a crumb of median alone on the asphalt, where the two directions almost touch: asphalt too
+    { const crumb = M.filter(r => Math.abs(C.Clipper.Area(r)) < 30 * SC * SC && C.Clipper.Area(r) > 0 && diff(offClosed([r], 0.3), A.concat([r])).reduce((t, q) => t + C.Clipper.Area(q), 0) < 0.6 * SC * SC); if (crumb.length) { M = M.filter(r => !crumb.includes(r)); A = slim(union(A.concat(crumb))); } }
     let SA = slim(inter(union(A.concat(M)), disc)), LOT = [];
     // parking lots (lots.js): one paved surface, so its lanes have no kerbs of their own. A strip of ground stays between a
     // lot and the street, except where a lane goes through and where the stalls lie along the street itself
