@@ -226,9 +226,11 @@ if __name__ == '__main__':
             if main: at = shapely.line_locate_point(G[i], shapely.points(P)); br = bridge(G[i], at, FL[i]); u = head(G[i], at); m = np.array([count(LN, P[k], u[k], 2) if k % 4 == 0 else (0, 0) for k in range(len(P))]); m = m[np.arange(len(P)) // 4 * 4]
             ch_.append((P[::-1], R[::-1], L[::-1], far[::-1], m[::-1, 0], -m[::-1, 1], br[::-1]) if back else (P, L, R, far, m[:, 0], m[:, 1], br))
         J.append((ch, tuple(np.concatenate([q[k] for q in ch_]) for k in range(7)), main, ONE[ch[0][0]]))
+    FOUR = {'quebec'} # where four lanes the map does not have may be read from the paint. Not in Montréal: 12 of 12 looked at from above were two lanes with a line beside the parked cars or the bikes
     J.sort(key=lambda j: (j[1][0][0, 0] // 1000, j[1][0][0, 1] // 1000)); odd = []; seen = collections.Counter()
     f = f'{out}/{name}-kerbs.paint'; Y = pickle.load(open(f, 'rb')) if 'curve' in sys.argv else kerbs_lines.run([(q[1][0], q[1][1], q[1][2], q[1][3], q[2], q[1][4], q[3]) for q in J], f'{out}/{name}-kerbs'); pickle.dump(Y, open(f, 'wb'))
     for (ch, (P, L, R, far, m, fb, br), main, one), (c, w, o, old, got) in zip(J, Y):
+        if name not in FOUR: got = got * 0
         for k, a, b, sc, wd in o: q = T.transform(*P[k], direction='INVERSE'); odd.append((round(q[0], 6), round(q[1], 6), C[ch[0][0]], a, b, sc, wd))
         T_ = (L - R) / 2 + np.where(w >= 2, c, 0); gone = far | old
         if main: T_, L, R, gone, w = straight(P, L, R, far, c, w, np.where(got > 0, got, m), one, fb, old, br); seen['filled in, m'] += int(5 * ((far | old) & ~gone).sum())

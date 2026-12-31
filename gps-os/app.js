@@ -35,7 +35,7 @@ const S = {
   terrain: store.get('terrain', true),
   buildings: store.get('buildings', true),
   voice: store.get('voice', true),
-  mode: store.get('mode', 'car'),
+  mode: store.get('mode', 'car') === 'bike' ? 'bike' : 'car', // the app opens with your car: after one look at Train, Plane or Walk, a walking person stood there instead at every opening (Martin, 2026-12-31). A saved trip brings its own mode back (resumeTrip)
   vehicle: (v => (['dot', 'sport', 'black', 'pearl', 'blue', 'taxi', 'police', 'concept', 'gclass', 'jeep', 'jeepblk', 'jeepred', 'holo'].includes(v) ? v : v === 'bike' ? 'dot' : v === 'suv' ? 'gclass' : 'sport'))(store.get('vehicle', 'sport')),
   pos: null, heading: null, follow: false, watch: null, northUp: store.get('northUp', false),
   place: null, route: null, nav: false, stepIdx: 0, offCount: 0, lastReroute: 0, spoken: {},
