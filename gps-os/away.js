@@ -24,7 +24,7 @@
     else if (want && now - stirred > STIR) { stirred = now; try { window.gpsVoice.stir(); } catch {} }
     if (want === on && (why === was || document.hidden)) return;
     on = want; was = why;
-    try { B.set(on, 'GPS OS', !on ? '' : why === 'car' ? gpsL('This phone tells where the car is. Touch to see or stop.', 'Ce téléphone dit où est l’auto. Touchez pour voir ou arrêter.') : why === 'own' ? gpsL('Watching over your parked car.', 'Surveille votre auto stationnée.') : gpsL('Guiding you. Touch to come back to the map.', 'Guidage en cours. Touchez pour revenir à la carte.')); } catch {}
+    try { B.set(on, 'Kelali', !on ? '' : why === 'car' ? gpsL('This phone tells where the car is. Touch to see or stop.', 'Ce téléphone dit où est l’auto. Touchez pour voir ou arrêter.') : why === 'own' ? gpsL('Watching over your parked car.', 'Surveille votre auto stationnée.') : gpsL('Guiding you. Touch to come back to the map.', 'Guidage en cours. Touchez pour revenir à la carte.')); } catch {}
   }
   setInterval(look, 1000);
   document.addEventListener('visibilitychange', look);

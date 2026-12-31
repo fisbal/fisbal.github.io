@@ -1,6 +1,6 @@
 {
-  "name": "GPS OS",
-  "short_name": "GPS OS",
+  "name": "Kelali",
+  "short_name": "Kelali",
   "description": "Free, open-source GPS navigation for phone, tablet and PC.",
   "start_url": "./",
   "scope": "./",

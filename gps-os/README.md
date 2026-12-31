@@ -1,4 +1,4 @@
-# GPS OS (prototype)
+# Kelali (formerly GPS OS, prototype)
 
 Free, open-source navigation for phone, tablet and PC. One web app (PWA), no accounts, no keys.
 
