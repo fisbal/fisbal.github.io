@@ -282,6 +282,8 @@ function create(map) {
       c.scale.set(-scale, scale, scale); c.rotation.order = 'YXZ'; c.rotation.set(-q.tilt, -q.hdg * Math.PI / 180 + Math.PI, 0);
       c.position.set((q.pt[0] - s.lng) * k, q.h, -(q.pt[1] - s.lat) * 110540);
       for (const o of c.children) if (o.userData.last) o.visible = i === n - 1; });
+    const now = performance.now(); // which cars are under a road bridge: asked 4 times a second
+    if (window.gpsTrain?.hidden && !(now - st.lowAt < 250)) { st.lowAt = now; st.low = window.gpsTrain.hidden(s.lng, s.lat, s.hdg, want.slice(0, n), at.slice(0, n)); }
     return at[0];
   }
   function draw(args) {
@@ -343,11 +345,14 @@ function create(map) {
       if (up == null) renderer.render(roadScene, camera); else onTop(now);
     } else st.ramp = null;
     renderer.clearDepth(); // your vehicle always stays visible, even beside tall buildings
-    renderer.render(scene, camera);
+    if (train && st.low?.includes(true)) { // the cars under a bridge first, their height forgotten, then the others
+      const show = car.children.map(c => c.visible), some = v => { car.children.forEach((c, i) => { c.visible = show[i] && !!st.low[i] === v; }); renderer.render(scene, camera); };
+      some(true); renderer.clearDepth(); some(false); car.children.forEach((c, i) => { c.visible = show[i]; });
+    } else renderer.render(scene, camera);
     if (!P.ride && st.ramp == null) { road.children.forEach((m, i) => { m.visible = i === 5; }); renderer.render(roadScene, camera); }
     // the car is drawn larger than life, so it stood taller than the bridges: near a bridge it passes under, forget its
     // height, and the bridge (drawn after it) covers it
-    if (D && D.under && s.lift < 0.3 && !(head && head.h > 3)) renderer.clearDepth();
+    if (!train && D && D.under && s.lift < 0.3) renderer.clearDepth();
     // Ask for another frame only while the vehicle is still moving on screen. Redrawing the whole map all the time,
     // even parked, kept the phone's graphics chip at full load: hot, then slow.
     clearTimeout(st.wake);
