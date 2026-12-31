@@ -135,6 +135,8 @@ try {
   say('AWAY TEST PASSED');
 } catch (e) {
   say('FAIL ' + e.message);
+  // where is each part of the app standing? (a page that does not answer)
+  try { const pid = adb('shell', 'pidof', PKG).trim().split(' ')[0]; adb('shell', 'kill', '-3', pid); await wait(4000); const t = adb('shell', 'cat $(ls -t /data/anr/trace* | head -1)'); say(t.split(/\n\n/).filter((x) => /^"(main|JavaBridge|voice|CrRenderer)/.test(x)).map((x) => x.split('\n').filter((l) => /^"|^\s+at |waiting|native: #0[0-5]/.test(l)).slice(0, 16).join('\n')).join('\n').slice(0, 5000)); } catch (x) { say('no trace ' + x.message.slice(0, 200)); }
   try { photo('fail'); fs.writeFileSync('away-log.txt', adb('logcat', '-d', '-t', '4000')); say(adb('logcat', '-d', '-s', 'MBShell:*', 'MBGps:*', 'AndroidRuntime:E').slice(-1500)); } catch {}
   process.exitCode = 1;
 }

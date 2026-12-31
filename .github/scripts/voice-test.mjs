@@ -14,7 +14,7 @@ async function page() {
       const p = (await (await fetch('http://127.0.0.1:9222/json')).json()).find((x) => x.type === 'page' && x.url.includes('/www/'));
       const ws = new WebSocket(p.webSocketDebuggerUrl); await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = no)));
       let n = 0; const open = new Map(); ws.onmessage = (e) => { const m = JSON.parse(e.data); open.get(m.id)?.(m); open.delete(m.id); };
-      const run = (c) => new Promise((ok, no) => { const id = ++n, t = setTimeout(() => no(new Error('no answer')), 15000); open.set(id, (m) => { clearTimeout(t); m.result?.exceptionDetails ? no(new Error(m.result.exceptionDetails.exception?.description)) : ok(m.result?.result?.value); }); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: c, returnByValue: true, awaitPromise: true } })); });
+      const run = (c) => new Promise((ok, no) => { const id = ++n, t = setTimeout(() => no(new Error('no answer')), 45000); open.set(id, (m) => { clearTimeout(t); m.result?.exceptionDetails ? no(new Error(m.result.exceptionDetails.exception?.description)) : ok(m.result?.result?.value); }); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: c, returnByValue: true, awaitPromise: true } })); });
       if (await run(`!!window.gpsVoice&&!!window.gpsS&&document.readyState==='complete'&&MBVoice.ready()`)) return run;
     } catch (e) { if (i % 15 === 14) say('waiting: ' + (e.message || e.type)); }
     await wait(1000);
@@ -42,6 +42,9 @@ function heard(from, f) {
   const b = Buffer.alloc(Math.max(0, size() - from)); fs.readSync(fd, b, 0, b.length, from); fs.closeSync(fd);
   h.writeUInt32LE(b.length + 36, 4); h.writeUInt32LE(b.length, 40); fs.writeFileSync(f, Buffer.concat([h, b])); return wav(f);
 }
+// many sentences cut short by the next one, a stop, or another app in front: how long is the page held up by one call?
+const HURRY = `new Promise(async(ok)=>{const nap=(t)=>new Promise(r=>setTimeout(r,t));let top=0,n=0;const at=(f)=>{const t=performance.now();f();top=Math.max(top,performance.now()-t);n++};
+for(let i=0;i<12;i++){at(()=>MBVoice.speak('In '+(100+i)+' metres, turn left onto Main Street.','en-US','f',1,1,1));await nap([0,40,150,400,900][i%5]);if(i%3===2)at(()=>MBVoice.stop())}ok(JSON.stringify({calls:n,longest:Math.round(top)}))})`;
 let bad = 0;
 try {
   try { adb('root'); } catch {} await wait(3000); adb('wait-for-device');
@@ -65,8 +68,17 @@ try {
       if (v === 'new' && (c.fit < 0.9 || c.endMissing > 60 || c.startMissing > 60)) bad++;
       if (c.fit < 0.95) for (const [n, x] of [['whole', refs[k]], ['heard', heardE]]) { const [a, b] = span(x); say(n + ' |' + x.slice(a, b + 1).map((z) => ' .:-=+*#%@'[Math.min(9, Math.round(z * 60))]).join('') + '|'); } // one sign = 10 ms
     }
+    for (let i = 0; i < 6; i++) {
+      const h = run(HURRY); await wait(300); if (i % 2) adb('shell', 'am', 'start', '-a', 'android.settings.SETTINGS');
+      const r = JSON.parse(await h); say(`hurry ${i}: ${JSON.stringify(r)}`); if (v === 'new' && r.longest > 1500) bad++;
+      if (i % 2) adb('shell', 'am', 'start', '-n', `${PKG}/com.martinb.shell.MainActivity`); await wait(1500);
+    }
+    await run('gpsVoice.stop();__t=[];0'); await wait(4000); await run(`gpsVoice.say('Turn left.',{turn:true});0`); await wait(5000);
+    const last = await run('JSON.stringify(__t.map((x)=>x[0]))'); say('after the hurry: ' + last); if (v === 'new' && last !== '["start","done"]') bad++;
   }
   if (!Object.values(refs).length) bad++;
   say(bad ? `FAIL ${bad}` : 'VOICE TEST PASSED'); if (bad) process.exitCode = 1;
-} catch (e) { say('FAIL ' + e.message); try { say(adb('logcat', '-d', '-s', 'TextToSpeech:*', 'AndroidRuntime:E', 'chromium:E').slice(-2500)); } catch {} process.exitCode = 1; }
+} catch (e) { say('FAIL ' + e.message);
+  try { const pid = adb('shell', 'pidof', PKG).trim().split(' ')[0]; adb('shell', 'kill', '-3', pid); await wait(4000); const t = adb('shell', 'cat $(ls -t /data/anr/trace* | head -1)'); say(t.split(/\n\n/).filter((x) => /^"(main|JavaBridge|voice|CrRenderer)/.test(x)).map((x) => x.split('\n').filter((l) => /^"|^\s+at |waiting|native: #0[0-5]/.test(l)).slice(0, 16).join('\n')).join('\n').slice(0, 5000)); } catch (x) { say('no trace ' + x.message.slice(0, 200)); }
+  try { say(adb('logcat', '-d', '-s', 'TextToSpeech:*', 'AndroidRuntime:E', 'chromium:E').slice(-2500)); } catch {} process.exitCode = 1; }
 process.exit();
