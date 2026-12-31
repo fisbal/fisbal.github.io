@@ -1132,7 +1132,7 @@ function ENGINE() {
     // on another street or on a footpath. In a park the ground beside every road is grass too
     let VERGE = [], GRAVEL = [];
     const rings = list => { const o = []; for (const pg of list || []) { const [outer, ...isles] = pg.map(r => P(r.map(q => toM(q[0], q[1])))); const w = inter([ccw(outer)], disc); if (w.length) o.push(...(isles.length ? diff(w, isles.map(ccw)) : w)); } return o.length ? union(o) : []; };
-    const GREEN = rings(msg.green), big = S.filter(s => s.rank === 0 && !s.ramp || s.rank === 0);
+    const GREEN = rings(msg.green), RIVER = rings(msg.water), big = S.filter(s => s.rank === 0 && !s.ramp || s.rank === 0);
     if (big.length) {
       const strip = m => union([].concat(...big.map(s => offOpen([P(s.pts)], Math.max(s.hw, halfW(s.cls, s.one, s.ramp)) + m)))), wide = strip(6.5);
       let g = wide; if (GREEN.length) g = union(g.concat(inter(offClosed(offClosed(wide.concat(inter(GREEN, strip(22))), 5), -5), strip(14))));
@@ -1142,13 +1142,15 @@ function ENGINE() {
         for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.max(1, Math.round(L / 4)); for (let k = 0; k < m; k++) { const p = [a[0] + (b[0] - a[0]) * k / m, a[1] + (b[1] - a[1]) * k / m]; n++;
           if (big.some(s => p[0] > s.bb[0] - 20 && p[0] < s.bb[2] + 20 && p[1] > s.bb[1] - 20 && p[1] < s.bb[3] + 20 && s.s.some((c, ci) => ci % 4 === 0 && Math.hypot(c[0] - p[0], c[1] - p[1]) < s.hw + 10))) near0++; } }
         return near0 / n > 0.6; })()); if (shut.length) g = union(g.concat(shut.map(ccw)));
-      const rest = S.filter(s => s.rank > 0), off = union([].concat(offClosed(SA, 0.05), ...rest.map(s => offOpen([P(s.pts)], s.hw + 1.3)), UNDER, WET, ...(msg.walks || []).map(l => offOpen([P(l.map(q => toM(q[0], q[1])))], 1.2)), ...(col.rg || []).map(r => offOpen([P([r.a, r.b])], 2.4)), rings(msg.water)));
+      const rest = S.filter(s => s.rank > 0), off = union([].concat(offClosed(SA, 0.05), ...rest.map(s => offOpen([P(s.pts)], s.hw + 1.3)), UNDER, WET, ...(msg.walks || []).map(l => offOpen([P(l.map(q => toM(q[0], q[1])))], 1.2)), ...(col.rg || []).map(r => offOpen([P([r.a, r.b])], 2.4)), RIVER));
       GRAVEL = inter(diff(strip(1.7), off), disc); VERGE = inter(diff(g, union(off.concat(GRAVEL))), disc); MASK = diff(MASK, union(VERGE.concat(GRAVEL)));
     }
     // slivers thinner than 10 cm go, and rings that touch themselves come apart: the map filled one of those with a big pale triangle
     const clean = m => m.length ? offClosed(offClosed(m, -0.05), 0.04) : m;
     if (GREEN.length && MASK.length) { const g = inter(MASK, GREEN); if (g.length) { VERGE = union(VERGE.concat(g)); MASK = diff(MASK, g); } }
     if (ISLES.length) { const g = inter(diff(ISLES, A), disc); if (g.length) { VERGE = union(VERGE.concat(g)); MASK = diff(MASK, g); } }
+    // no ground and no grass on water: a river can lie inside a park or a protected area. What had to be covered there gets the water itself
+    if (RIVER.length) { const on = MASK.concat(VERGE).length ? inter(union(MASK.concat(VERGE)), RIVER) : []; if (on.length) { WET.push(...on); MASK = diff(MASK, RIVER); if (VERGE.length) VERGE = diff(VERGE, RIVER); } }
     MASK = clean(MASK);
     // 3. kerb: a band along the outside edge of the whole surface only (never across junctions, never on the radius edge)
     const inner = offClosed(SA, -0.35);
@@ -1346,7 +1348,8 @@ function ENGINE() {
       window.gpsNature?.verge?.(low); // real grass on it (nature.js)
       map.addLayer({ id: 'r3d-gravel', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gg'], paint: { 'fill-color': N ? '#101626' : '#b9b3a6', 'fill-antialias': false } }, low);
       map.addLayer({ id: 'r3d-under', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gu'], paint: { 'fill-color': N ? '#101626' : '#c3bdb0', 'fill-antialias': false } }, low);
-      map.addLayer({ id: 'r3d-shade', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gw'], paint: { 'fill-color': N ? '#082c52' : '#0d4a61', 'fill-antialias': false } }, low); // a little darker than the water in water.js
+      map.addLayer({ id: 'r3d-shade', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gw'], paint: { 'fill-color': window.gpsWater?.fill || (N ? '#082c52' : '#0d4a61'), 'fill-antialias': false } }, low);
+      window.gpsWater?.under?.(low); // the same waves on it (water.js): nothing cuts the river
       map.addLayer({ id: 'r3d-walk', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gp'], paint: { 'fill-color': N ? '#141c30' : '#e6e3dc', 'fill-antialias': false } }, low);
       ex('r3d-asph', 'a', N ? '#161d2e' : '#45494f', 0, H, true);
       ex('r3d-lot', 'l', N ? '#1f273b' : '#5c6066', 0, H, true);
@@ -1389,7 +1392,7 @@ function ENGINE() {
   function setVisible(v) {
     if (on !== v) setTimeout(() => routeTop(), 0);
     const was = on; on = v; window.gpsRoadLift = v ? H : 0; if (was !== v) dispatchEvent(new Event('gps-roads3d'));
-    for (const id of ['r3d-mask', 'r3d-verge', 'gpsos-verge', 'r3d-gravel', 'r3d-under', 'r3d-shade', 'r3d-walk', 'r3d-asph', 'r3d-lot', 'r3d-median', 'r3d-barrier', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...nameLayers, ...BRIDGE_IDS]) show(id, v && !(styleName() === 'hybrid' && /^r3d-(mask|verge|gravel|under|shade|walk)$/.test(id)));
+    for (const id of ['r3d-mask', 'r3d-verge', 'gpsos-verge', 'r3d-gravel', 'r3d-under', 'r3d-shade', 'gpsos-water-under', 'r3d-walk', 'r3d-asph', 'r3d-lot', 'r3d-median', 'r3d-barrier', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...nameLayers, ...BRIDGE_IDS]) show(id, v && !(styleName() === 'hybrid' && /^(r3d-(mask|verge|gravel|under|shade|walk)|gpsos-water-under)$/.test(id)));
     // the flat ground roads stay underneath as a fallback far away, but their kerb and curb lines would show as
     // extra lines beside the raised slab, so those step aside while the 3D roads are up
     // the flat band drawn under the route is hidden too: it lay on top of the slab and hid its lane lines and kerbs
