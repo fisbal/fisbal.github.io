@@ -340,6 +340,7 @@ function box() {
     b.addEventListener('click', e => {
       const o = e.target.closest('[data-trip]'); if (o) { choose(+o.dataset.trip); return; }
       const a = e.target.closest('[data-ap]'); if (a) { const f = M.flight; planFlight(M.from, M.dest, M.label, false, a.dataset.side === 'A' ? a.dataset.ap : f.A.a.iata, a.dataset.side === 'B' ? a.dataset.ap : f.B.a.iata); return; }
+      if (e.target.closest('#tripShow')) window.gpsShow.start();
       if (e.target.closest('#tripDrive')) $('btnGo').click(); // the same as Start: the car first, the flight stays remembered
     });
     b.addEventListener('change', e => {
@@ -389,6 +390,7 @@ function routeShown(r) {
       <div class="fBar"><span style="flex:${f.g1.duration}" title="${L('Drive', 'Auto')}">${ICON.car}</span><span style="flex:${f.before}" class="air" title="${L('Airport', 'Aéroport')}">${fmtT(f.before)}</span><span style="flex:${f.fly}" class="fly">${ICON.plane}</span><span style="flex:${f.after + f.g2.duration}">${ICON.car}</span></div>
       <p class="muted small">${L(`If you leave now: arrive about ${clock(arr)} (your time). ${f.intl ? 'International: 3 h at the airport before take-off.' : 'Domestic: 1 h 30 at the airport before take-off.'} Flight time is an estimate from the distance; check your airline.`, `En partant maintenant : arrivée vers ${clock(arr)} (votre heure). ${f.intl ? 'International : 3 h à l\u2019aéroport avant le décollage.' : 'Intérieur : 1 h 30 à l\u2019aéroport avant le décollage.'} Durée estimée selon la distance; vérifiez auprès du transporteur.`)}</p>
       <div class="fAps"><span>${L('From', 'Départ')}</span>${ap(f.As, 'A', f.A.a.iata)}</div><div class="fAps"><span>${L('To', 'Arrivée')}</span>${ap(f.Bs, 'B', f.B.a.iata)}</div>
+      ${window.gpsShow?.can() ? `<button id="tripShow" class="wide">${ICON.plane} ${L('See the take-off and landing', 'Voir le décollage et l’atterrissage')}</button>` : ''}
       <button id="tripDrive" class="wide">${ICON.car} ${L(`Drive to ${f.A.a.iata} now`, `Aller à ${f.A.a.iata} en auto`)}</button></div>`;
   }
 }
@@ -507,7 +509,7 @@ function reached(step, d) {
   return null;
 }
 window.gpsDrawMe?.(); // now that the walker / vehicle drawings exist
-window.gpsModes = { airportsNear, flightLine, get flight() { return M.flight; }, get access() { return M.access; },
+window.gpsModes = { airportsNear, flightLine, arc, get flight() { return M.flight; }, get access() { return M.access; },
   // at the station: the trip that was chosen, or a new one when its train has gone (depot.js)
   async take(it, dest) { const p = { lng: S.pos.lng, lat: S.pos.lat }, l = it.legs.find(x => kindOf(x.mode) !== 'walk');
     if (l && new Date(l.startTime) > Date.now() - 60e3) { M.gen++; Object.assign(M, { trips: [{ ...it, st: null }], from: p, dest, label: '' }); choose(0, true); return; }

@@ -276,7 +276,7 @@ function runway(at) {
   const [x, y] = tileOf(at), all = []; let open = 0;
   for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const p = [(x + dx + 0.5) / N2 * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + dy + 0.5) / N2))) * 180 / Math.PI], q = piece(p); if (!q) { if (!bad(p)) open++; else if (!dx && !dy) return 'bad'; continue; } for (const c of q.runs) if (dist(c[0], at) < 5000) all.push(c); }
   if (open) return 'wait'; let best = null; for (const c of all) { const len = dist(c[0], c[c.length - 1]); if (!best || len > best.len) best = { len, c }; }
-  if (!best) return null; const a = best.c[0], z = best.c[best.c.length - 1], f = 90 / best.len; return { pt: [a[0] + (z[0] - a[0]) * f, a[1] + (z[1] - a[1]) * f], brg: brgOf(a, z) };
+  if (!best) return null; const a = best.c[0], z = best.c[best.c.length - 1], f = 90 / best.len; return { pt: [a[0] + (z[0] - a[0]) * f, a[1] + (z[1] - a[1]) * f], brg: brgOf(a, z), len: best.len };
 }
 
 /* ---------- are you on a train now? ---------- */

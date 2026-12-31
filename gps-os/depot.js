@@ -199,6 +199,7 @@ function card(p) { // true: the card is written
   $('freeArrow').firstElementChild.style.transform = `rotate(${Math.round((there ? s.brg : brgOf(p, s.at)) - map.getBearing())}deg)`;
   if (D.times && (dist(D.times.p, p) > 400 || (there !== D.times.d < near() && !(there && s.door)))) times();
   const T = D.times, l = []; for (const how of ways()) l.push({ how, i: how === 'foot' ? '🚶' : '🚗', n: how === 'foot' ? L('Walk there', 'Y aller à pied') : L('Drive there', 'Y aller en auto'), t: (T.est ? '≈ ' : '') + mins(T[how]) });
+  if (plane && W && window.gpsShow?.can()) l.push({ show: true, i: '🛫', n: L('Take off', 'Décoller'), t: '' });
   l.push({ find: true, i: '🔍', n: W ? L('Another destination', 'Une autre destination') : L('Choose a destination', 'Choisir une destination'), t: '' });
   let n = 0; for (const x of [...D.list].sort((a, b) => a.d - b.d)) { if (x.n === s.n || n >= 3 || x.d > (plane ? 150e3 : 60e3)) continue; n++; l.push({ x, i: plane ? '✈️' : '🚉', n: x.n, t: fmt(dist(p, x.at)) }); }
   const sig = l.map(c => c.n + c.t).join('|') + s.n; if (sig !== D.sig || box.hidden) {
@@ -209,7 +210,7 @@ function card(p) { // true: the card is written
 }
 box.addEventListener('click', e => { // before train.js, whose chips are the wake-up
   if (!at()) return; e.stopImmediatePropagation(); const b = e.target.closest('button'), c = b && chips[[...box.children].indexOf(b)]; if (!c) return;
-  if (c.how) leave(c.how); else if (c.find) $('freeFind').click(); else if (c.x) { D.hand = true; D.spot = null; D.times = null; D.t0 = 0; D.next = c.x; D.sig = ''; settle(); window.gpsFree.tick(true); }
+  if (c.show) window.gpsShow.start(); else if (c.how) leave(c.how); else if (c.find) $('freeFind').click(); else if (c.x) { D.hand = true; D.spot = null; D.times = null; D.t0 = 0; D.next = c.x; D.sig = ''; settle(); window.gpsFree.tick(true); }
 }, true);
 
 /* ---------- runways and taxiways up close: their usual real width (45 m and 18 m) and the dashed middle line ---------- */
