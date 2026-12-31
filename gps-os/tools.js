@@ -431,34 +431,39 @@ for (const id of ['near-pill', 'near-dot']) {
 /* ---------------- panel ---------------- */
 const panel = document.createElement('section'); panel.id = 'nearPanel'; panel.className = 'card'; panel.hidden = true; panel.setAttribute('aria-label', L('Nearby', 'À proximité'));
 panel.innerHTML = `<div class="npHead"><b id="npTitle"></b><button id="npRefresh" class="npIcon" aria-label="${L('Refresh', 'Actualiser')}" title="${L('Refresh', 'Actualiser')}">&#8635;</button><button id="npClose" class="npIcon" aria-label="${L('Close', 'Fermer')}">&times;</button></div>
-<div id="npStop" class="npCar" hidden></div><div id="npChips" role="tablist"></div><div id="npCtx" class="seg"></div><div id="npOpts"></div><p id="npInfo" class="muted small"></p><ul id="npList"></ul><div id="npDriver" hidden></div>`;
+<div id="npStop" class="npCar" hidden></div><div id="npChips" role="tablist"></div><div id="npCtx" class="seg"></div><div id="npOpts"></div><p id="npInfo" class="muted small"></p><ul id="npList"></ul><div id="npDriver" hidden></div><div id="npPk" hidden></div>`;
 document.body.appendChild(panel);
 const fab = document.createElement('button'); fab.id = 'btnNear'; fab.className = 'fab'; fab.title = L('Nearby', 'À proximité'); fab.setAttribute('aria-label', L('Nearby: gas, electric charging, food, parking, driver tools', 'À proximité : essence, recharge électrique, restos, stationnement, outils du chauffeur'));
 fab.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 3h8a1 1 0 0 1 1 1v7h1a2 2 0 0 1 2 2v3a1 1 0 0 0 2 0V8.4l-2.3-2.3 1.4-1.4 2.6 2.6c.2.2.3.5.3.7v8a3 3 0 0 1-6 0v-3h-1v6h1v2H3v-2h1V4a1 1 0 0 1 1-1Zm1 2v5h6V5H6Z"/></svg>';
 $('tools').insertBefore(fab, $('btnLocate'));
-fab.addEventListener('click', () => (T.open ? close() : open()));
+fab.addEventListener('click', () => (T.open && !panel.classList.contains('pk') ? close() : open(T.cat === 'park' ? store.get('nearCat', 'gas') : undefined)));
 $('npClose').addEventListener('click', close);
-$('npRefresh').addEventListener('click', () => { if (T.cat === 'gas') loadRegie(true).then(search); else if (T.cat === 'driver') hotspots(true); else search(); });
+$('npRefresh').addEventListener('click', () => { if (T.cat === 'gas') loadRegie(true).then(search); else if (T.cat === 'driver') hotspots(true); else if (panel.classList.contains('pk')) window.gpsParking.look(); else search(); });
 
-function open(cat) {
+function open(cat, ctx) {
   T.open = true; panel.hidden = false; fab.classList.add('active'); document.body.classList.add('nearOn');
   $('layerMenu').hidden = true;
   if (cat) T.cat = cat;
   T.ctx = S.route && (S.nav || cat === 'ev') ? 'route' : 'here';
   if (T.cat === 'ev' && T.ctx === 'route' && (routeAhead()?.at(-1).cum || 0) < 10000) T.ctx = 'here'; // a short trip: the stations around are what helps
   if (T.cat === 'park' && S.route && !S.nav) T.ctx = 'dest';
-  setCat(T.cat);
+  setCat(T.cat, ctx);
 }
-function close() { if (S.free) window.gpsFollow(true); else if (!S.nav) try { map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); } catch {} T.open = false; panel.hidden = true; fab.classList.remove('active'); document.body.classList.remove('nearOn'); T.gen++; draw(); }
-window.gpsNearby = { open, close };
+function close() { if (S.free) window.gpsFollow(true); else if (!S.nav) try { map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); } catch {} T.open = false; panel.hidden = true; fab.classList.remove('active'); $('btnPark')?.classList.remove('active'); window.gpsParking?.hide(); document.body.classList.remove('nearOn'); T.gen++; draw(); }
+window.gpsNearby = { open, close, pad, unfollow, carMark, meter: setMeter, icons: ensureLayers, // for the parking helper (parking.js)
+  lots: async o => { const c = T.ctx, i = T.info; T.ctx = 'dest'; try { return await searchOsm('park', null, o); } catch { return []; } finally { T.ctx = c; T.info = i; } } };
 
-function setCat(k) {
+function setCat(k, ctx) {
+  const pk = k === 'park' && ctx !== 'wait' && !!window.gpsParking; // the parking helper has its own page; ctx = where it looks
+  panel.classList.toggle('pk', pk); $('npPk').hidden = !pk; $('btnPark')?.classList.toggle('active', pk); fab.classList.toggle('active', !pk);
+  if (!pk) window.gpsParking?.hide();
   if (k !== T.cat) { T.sub = 'all'; T.brand = ''; }
-  T.cat = k; store.set('nearCat', k);
-  $('npTitle').textContent = k === 'driver' ? L('Driver mode', 'Mode chauffeur') : L('Nearby', 'À proximité');
+  T.cat = k; if (!pk) store.set('nearCat', k);
+  $('npTitle').textContent = pk ? L('Parking helper', 'Aide au stationnement') : k === 'driver' ? L('Driver mode', 'Mode chauffeur') : L('Nearby', 'À proximité');
   $('npChips').innerHTML = CATS.map(c => `<button role="tab" data-c="${c.k}" aria-selected="${c.k === k}" style="--cc:${c.color}"><span>${c.ic}</span>${L(c.en, c.fr)}</button>`).join('');
   for (const b of $('npChips').children) b.addEventListener('click', () => setCat(b.dataset.c));
   $('npChips').querySelector('[aria-selected=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  if (pk) { T.gen++; T.busy = false; T.items = []; T.sel = null; draw(); for (const i of ['npDriver', 'npList', 'npOpts', 'npInfo', 'npCtx']) $(i).hidden = true; renderStop(); window.gpsParking.show($('npPk'), ctx); return; }
   const drv = k === 'driver';
   $('npDriver').hidden = !drv; $('npList').hidden = drv; $('npOpts').hidden = drv;
   renderCtx(); renderOpts();
@@ -637,14 +642,14 @@ function setMeter(min) {
   if (!min) { store.set('parkMeter', null); renderOpts(); return; }
   store.set('parkMeter', { end: Date.now() + min * 60e3 }); armMeter(); renderOpts();
   try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {}
-  toast(L(`Reminder set: 10 min before the ${min} min run out.`, `Rappel 10 min avant la fin des ${min} min.`));
+  toast(L('Reminder set: 10 minutes before the end.', 'Rappel réglé : 10 minutes avant la fin.'));
 }
 function armMeter() {
   const m = store.get('parkMeter', null); if (!m) return;
   const at = m.end - 10 * 60e3 - Date.now();
   clearTimeout(meterT);
   meterT = setTimeout(() => {
-    const msg = L('Parking: 10 minutes left on your meter.', 'Stationnement : il reste 10 minutes au parcomètre.');
+    const msg = L('Parking: 10 minutes left before you must move the car.', 'Stationnement : il reste 10 minutes avant de déplacer l’auto.');
     toast(msg, 9000); window.gpsSay?.(msg);
     try { if (Notification.permission === 'granted') new Notification('GPS OS', { body: msg, icon: 'icons/icon-192.png' }); } catch {}
     store.set('parkMeter', null);
@@ -785,7 +790,7 @@ const confirmEnd = () => { if (shift?.tripOn) { toast(L('End the trip in progres
 function drawHot() { if (T.cat !== 'driver') return; T.items = rankedHot(); draw(); }
 // legal places to wait near a hotspot: taxi stands and parking within ~600 m
 async function waitingSpots(h) {
-  T.cat = 'park'; store.set('nearCat', 'park'); setCat('park');
+  T.cat = 'park'; setCat('park', 'wait');
   const gen = ++T.gen; T.busy = true; T.info = L(`Waiting spots near ${h.name}…`, `Où attendre près de ${h.name}…`); render();
   try {
     const a = `(around:700,${h.lat.toFixed(5)},${h.lng.toFixed(5)})`;
