@@ -150,7 +150,9 @@ function roadLights() {
   q.strokeStyle = '#fff'; for (const [w, a] of [[26, 0.07], [18, 0.1], [11, 0.16], [5, 1]]) { q.lineWidth = w; q.globalAlpha = a; q.beginPath(); q.arc(128, 128, 112, 0, 7); q.stroke(); }
   const line = new THREE.CanvasTexture(c); line.colorSpace = THREE.SRGBColorSpace; line.anisotropy = 4;
   const ring = lay(line, 1, 1, 0); ring.material = new THREE.MeshBasicMaterial({ map: line, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }); ring.renderOrder = -1;
-  const g = new THREE.Group(); g.add(lay(beam, BEAM.w, BEAM.l, 0), lay(red, POOL.w, POOL.l, 0), lay(amber, FLASH, FLASH, 0), lay(amber, FLASH, FLASH, 0), ring); return g; // headlights, red pool, signal front and rear, circle
+  // the same circle, invisible: it only marks its place, so that street names written on the road go under the circle too
+  const mark = lay(line, 1, 1, 0); mark.material = new THREE.MeshBasicMaterial({ map: line, alphaTest: 0.35, colorWrite: false, side: THREE.DoubleSide }); mark.visible = false;
+  const g = new THREE.Group(); g.add(lay(beam, BEAM.w, BEAM.l, 0), lay(red, POOL.w, POOL.l, 0), lay(amber, FLASH, FLASH, 0), lay(amber, FLASH, FLASH, 0), ring, mark); return g; // headlights, red pool, signal front and rear, circle, its mark
 }
 const emissive = (c, i = 4) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i });
 
@@ -327,19 +329,22 @@ function create(map) {
         road.scale.set(-scale, scale, scale); road.rotation.set(0, -head.hdg * Math.PI / 180 + Math.PI, 0); road.children.forEach((m, i) => { m.visible = !i; });
         const m = road.children[0]; m.position.set(0, head.h / scale + 0.1, P.length / 2 + BEAM.l / 2 + BEAM.y0); m.rotation.x = -Math.PI / 2; renderer.render(roadScene, camera); }
       st.ramp = null;
-    } else if (!P.person && !P.ride) { // these lie on the road, before the depth is cleared: buildings and trees hide them
+    } else if (!P.ride) { // these lie on the road, before the depth is cleared: buildings and trees hide them
       if (!road) { roadScene = new THREE.Scene(); road = roadLights(); roadScene.add(road); }
       road.scale.copy(car.scale); road.rotation.set(0, car.rotation.y, 0);
-      const nose = P.length / 2, up = st.ramp = D && D.under ? null : slope(s, scale), lean = (s.lean = (s.lean || 0) + ((up || 0) - (s.lean || 0)) * 0.2);
-      const [beam, red, front, rear, ring] = road.children, side = (st.signal === 'left' ? -1 : 1) * (P.width / 2 + 0.25), flash = !!st.signal && on;
-      const put = (m, show, x, z) => { m.visible = show; m.position.set(x, (up == null ? 0.04 : 0.1) + lean * z, z); m.rotation.x = -Math.PI / 2 - lean; };
-      put(beam, st.dark, 0, nose + BEAM.l / 2 + BEAM.y0); put(red, st.dark, 0, -nose - 0.3);
-      put(front, flash, side, nose - 0.5); put(rear, flash, side, 0.5 - nose); put(ring, true, 0, 0);
-      ring.scale.set(P.length * 1.36, P.length * 1.36, 1); ring.material.color.set(document.body.classList.contains('neon') ? 0xff7828 : 0x0a5cff);
+      const nose = P.length / 2, up = st.ramp = P.person || (D && D.under) ? null : slope(s, scale), lean = (s.lean = (s.lean || 0) + ((up || 0) - (s.lean || 0)) * 0.2);
+      const [beam, red, front, rear, ring, mark] = road.children, dark = st.dark && !P.person, side = (st.signal === 'left' ? -1 : 1) * (P.width / 2 + 0.25), flash = !!st.signal && on && !P.person;
+      // above the kerbs and medians, which stand up to 16 cm over the asphalt: any lower and they cut through the circle
+      const high = Math.max(up == null ? 0.04 : 0.1, 0.3 / scale);
+      const put = (m, show, x, z) => { m.visible = show; m.position.set(x, high + lean * z, z); m.rotation.x = -Math.PI / 2 - lean; };
+      put(beam, dark, 0, nose + BEAM.l / 2 + BEAM.y0); put(red, dark, 0, -nose - 0.3);
+      put(front, flash, side, nose - 0.5); put(rear, flash, side, 0.5 - nose); put(ring, true, 0, 0); put(mark, false, 0, 0);
+      ring.scale.set(P.length * (P.person ? 0.9 : 1.36), P.length * (P.person ? 0.9 : 1.36), 1); mark.scale.copy(ring.scale); ring.material.color.set(document.body.classList.contains('neon') ? 0xff7828 : 0x0a5cff);
       if (up == null) renderer.render(roadScene, camera); else onTop(now);
     } else st.ramp = null;
     renderer.clearDepth(); // your vehicle always stays visible, even beside tall buildings
     renderer.render(scene, camera);
+    if (!P.ride && st.ramp == null) { road.children.forEach((m, i) => { m.visible = i === 5; }); renderer.render(roadScene, camera); }
     // the car is drawn larger than life, so it stood taller than the bridges: near a bridge it passes under, forget its
     // height, and the bridge (drawn after it) covers it
     if (D && D.under && s.lift < 0.3 && !(head && head.h > 3)) renderer.clearDepth();
