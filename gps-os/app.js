@@ -2175,7 +2175,7 @@ function navTick() {
   if (S.offCount >= 2 && !nearEnd && !r.stop && useBackup(me)) { markHere('reroute'); return; }
   if (S.offCount >= 2 && !nearEnd && !atStop && Date.now() - S.lastReroute > (slow ? Math.min(60000, wait * 2 ** (S.rrFail || 0)) : wait)) {
     if (against) S.wrongTry = (S.wrongTry || 0) + 1;
-    S.lastReroute = Date.now(); S.offCount = 0; { const t = (refusing(r.dest)?.n || 0) > 1 ? gpsL('OK, going your way', 'D’accord, on suit votre chemin') : window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t); }
+    S.lastReroute = Date.now(); S.offCount = 0; { const t = (refusing(r.dest)?.n || 0) > 1 ? gpsL('OK, going your way', 'D’accord, on suit votre chemin') : window.gpsI18n ? gpsI18n.t('rerouting') : 'Rerouting'; toast(t + '…'); say(t, false, { turn: true }); }
     if (r.stop) r.stop.miss = (r.stop.miss || 0) + 1;
     markHere('reroute');
     routeTo(r.dest, true).then(ok => {
@@ -2216,7 +2216,7 @@ function say(text, force, how, shown) {
   window.gpsWatch?.alert(shown || text); // the same words on your watch, with a buzz
   if (!S.voice) return markHere(id, mark);
   // marked when it is really said: a sentence dropped while waiting its turn was not heard
-  gpsVoice.say(() => { if (wasHere(id, loc, mark.by)) return ''; const t = typeof text === 'function' ? text() : text; if (t) markHere(id, mark); return t; }, how);
+  gpsVoice.say(() => { if (wasHere(id, loc, mark.by)) return ''; const t = typeof text === 'function' ? text() : text; if (t) markHere(id, mark); return t; }, { ...how, size: String(shown || text).length });
 }
 gpsVoice.use({
   speak(text, done) {
