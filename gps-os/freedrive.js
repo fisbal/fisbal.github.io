@@ -213,7 +213,7 @@ function start(mode, auto) {
     : mode === 'car' ? L('Free drive: the map follows you', 'Conduite libre : la carte vous suit') : L('Free walk: the map follows you', 'Marche libre : la carte vous suit'), 2600);
 }
 let quietTill = 0, fast = 0; // "End" is respected: no automatic start again until the car has been parked 2 minutes
-function stop(byHand) { F.resume = false; if (byHand) { quietTill = Infinity; F.from = 0; } if (S.free) window.gpsFreeCam(false); }
+function stop(byHand) { F.resume = false; if (byHand) { quietTill = Infinity; F.from = 0; } if (S.free) window.gpsFreeCam(false); if (byHand && !S.nav && !S.route && ['foot', 'train', 'plane'].includes(S.mode)) window.gpsSetMode('car'); } // ended by hand: your car is back
 const pause = () => { if (S.free) { stop(); F.resume = true; } };
 const resume = () => { if (F.resume && !S.route && !S.nav && !S.place && !window.gpsScout?.state.on) start(['foot', 'train', 'plane'].includes(S.mode) ? S.mode : 'car', 'back'); };
 for (const b of document.querySelectorAll('#freeRow [data-free]')) b.addEventListener('click', () => start(b.dataset.free));
