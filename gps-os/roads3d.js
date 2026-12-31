@@ -885,7 +885,7 @@ function ENGINE() {
   // tracks there: it used to run straight on into nowhere (La Ronde's monorail got a stub of railway across the ground).
   // A monorail is a slim beam on columns: no track bed, no sleepers, no embankment.
   // On top: ballast, sleepers and the two steel rails (standard gauge, 1.435 m), low concrete parapets each side.
-  function railDecks(rb, segs, rg, R) {
+  function railDecks(rb, segs, rg, R, tops) {
     const out = []; if (!rb || !rb.length) return out;
     const add = (k, ring, b, h) => { const r = ring.map(toLL); r.push(r[0]); out.push({ type: 'Feature', properties: { k, b: +b.toFixed(2), h: +h.toFixed(2) }, geometry: { type: 'Polygon', coordinates: [r] } }); };
     const adj = new Map(); rb.forEach(s => { for (const k of [s.ka, s.kb]) (adj.get(k) || adj.set(k, []).get(k)).push(s); });
@@ -916,6 +916,7 @@ function ENGINE() {
       for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
       const d0 = E[0], d1 = E[0] + Lb, L = cum[cum.length - 1];
       const hAt = d => d < d0 ? top * sm(Math.max(0, d / E[0])) : d > d1 ? top * sm(Math.max(0, (L - d) / E[1])) : top;
+      if (!mono) for (let i = 0, d = 0; i < P.length - 1; i++) for (; d <= cum[i + 1]; d += 6) { const t = (d - cum[i]) / ((cum[i + 1] - cum[i]) || 1), q = toLL([P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t]); tops.push([q[0], q[1], +hAt(d).toFixed(2)]); } // the height of the track, for the 3D train (train.js)
       let seg = 0;
       const at = d => { while (seg < cum.length - 2 && cum[seg + 1] < d) seg++; while (seg > 0 && cum[seg] > d) seg--;
         const a = P[seg], b = P[seg + 1], sl = cum[seg + 1] - cum[seg] || 1, u = [(b[0] - a[0]) / sl, (b[1] - a[1]) / sl], t = (d - cum[seg]) / sl;
@@ -1012,7 +1013,7 @@ function ENGINE() {
     const col = collect(msg.feats, R);
     const FL = lowBridges(col, msg.feats, R); col.push(...FL); // low river bridges: ordinary road from here on
     const D = decks(col.br, col, (msg.bs || []).map(b => ({ t: b.t, c: b.c.map(q => toM(q[0], q[1])) })), R, [...(msg.walks || []), ...(msg.bwalks || [])].map(l => l.map(q => toM(q[0], q[1])))); // before the network splits and joins the ground segments
-    const RAILS = []; try { RAILS.push(...railDecks(col.rb, col, col.rg, R)); } catch (e) { /* a rail bridge never stops the roads */ }
+    const RAILS = [], TOPS = []; try { RAILS.push(...railDecks(col.rb, col, col.rg, R, TOPS)); } catch (e) { /* a rail bridge never stops the roads */ }
     const { chains, nodes } = network(col);
     const S = strokes(chains, nodes).filter(s => s.pts.length > 1);
     S.forEach(s => { s.hw = halfW(s.cls, s.one, s.ramp); s.w = s.hw * 2; s.rank = W[s.cls][2]; s.sm = smooth(s.pts); s.s = LG ? even(s.sm) : dense(s.sm, 1); s.bb = bbox(s.s);
@@ -1298,7 +1299,7 @@ function ENGINE() {
         flush();
       });
     }
-    return { type: 'FeatureCollection', marks, decks: DK.meta, names: D.names.concat(FL.map(s => ({ low: 1, c: [toLL(s.a), toLL(s.b)], w: +(halfW(s.cls, s.one, s.ramp) + 1.5).toFixed(1) }))), features: [...DK.out, ...fc(MASK, 'gm'), ...fc(VERGE, 'gv'), ...fc(GRAVEL, 'gg'), ...fc(UNDER, 'gu'), ...fc(WALK, 'gp'), ...fc(WET, 'gw'), ...fc(A, 'a'), ...fc(LOT, 'l'), ...fc(M, 'm'), ...fc(FW.length ? union(K.concat(FW)) : K, 'k'), ...fc(FB, 'mb'), ...fc(stripes(wall, 0.6), 'mb', true), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
+    return { type: 'FeatureCollection', marks, decks: DK.meta, rails: TOPS, names: D.names.concat(FL.map(s => ({ low: 1, c: [toLL(s.a), toLL(s.b)], w: +(halfW(s.cls, s.one, s.ramp) + 1.5).toFixed(1) }))), features: [...DK.out, ...fc(MASK, 'gm'), ...fc(VERGE, 'gv'), ...fc(GRAVEL, 'gg'), ...fc(UNDER, 'gu'), ...fc(WALK, 'gp'), ...fc(WET, 'gw'), ...fc(A, 'a'), ...fc(LOT, 'l'), ...fc(M, 'm'), ...fc(FW.length ? union(K.concat(FW)) : K, 'k'), ...fc(FB, 'mb'), ...fc(stripes(wall, 0.6), 'mb', true), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
   }
   if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope)
     self.onmessage = e => { let gj = null, err = null; try { gj = compute(e.data); } catch (x) { err = String(x && x.stack || x); } self.postMessage({ id: e.data.id, gj, err }); };
@@ -1407,7 +1408,7 @@ function ENGINE() {
     if (!pending || id !== pending.id) return;
     const t0 = pending.t; pending = null;
     if (!gj || !map.getSource(SRC)) return;
-    DECKS = gj.decks || []; const nm = gj.names || [], mk = gj.marks || [], n = gj.features.length; hand({ type: gj.type, features: gj.features });
+    DECKS = gj.decks || []; window.gpsRailH = gj.rails || []; const nm = gj.names || [], mk = gj.marks || [], n = gj.features.length; hand({ type: gj.type, features: gj.features });
     setTimeout(() => { try { deckNames(nm); arrowKeep(mk); lowBuildings(); } catch (e) { console.warn('bridge names', e); } }, 0);
     setVisible(wanted());
     window.gpsRoads3d.ms = Math.round(performance.now() - t0); window.gpsRoads3d.n = n;

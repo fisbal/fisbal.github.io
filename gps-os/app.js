@@ -43,6 +43,10 @@ const S = {
   free: false // free drive / free walk: following you with no destination (freedrive.js)
 };
 const onRoad = () => S.nav || S.free; // the driving camera is on: a trip, or free mode
+const onTrain = () => !!window.gpsTrain?.aboard(); // on board a train now: Train mode, or the train part of a trip (train.js)
+const smooth = () => S.mode === 'car' || onTrain(); // moved every picture between two GPS fixes: the car, and the train on its track
+const bySched = () => S.mode === 'transit' || S.mode === 'train'; // trips made of timetables
+window.gpsSmooth = smooth;
 const view = store.get('view', { center: [-79.3832, 43.6532], zoom: 12, pitch: 50, bearing: 0 });
 
 /* ---------- map ---------- */
@@ -154,7 +158,7 @@ function decorate() {
   addRouteLayers();
   ensureCarLayer();
   colorRoute();
-  drawAccuracy();
+  if (gliding()) GL.ring = null; else drawAccuracy();
   if (S.route) { if (!S.route.lane) laneGeom(); setRouteData(S.route.trip ? { type: 'LineString', coordinates: [] } : { type: 'LineString', coordinates: S.route.lane }); }
 }
 
@@ -250,14 +254,14 @@ function applyBuildings() {
   for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') map.setLayoutProperty(l.id, 'visibility', S.buildings ? 'visible' : 'none');
   window.gpsPerf?.dress();
 }
-map.on('zoomend', () => { if (!!map.getTerrain() !== (S.terrain && !(onRoad() && S.mode === 'car') && map.getZoom() < 14 && !lite())) applyTerrain(); });
+map.on('zoomend', () => { if (!!map.getTerrain() !== (S.terrain && !(onRoad() && smooth()) && map.getZoom() < 14 && !lite())) applyTerrain(); });
 addEventListener('gps-perf', () => { if (map.style?._loaded && map.getSource('dem')) applyTerrain(); });
 function applyTerrain() {
   // While driving, the road is laid flat (like Google and Apple driving views): draped terrain made far map pieces
   // load 5x slower and shifted roads sideways at piece edges. Hills come back as soon as the trip ends.
   // Street level (zoom 14+) is also laid flat: on phones, draped terrain left the ground near the camera blank in
   // tilted views (roads, names and lights missing). Hills and mountains still show when zoomed out.
-  const on = S.terrain && !(onRoad() && S.mode === 'car') && map.getZoom() < 14 && !lite();
+  const on = S.terrain && !(onRoad() && smooth()) && map.getZoom() < 14 && !lite();
   try { if (!!map.getTerrain() !== on) map.setTerrain(on ? { source: 'dem', exaggeration: 1.3 } : null); } catch {}
   if (map.getLayer('hillshade')) map.setLayoutProperty('hillshade', 'visibility', S.terrain && lite() < 2 ? 'visible' : 'none');
 }
@@ -363,7 +367,7 @@ function neonize() {
   for (const l of map.getStyle().layers) if (l.type === 'symbol' && /water/.test(l.id)) { set(l.id, 'text-color', '#7cc4ff'); }
   if (map.getLayer('acc-fill')) { set('acc-fill', 'fill-color', '#2fd3ff'); set('acc-line', 'line-color', '#2fd3ff'); }
 }
-const MODE_COLOR = { car: ['#0436a8', '#2f8bff'], bike: ['#00703f', '#19d27c'], foot: ['#5a1aa8', '#b06cff'], transit: ['#0b5d3b', '#16a36a'], plane: ['#0c2f6e', '#4aa3ff'] };
+const MODE_COLOR = { car: ['#0436a8', '#2f8bff'], bike: ['#00703f', '#19d27c'], foot: ['#5a1aa8', '#b06cff'], transit: ['#0b5d3b', '#16a36a'], train: ['#3b2590', '#7c5cff'], plane: ['#0c2f6e', '#4aa3ff'] };
 function colorRoute() {
   const c = S.style === 'neon' ? (S.mode === 'car' ? ['#7a2c00', '#ff8a1f'] : S.mode === 'bike' ? ['#00525e', '#2fe6ff'] : ['#5e0a5a', '#ff4fd8']) : (MODE_COLOR[S.mode] || MODE_COLOR.car);
   if (!map.getLayer('route-line')) return;
@@ -512,13 +516,14 @@ const PICK = [['dot', gpsL('Dot', 'Point')], ['sport', 'Sport'], ['black', gpsL(
 const FLAT = { sport: 'car', black: 'car', pearl: 'car', blue: 'car', concept: 'car', gclass: 'car', jeep: 'car', jeepblk: 'car', jeepred: 'car', holo: 'car' };
 let car3d = null;
 // the 3D figure that moves for you: your car, or a walking person on foot and on transit (until you board)
-const riding = () => S.mode === 'transit' && !!window.gpsModes?.riding?.();
-const use3d = () => car3d && (S.mode === 'car' ? S.vehicle !== 'dot' : S.mode === 'foot' || (S.mode === 'transit' && !riding()));
-const kind3d = () => (S.mode === 'car' ? use3dKind() : 'walker');
+const riding = () => bySched() && !!window.gpsModes?.riding?.();
+const asTrain = () => !!window.gpsTrain?.isTrain(); // the marker is a train
+const use3d = () => car3d && (S.mode === 'car' ? S.vehicle !== 'dot' : S.mode === 'foot' || S.mode === 'plane' || asTrain() || (bySched() && !riding()));
+const kind3d = () => (S.mode === 'car' ? use3dKind() : S.mode === 'plane' ? 'plane' : asTrain() ? 'train' : 'walker');
 const meEl = document.createElement('div'); meEl.className = 'me';
 function drawMe() {
   // walking and transit: the classic blue dot with a heading cone; bike and plane: their own top-down icon
-  const k = S.mode === 'car' ? S.vehicle : S.mode === 'bike' ? 'bike' : S.mode === 'plane' ? 'plane' : riding() ? window.gpsModes.riding() : 'walker';
+  const k = S.mode === 'car' ? S.vehicle : S.mode === 'bike' ? 'bike' : S.mode === 'plane' ? 'plane' : asTrain() ? 'train' : riding() ? window.gpsModes.riding() : 'walker';
   // (modes.js loads after this file: until then a walker or bus has no drawing yet, so show the dot, never crash)
   const art = k === 'dot' || use3d() ? '' : window.gpsModeIcon?.(k) || (VEH[FLAT[k] || k] ? vehicleSVG(FLAT[k] || k) : '');
   const flat = k === 'dot' || (!art && !use3d()) ? '<b></b><i></i>' : art ? `<u>${art}</u>` : '';
@@ -763,7 +768,7 @@ function onPos(p) {
   S.pos = { lng: at.lng, lat: at.lat, acc: spot ? SPOT_ACC : c.accuracy, pinned: !!spot, alt: c.altitude, altAcc: c.altitudeAccuracy, spd: c.speed, hdg: c.heading, t: p.timestamp };
   S.fixAt = performance.now(); hereTick();
   if (c.heading != null && !Number.isNaN(c.heading) && (c.speed || 0) > 1) { S.heading = c.heading; S.movedOnce = true; }
-  snapPos();
+  const seen = [S.pos.lng, S.pos.lat]; snapPos(); if (onTrain()) onRails(seen);
   meMarker.setLngLat(gliding() ? GL.disp : [S.pos.lng, S.pos.lat]).addTo(map);
   updateHeadingMarker();
   if (!gliding()) drawAccuracy(); // on a drive the gliding car draws its own ring
@@ -793,11 +798,11 @@ setInterval(() => {
     S.gpsLost = { at: S.fixAt, spd: S.pos.spd, run: car && S.nav && S.route && !S.route.trip && S.snapped && S.snapPt && S.routeIdx != null && !S.wrong && !S.aside && !S.offCount };
     S.pos = { ...S.pos, est: true, acc: Math.max(40, S.pos.acc || 0) };
     document.body.classList.add('gpsLost');
-    if (S.mode !== 'transit' && S.mode !== 'plane' && Date.now() - LOST.said > 60000) { LOST.said = Date.now(); say(gpsL('GPS signal lost', 'Signal GPS perdu'), false, { far: 300 }); }
+    if (!bySched() && S.mode !== 'plane' && Date.now() - LOST.said > 60000) { LOST.said = Date.now(); say(gpsL('GPS signal lost', 'Signal GPS perdu'), false, { far: 300 }); }
   }
   const G = S.gpsLost, age = (now - G.at) / 1000;
   if (G.run && (age > 30 || !rollOn(G, age))) { G.run = false; S.pos = { ...S.pos, spd: 0 }; }
-  $('gpsLost').hidden = false; $('gpsLostT').textContent = G.run ? gpsL('GPS signal lost · position estimated', 'Signal GPS perdu · position estimée') : gpsL('GPS signal lost', 'Signal GPS perdu');
+  $('gpsLost').hidden = false; $('gpsLostT').textContent = G.run || (onTrain() && age < TRAIN_ROLL) ? gpsL('GPS signal lost · position estimated', 'Signal GPS perdu · position estimée') : gpsL('GPS signal lost', 'Signal GPS perdu');
   $('gpsDot').className = 'wait'; $('gpsTitle').textContent = gpsL('GPS signal lost', 'Signal GPS perdu');
   $('gpsAcc').textContent = gpsL(`last signal ${Math.round(age)} s ago`, `dernier signal il y a ${Math.round(age)} s`); $('sSpd').textContent = '–';
   window.gpsHud?.drawSpeed();
@@ -1103,11 +1108,14 @@ function trackCourse(c) {
 const course = () => ((S.mode === 'car' || S.mode === 'bike') && COURSE.h != null && Date.now() - COURSE.t < 18e5 ? COURSE.h : null);
 // a new route starts the way you drive, also when you just stopped (then only on a road within 30 m of you)
 function startBrg() {
-  const h = S.pos?.hdg, moving = S.mode !== 'plane' && S.mode !== 'transit' && !!S.pos && (S.pos.spd || 0) > 3 && h != null && !isNaN(h);
+  const h = S.pos?.hdg, moving = S.mode !== 'plane' && !bySched() && !!S.pos && (S.pos.spd || 0) > 3 && h != null && !isNaN(h);
   window.gpsStartBrg = moving ? h : course(); window.gpsStartNear = !moving && window.gpsStartBrg != null;
   return moving;
 }
 window.gpsSetStart = startBrg;
+// on board: the train stands on its own track, not beside it (train.js finds the track from the GPS and follows it)
+const TRAIN_ROLL = 25; // seconds it rolls on by itself without a signal: tunnels, stations with a roof
+function onRails(at) { const m = window.gpsTrain.match(at); S.freeLn = m; if (!m) return; S.pos.lng = m.pt[0]; S.pos.lat = m.pt[1]; S.heading = m.brg; if (S.free) S.snapped = true; }
 function snapPos() {
   S.snapped = false;
   const me = [S.pos.lng, S.pos.lat], tol = Math.max(35, Math.min(80, (S.pos.acc || 10) * 1.6));
@@ -1202,8 +1210,8 @@ SIDE.addEventListener('change', () => setTimeout(() => {
 $('gpsHead').addEventListener('click', () => { if (SIDE.matches) document.body.classList.toggle('posOpen'); });
 function followCam() {
   if (!S.pos || LOOK.held) return;
-  if (onRoad() && S.mode === 'car' && (S.free || S.heading != null)) {
-    GL.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)) - sideZoom();
+  if (onRoad() && smooth() && (S.free || S.heading != null)) {
+    GL.zoom = (onTrain() ? Math.max(16.6, Math.min(18.5, 18.5 - (S.pos.spd || 0) / 22)) : Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16))) - sideZoom();
     return;
   }
   const opts = { center: [S.pos.lng, S.pos.lat], duration: 900, essential: true };
@@ -1217,8 +1225,8 @@ function followCam() {
     // The centre is pinned to the ground height under the car, so hills and terrain don't push the car off screen.
     opts.bearing = S.heading ?? map.getBearing(); opts.pitch = 60; opts.zoom = Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16)); opts.easing = t => t;
     // walking: close over the shoulder; bike: a bit higher; bus/train: see the next stops; plane: see the land below
-    const M = { foot: [18.6, 55], bike: [18, 58], transit: [16.4, 50], plane: [8.5, 45] }[S.mode];
-    if (M) { opts.zoom = M[0]; opts.pitch = M[1]; if (S.mode === 'transit') opts.zoom = Math.max(15, 17.2 - (S.pos.spd || 0) / 12); }
+    const M = { foot: [18.6, 55], bike: [18, 58], transit: [16.4, 50], train: [16.4, 50], plane: [8.5, 45] }[S.mode];
+    if (M) { opts.zoom = M[0]; opts.pitch = M[1]; if (bySched()) opts.zoom = Math.max(15, 17.2 - (S.pos.spd || 0) / 12); }
     if (S.mode === 'plane' && (S.pos.spd || 0) < 45) { opts.zoom = Math.max(16, Math.min(18, 18 - (S.pos.spd || 0) / 16)); opts.pitch = 58; } // driving to the airport
     if (S.mode !== 'plane') opts.pitch += sideTilt();
     opts.padding = drivePad();
@@ -1231,13 +1239,14 @@ function followCam() {
    measured speed (dead reckoning, 1.5 s ahead, 6 s when a fix is late) and the car, its marker and the camera are moved every
    frame, easing out small corrections from each new fix, like the car glides in Google Maps or Waze. */
 var GL = { disp: null, hdg: 0, zoom: 18, z: null, last: 0 };
-function gliding() { return !!(onRoad() && S.mode === "car" && S.pos && GL && GL.disp); }
+function gliding() { return !!(onRoad() && smooth() && S.pos && GL && GL.disp); }
 function gDist(a, b) { const k = Math.cos(a[1] * Math.PI / 180) * 111320; return Math.hypot((b[0] - a[0]) * k, (b[1] - a[1]) * 110540); }
 function gBrg(a, b) { const k = Math.cos(a[1] * Math.PI / 180); return (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180 / Math.PI + 360) % 360; }
 function predicted(now) {
   const v = S.pos.spd || 0, late = Math.max(0, (now - (S.fixAt || now)) / 1000);
   // a fix that is late: keep rolling up to 6 s, but never near a turn (after that the signal counts as lost, see LOST)
   const dt = Math.min(late > 1.5 && S.nav && S.snapped && S.route && !S.offCount && S.stepIdx < S.route.steps.length && gpsToTurn(S.route, S.stepIdx) > v * 6 + 70 ? 6 : 1.5, late);
+  if (onTrain()) return window.gpsFree?.ahead(v, Math.min(TRAIN_ROLL, late), pt => pt) || { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: null };
   if (S.free && !S.nav) return window.gpsFree?.ahead(v, dt, (pt, brg, off) => keepRight(pt, brg, off)) || { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: null };
   if (!S.snapped || !S.snapPt || !S.route || v < 0.7) return { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: S.snapped && S.snapPt ? S.snapPt : null, i: S.routeIdx };
   if (S.wrong || S.aside) { // against or past the route: roll on the way the car faces, not along the route
@@ -1270,7 +1279,7 @@ function routeBrg(now) {
 }
 function glide(now) {
   sideLens();
-  if (!(onRoad() && S.mode === 'car' && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; GL.sent = null; car3d?.setSignal?.(''); setTimeout(() => requestAnimationFrame(glide), 150); return; }
+  if (!(onRoad() && smooth() && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; GL.sent = null; GL.ring = null; car3d?.setSignal?.(''); setTimeout(() => requestAnimationFrame(glide), 150); return; }
   requestAnimationFrame(glide);
   // slower devices: a steady 30 (or 20) pictures a second leaves room for taps, GPS and the voice
   const gap = window.gpsPerf?.gap || 0; if (gap && now - GL.last < gap - 6) return;
@@ -1325,7 +1334,7 @@ function glide(now) {
 var LOOK = { held: false, back: null, at: 0, free: false };
 window.gpsFollow = setFollow;
 function setFollow(on) {
-  if (on && !S.follow && onRoad() && S.mode === 'car') { // glide back to the car instead of jumping
+  if (on && !S.follow && onRoad() && smooth()) { // glide back to the car instead of jumping
     const c = map.getCenter();
     LOOK.back = { t: performance.now(), c: [c.lng, c.lat], z: map.getZoom(), b: map.getBearing(), p: map.getPitch(), pad: map.getPadding() };
     GL.z = GL.p = null;
@@ -1415,7 +1424,7 @@ function startCompass() {
     if (h == null) return;
     // In a car the phone sits in a mount at any angle, so its compass would spin the car sideways at red lights:
     // while driving (or once the car has moved) the car keeps the road's direction instead.
-    if (S.mode === 'car' && (onRoad() || S.movedOnce)) return;
+    if ((S.mode === 'car' || onTrain()) && (onRoad() || S.movedOnce)) return;
     if (!S.pos || (S.pos.spd || 0) < 1) { S.heading = h; updateHeadingMarker(); }
   };
   const go = () => {
@@ -1437,8 +1446,8 @@ $('btnLocate').addEventListener('click', () => {
 map.on('dragstart', () => { if (S.follow && !onRoad()) { S.follow = false; $('btnLocate').classList.remove('follow'); } });
 $('btnNorth').addEventListener('click', () => {
   // while driving the compass switches the camera between heading up (behind the car) and north up
-  if (onRoad() && S.mode === 'car') { S.northUp = !S.northUp; store.set('northUp', S.northUp); setFollow(true);
-    toast(S.northUp ? gpsL('North up', 'Nord en haut') : gpsL('Heading up: the map turns with the car', 'La carte tourne avec l’auto'), 1800); return; }
+  if (onRoad() && smooth()) { S.northUp = !S.northUp; store.set('northUp', S.northUp); setFollow(true);
+    toast(S.northUp ? gpsL('North up', 'Nord en haut') : onTrain() ? gpsL('Heading up: the map turns with the train', 'La carte tourne avec le train') : gpsL('Heading up: the map turns with the car', 'La carte tourne avec l’auto'), 1800); return; }
   map.easeTo({ bearing: 0, duration: 600 });
 });
 $('btn3d').addEventListener('click', () => {
@@ -1561,7 +1570,7 @@ function closePlace() { S.place = null; pin.remove(); $('placeCard').hidden = tr
 
 /* pick any point: right-click on PC, long-press on touch */
 async function pointPicked(lngLat) {
-  if (S.nav || (S.free && S.mode === 'car')) return; // the place card is hidden during a trip: a long touch there only looks around
+  if (S.nav || (S.free && smooth())) return; // the place card is hidden during a trip: a long touch there only looks around
   const r = { name: gpsL('Dropped pin', 'Repère placé'), addr: '', lng: lngLat.lng, lat: lngLat.lat };
   showPlace(r);
   try {
@@ -1579,7 +1588,7 @@ map.on('touchstart', e => { if (e.originalEvent.touches.length !== 1) return; cl
 for (const ev of ['touchend', 'touchmove', 'touchcancel', 'movestart']) map.on(ev, () => clearTimeout(lp));
 
 /* ---------- routing (OSRM) ---------- */
-if (!['car', 'foot', 'bike', 'transit', 'plane'].includes(S.mode)) S.mode = 'car';
+if (!['car', 'foot', 'bike', 'transit', 'train', 'plane'].includes(S.mode)) S.mode = 'car';
 const modeBtns = () => document.querySelectorAll('.modeSeg button[data-mode]');
 function setMode(m, replan) {
   if (S.nav) return;
@@ -1625,7 +1634,7 @@ async function routeTo(dest, quiet, via) {
   }
   if (!quiet && !S.nav && S.pos && S.mode === 'car' && gDist([S.pos.lng, S.pos.lat], [dest.lng, dest.lat]) > 2500e3) toast(gpsL('Very far by road. Tap Plane for the flight.', 'Très loin par la route. Touchez Avion pour le vol.'), 6000);
   const how = S.mode;
-  const stop = via === false || !quiet || S.mode === 'transit' || S.mode === 'plane' ? null : via || (S.nav && S.route?.stop) || null;
+  const stop = via === false || !quiet || bySched() || S.mode === 'plane' ? null : via || (S.nav && S.route?.stop) || null;
   let from = S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, fromLabel = gpsL('From your location', 'Depuis votre position');
   // a new route while driving starts where the car will be when it arrives (~3 s ahead), facing the way it drives
   const hdg = S.pos?.hdg, moving = startBrg();
@@ -1633,7 +1642,7 @@ async function routeTo(dest, quiet, via) {
   if (!from) { const c = map.getCenter(); from = { lng: c.lng, lat: c.lat }; fromLabel = gpsL('From the map centre (turn on location to route from you)', 'Depuis le centre de la carte (activez la position pour partir de chez vous)'); }
   window.gpsModes?.clear();
   // bus, metro and train (Transitous) and flights (great circle) are planned in modes.js
-  if ((S.mode === 'transit' || S.mode === 'plane') && window.gpsModes) return gpsModes.plan(from, dest, fromLabel, quiet);
+  if ((bySched() || S.mode === 'plane') && window.gpsModes) return gpsModes.plan(from, dest, fromLabel, quiet);
   const url = `${ROUTER(S.mode)}${from.lng},${from.lat};${stop ? `${stop.lng},${stop.lat};` : ''}${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true${moving ? `&bearings=${Math.round(hdg)},60;${stop ? ';' : ''}` : ''}`;
   try {
     let j = null, asked = null, tag = '';
@@ -1854,7 +1863,7 @@ function dirWord(b) { return ['north', 'northeast', 'east', 'southeast', 'south'
 function renderRoute(fromLabel) {
   const r = S.route;
   $('rTime').textContent = fmtTime(r.duration);
-  $('rDist').textContent = fmtDist(r.distance) + ' · ' + ({ car: gpsL('by car', 'en auto'), bike: gpsL('by bike', 'à vélo'), foot: gpsL('on foot', 'à pied'), transit: gpsL('by transit', 'en transport en commun'), plane: gpsL('by plane', 'en avion') }[S.mode] || '') + (r.trip ? '' : ' · ' + gpsL('arrive ', 'arrivée ') + clockIn(r.duration));
+  $('rDist').textContent = fmtDist(r.distance) + ' · ' + ({ car: gpsL('by car', 'en auto'), bike: gpsL('by bike', 'à vélo'), foot: gpsL('on foot', 'à pied'), transit: gpsL('by transit', 'en transport en commun'), train: gpsL('by train', 'en train'), plane: gpsL('by plane', 'en avion') }[S.mode] || '') + (r.trip ? '' : ' · ' + gpsL('arrive ', 'arrivée ') + clockIn(r.duration));
   $('rFrom').textContent = fromLabel;
   $('steps').innerHTML = r.steps.map((s, i) => `<li data-i="${i}"><i>${stepIcon(s)}</i><div>${esc(stepText(s))}<small>${s.distance ? fmtDist(s.distance) : ''}</small></div></li>`).join('');
   if ($('routeCard').hidden && !S.nav) $('sheet').classList.remove('min'); // a new route opens the card, even if the last trip left it folded
@@ -1967,7 +1976,7 @@ function arrivedCheck(me, r) {
   if (!stopped) { S.parkAt = me; S.parkT = now; }
   const still = (now - (S.parkT || now)) / 1000;
   const offRoad = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates) > Math.max(15, Math.min(S.pos.acc || 0, 40));
-  const timed = S.mode !== 'transit' && S.mode !== 'plane';
+  const timed = !bySched() && S.mode !== 'plane';
   const done = dD < 30 || timed && ((dD < 150 && still >= 30 && offRoad) || (dD < 120 && still >= 90) || (dD < 300 && still >= 180));
   if (!done) return false;
   const door = !r.trip && window.gpsHouses?.arriveText(), t = (window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived') + (door ? '. ' + door : ''); say(t); toast(t, door ? 8000 : 5000);
@@ -1977,7 +1986,7 @@ function arrivedCheck(me, r) {
    when a turn comes up, plans the trip as if you drove straight past it. Miss the turn or take another road that
    one of them follows, and the app switches to it at once, without waiting for a new route. */
 async function planMissed() {
-  const r = S.route, B = S.backup; if (!S.nav || !r || r.trip || r.stop || !B || B.busy || S.mode === 'plane' || S.mode === 'transit') return;
+  const r = S.route, B = S.backup; if (!S.nav || !r || r.trip || r.stop || !B || B.busy || S.mode === 'plane' || bySched()) return;
   B.done = B.done || new Set();
   const me = [S.pos.lng, S.pos.lat];
   // the next two turns within 1.5 km, each planned once
@@ -2068,7 +2077,7 @@ window.gpsToTurn = (R, k, d) => {
 function navTick() {
   const r = S.route; if (!r) return;
   const me = [S.pos.lng, S.pos.lat];
-  const MD = { car: [60, 400, 35], bike: [30, 160, 35], foot: [15, 70, 30], transit: [40, 300, 150], plane: [3000, 30000, 1e9] }[S.mode] || [60, 400, 35];
+  const MD = { car: [60, 400, 35], bike: [30, 160, 35], foot: [15, 70, 30], transit: [40, 300, 150], train: [40, 300, 150], plane: [3000, 30000, 1e9] }[S.mode] || [60, 400, 35];
   if (!S.pos.est && !r.stop && arrivedCheck(me, r)) return;
   if (r.stop && !S.pos.est) { if (!(S.parkAt && hav(me, S.parkAt) < 12 && !(S.pos.spd > 1.5))) { S.parkAt = me; S.parkT = Date.now(); } stopTick(me, r); }
   const step = r.steps[S.stepIdx];
@@ -2113,7 +2122,7 @@ function navTick() {
   // going the opposite way on the route's own street: never "off" the route, so it asks for a new one here
   // (again after 5 s, 10 s, 20 s... if there is no other way than turning round)
   const against = S.wrong && (S.pos.spd || 0) > 1.5; if (against) S.offCount = 2; else if (!S.wrong) S.wrongTry = 0;
-  const wait = against ? Math.min(60000, 5000 * 2 ** (S.wrongTry || 0)) : S.mode === 'transit' ? 60000 : S.mode === 'car' ? 3000 : 5000;
+  const wait = against ? Math.min(60000, 5000 * 2 ** (S.wrongTry || 0)) : bySched() ? 60000 : S.mode === 'car' ? 3000 : 5000;
   window.gpsModes?.tick(me);
   const nearEnd = hav(me, [r.dest.lng, r.dest.lat]) < 200 && !((S.pos.spd || 0) > 3); // looking for a spot by the destination: no new route
   const atStop = r.stop && hav(me, [r.stop.lng, r.stop.lat]) < 200 && !((S.pos.spd || 0) > 3); // looking for a spot or a pump
