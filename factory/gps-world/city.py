@@ -15,6 +15,7 @@ from pyproj import Transformer
 from rasterio.features import rasterize, shapes
 from rasterio.windows import from_bounds
 from scipy import ndimage as ni
+from scipy.spatial import cKDTree
 from signs import *
 from trees import kind as treekind, merc, spread
 NAME, W, S_, E, N = sys.argv[3], *map(float, sys.argv[4:8])
@@ -86,8 +87,8 @@ def moves(ex, J): # the shift for every outline: the usual one of the squares ar
     for n, m in enumerate((osm, ~osm)):
         P = np.array([(x, y, *v[n]) for x, y, v in R if v[n]])
         if len(P) < 5: continue
-        i = np.flatnonzero(m); d = np.hypot(c[i, 0, None] - P[None, :, 0], c[i, 1, None] - P[None, :, 1]); near = np.argsort(d, 1)[:, :9]; out[i] = np.stack([np.median(P[near, 2], 1), np.median(P[near, 3], 1)], 1)
-        out[i[np.take_along_axis(d, near[:, :1], 1)[:, 0] > 4000]] = 0; print('OpenStreetMap' if n == 0 else 'Microsoft', len(i), 'outlines moved by', np.median(np.hypot(*out[i].T)).round(2), 'm, at most', np.hypot(*out[i].T).max().round(2), 'squares agree within', np.median(np.hypot(P[:, 2] - np.median(P[:, 2]), P[:, 3] - np.median(P[:, 3]))).round(2), flush=True)
+        i = np.flatnonzero(m); d, near = cKDTree(P[:, :2]).query(c[i], min(9, len(P))); out[i] = np.stack([np.median(P[near, 2], 1), np.median(P[near, 3], 1)], 1)
+        out[i[d[:, 0] > 4000]] = 0; print('OpenStreetMap' if n == 0 else 'Microsoft', len(i), 'outlines moved by', np.median(np.hypot(*out[i].T)).round(2), 'm, at most', np.hypot(*out[i].T).max().round(2), 'squares agree within', np.median(np.hypot(P[:, 2] - np.median(P[:, 2]), P[:, 3] - np.median(P[:, 3]))).round(2), flush=True)
     np.save(f'{OUT}/{NAME}-moves.npy', out)
 def moved(g): m = np.load(f'{OUT}/{NAME}-moves.npy'); return np.array([shapely.transform(q, lambda c, v=v: c + v) for q, v in zip(g, m)])
 def load():
@@ -263,7 +264,6 @@ if __name__ == '__main__':
     K = np.array([0, 1, 2, 3, 0, 0])[sh]; crown = np.array([0, 0, 0, 0, 1, 2])[sh]
     MP, MK = mapped(); MH = np.zeros(len(MP)); MH[TA[:, 0].astype(int)] = TA[:, 1]; young = np.zeros(len(MP), bool)
     if len(MP):
-        from scipy.spatial import cKDTree
         m = np.c_[T.transform(MP[:, 0], MP[:, 1])]; kd = cKDTree(TR[:, :2]); d, i = kd.query(m); young = d > 5; ok = (d < 4) & (MK > 0); K[i[ok]] = MK[ok]; crown[i[ok]] = 0
         young &= ~np.isin(np.arange(len(MP)), shapely.STRtree(shapely.points(MP)).query(G, predicate='intersects')[1])
         c = np.concatenate([c, MP[young]]); hs = np.r_[hs, np.clip(MH[young], 3.5, 30)]; K = np.r_[K, MK[young]]; crown = np.r_[crown, np.zeros(young.sum(), int)]
