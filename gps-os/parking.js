@@ -248,7 +248,7 @@ function detail(it) {
 }
 const winter = () => { const k = mday(new Date()); return (k >= 1101 || k <= 415) && here()[1] > 44; };
 function car() { const c = store.get('parkedCar', null), m = store.get('parkMeter', null);
-  return (!c ? `<button class="wide pkHere" data-pk="here">🚗 ${L('I parked here: save my car', 'Je suis garé ici : retenir mon auto')}</button>` : '') + (c ? `<div class="npCar"><b>🚗 ${L('Your car', 'Votre auto')}</b> <span class="muted">${L('parked', 'stationnée')} ${when(c.t)}${S.pos ? ' · ' + fmtD(dist(here(), [c.lng, c.lat])) : ''}${c.until ? `<br>${L('Move it before ', 'À déplacer avant ')}<b>${when(c.until)}</b>` : ''}${c.pk ? `<br>🏁 ${L('You went to ', 'Vous alliez à ')}<b>${esc(c.pk.name)}</b>` : ''}</span>${noteBox(c)}<div class="btnrow"><button class="primary" data-pk="back">${L('To my car', 'Vers mon auto')}</button>${c.pk ? `<button class="ghost" data-pk="place">🏁 ${L('To the place', 'Vers le lieu')}</button>` : ''}<button class="ghost" data-pk="forget">${L('Forget', 'Oublier')}</button></div></div>` : '')
+  return (!c ? `<button class="wide pkHere" data-pk="here">🚗 ${L('I parked here: save my car', 'Je suis garé ici : retenir mon auto')}</button>` : '') + (window.gpsCarPhone?.row() || '') + (c ? `<div class="npCar"><b>🚗 ${L('Your car', 'Votre auto')}</b> <span class="muted">${c.live ? '📱 ' + L('told by the car phone', 'dit par le téléphone d’auto') : L('parked', 'stationnée') + ' ' + when(c.t)}${S.pos ? ' · ' + fmtD(dist(here(), [c.lng, c.lat])) : ''}${c.until ? `<br>${L('Move it before ', 'À déplacer avant ')}<b>${when(c.until)}</b>` : ''}${c.pk ? `<br>🏁 ${L('You went to ', 'Vous alliez à ')}<b>${esc(c.pk.name)}</b>` : ''}</span>${noteBox(c)}<div class="btnrow"><button class="primary" data-pk="back">${L('To my car', 'Vers mon auto')}</button>${c.pk ? `<button class="ghost" data-pk="place">🏁 ${L('To the place', 'Vers le lieu')}</button>` : ''}<button class="ghost" data-pk="forget">${L('Forget', 'Oublier')}</button></div></div>` : '')
     + (m ? `<p class="small muted">🔔 ${L('Reminder: 10 min before ', 'Rappel : 10 min avant ')}${when(m.end)} <button class="chip" data-pk="nobell">✕</button></p>` : ''); }
 function paint() {
   const el = P.el; if (!el || !P.open) return; const chips = [['here', '📍', L('Around me', 'Autour de moi')]]; if (target()) chips.push(['dest', '🏁', L('At destination', 'À destination')]); for (const k in HUB) chips.push([k, HUB[k][0], L(HUB[k][1], HUB[k][2])]);
@@ -376,6 +376,7 @@ const B = { hid: 0, seen: false, no: store.get('carNo', 0), at: 0, drove: 0, las
 const xy = p => [p.lng, p.lat];
 function offer() { // is the car worth offering now? returns metres, or 0
   const c = store.get('parkedCar', null); if (!c || !S.pos || S.nav || S.route || S.place || P.open || $('pkDone') || (S.pos.spd || 0) > 3 || Date.now() - c.t > 3 * DAY || (S.pos.acc || 0) > 150) return 0;
+  if (c.live) { if (window.gpsCarPhone?.moved) return 0; const h = store.get('home', null); if (h && dist(h, xy(c)) < 150) return 0; } // the car phone tells the place also at home: nothing to offer there
   const d = dist(here(), xy(c)); return d > 80 && d < 60e3 ? d : 0;
 }
 function hideBack() { if (B.el) { B.el.remove(); B.el = null; walkTo(null); } }

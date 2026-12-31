@@ -33,3 +33,11 @@ Free plan limits (Cloudflare docs, read 2026-12-30): 100,000 requests a day, 13,
 | False notes | Exact shape checked, middle value of 3 or more | Many false notes from one place could still paint a false jam. A limit per address would need the server to read the address: change `privacy.html` first |
 
 Location is hard to make anonymous. Treat the notes as personal information until the person in charge decides otherwise.
+
+# Car phone (gps-os/carphone.js): hidden test
+A phone left in the car tells its owner's phone where the car is. The same server passes the letters: `POST /car/<id>` with `{"w":"car"|"own","b":"<locked text>"}` answers with the other side's last letter; `GET /car/<id>` is the owner looking.
+- The code (12 signs, 60 bits) is made on the phone in the car and typed on the other phone. PBKDF2 (300,000 rounds) makes the id and the key from it; AES-GCM locks each letter. The code and the key never reach the server.
+- Memory only, last letter of each side, 24 hours, at most 500 pairs. If the server forgets, the next letter (one minute) puts it back.
+- Free plan: about 1,440 requests a day for a parked car, plus about 4 to 6 a minute while the owner looks. Count this again before it opens to everyone.
+- Before it opens: the owner's yes, rules against following people without their knowledge (for example a spoken word when the car starts), and the Cloudflare question above.
+- Test: two simulated phones with this server's real code (`two.cjs`).
