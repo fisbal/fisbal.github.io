@@ -53,6 +53,7 @@ function kindOf(t = {}, row) { // same rule as trees.py: 0 any, 1 needles, 2 sli
 }
 /* the trees in the app: [x, y] in metres on the flat world map, and their kind, one zoom-14 square at a time */
 let P = null, opening = null; const CELLS = new Map(), Z = 16384;
+addEventListener('gps-city', () => { CELLS.clear(); if (T) T.key = null; if (map?.getZoom() > ZMIN) map.triggerRepaint(); });
 const open = () => opening ||= fetch('world/trees.pack').then(r => { if (!r.ok) throw Error('trees missing'); return r.arrayBuffer(); }).then(buf => {
   const b = new Uint8Array(buf), v = new DataView(buf); if (String.fromCharCode(...b.subarray(0, 4)) !== 'GTR1') throw Error('trees damaged');
   const c = v.getUint32(4, true), n = v.getUint32(8, true), full = new Set(), at = new Map(); let o = 12;
@@ -63,14 +64,15 @@ const open = () => opening ||= fetch('world/trees.pack').then(r => { if (!r.ok) 
 const even = v => { v &= 0x55555555; v = (v | v >> 1) & 0x33333333; v = (v | v >> 2) & 0x0F0F0F0F; v = (v | v >> 4) & 0x00FF00FF; return (v | v >> 8) & 0xFFFF; };
 function cell(k) {
   let c = CELLS.get(k); if (c) return c;
-  const a = P.at.get(k), pos = [], kind = [];
-  if (a) { const X = Math.floor(k / Z), Y = k % Z; let o = a[0], z = 0; const end = o + a[1];
-    while (o < end) { let r = 0, s = 0, y; do { y = P.b[o++]; r |= (y & 127) << s; s += 7; } while (y & 128); z += r >>> 2; kind.push(r & 3);
+  // a city measured from the air has more trees, each with its own height; until its file is there, the usual ones
+  const X = Math.floor(k / Z), Y = k % Z, city = window.gpsCity?.trees(X, Y), a = city ? [0, city.length] : P?.at.get(k), b = city || P?.b, pos = [], kind = [], h = [];
+  if (a) { let o = a[0], z = 0; const end = o + a[1];
+    while (o < end) { let r = 0, s = 0, y; do { y = b[o++]; r |= (y & 127) << s; s += 7; } while (y & 128); z += r >>> 2; kind.push(r & 3); if (city) h.push(b[o++]);
       pos.push((X + (even(z) + 0.5) / 2048) / Z * EARTH, (Y + (even(z >> 1) + 0.5) / 2048) / Z * EARTH); } }
-  c = { pos: Float64Array.from(pos), kind: Uint8Array.from(kind) };
+  c = { pos: Float64Array.from(pos), kind: Uint8Array.from(kind), h: city ? Uint8Array.from(h) : null };
   CELLS.set(k, c); if (CELLS.size > 30) CELLS.delete(CELLS.keys().next().value); return c;
 }
-const covered = (lng, lat) => { if (!P) return false; const m = maplibregl.MercatorCoordinate.fromLngLat([lng, lat]); return P.full.has(Math.floor(m.x * 1024) * 1024 + Math.floor(m.y * 1024)); };
+const covered = (lng, lat) => { const m = maplibregl.MercatorCoordinate.fromLngLat([lng, lat]); if (window.gpsCity?.has(Math.floor(m.x * Z), Math.floor(m.y * Z))) return true; if (!P) return false; return P.full.has(Math.floor(m.x * 1024) * 1024 + Math.floor(m.y * 1024)); };
 // the same tree always gets the same looks: they come from its place
 const dice = (x, y, n) => { const v = Math.sin((x % 9973) * 12.9898 + (y % 9967) * 4.1414 + n * 78.233) * 43758.5453; return v - Math.floor(v); };
 let extra = null, drawn = 0; // extra: trees along the trip, outside the area of the file
@@ -126,16 +128,17 @@ function pick(g, cam) { // cam: metres on the flat world map, height
   const c = map.getCenter(), s = 1 / Math.cos(c.lat * RAD), m = maplibregl.MercatorCoordinate.fromLngLat(c), tx = Math.floor(m.x * Z), ty = Math.floor(m.y * Z);
   const reach = (REACH[lv] + cam[2]) * s, dx = Math.sin(brg * RAD), dy = -Math.cos(brg * RAD), ahead = pitch > 40, near = [];
   const scan = c => { for (let i = 0; i < c.kind.length; i++) { const x = c.pos[2 * i] - cam[0], y = c.pos[2 * i + 1] - cam[1], d = Math.hypot(x, y); if (d < reach && (!ahead || d < 40 || x * dx + y * dy > d * 0.3)) near.push([d, c, i]); } };
-  if (P) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) scan(cell((tx + i) * Z + ty + j));
+  const fx = m.x * Z - tx, fy = m.y * Z - ty, gap = (reach + 40) / EARTH * Z; // only the squares in reach
+  if (P || window.gpsCity) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i < 0 ? fx < gap : i > 0 ? 1 - fx < gap : true) && (j < 0 ? fy < gap : j > 0 ? 1 - fy < gap : true)) scan(cell((tx + i) * Z + ty + j));
   if (extra) scan(extra);
   near.sort((a, b) => a[0] - b[0]); T.far = reach;
   if (near.length > SHOW[lv]) { near.length = SHOW[lv]; T.far = near.at(-1)[0]; }
   near.reverse(); T.org = [cam[0], cam[1]];
   const a = new Float32Array(near.length * 10);
   near.forEach(([, c, i], n) => {
-    const X = c.pos[2 * i], Y = c.pos[2 * i + 1], r = q => dice(X, Y, q), w = c.kind[i], mix = r(1), k = w === 1 ? 4 : w === 2 ? 3 : w === 3 ? 2 : mix < 0.42 ? 0 : mix < 0.76 ? 1 : 2, K = KIND[k];
+    const X = c.pos[2 * i], Y = c.pos[2 * i + 1], r = q => dice(X, Y, q), w = c.kind[i], mix = r(1), e = c.h?.[i], cr = e >> 6, k = w === 1 ? 4 : w === 2 ? 3 : w === 3 ? 2 : cr ? cr - 1 : mix < 0.42 ? 0 : mix < 0.76 ? 1 : 2, K = KIND[k];
     let z = 0; if (map.terrain) try { z = map.queryTerrainElevation(new maplibregl.MercatorCoordinate(X / EARTH, Y / EARTH).toLngLat()) || 0; } catch {}
-    a.set([X - cam[0], cam[1] - Y, z, K.h[0] + (K.h[1] - K.h[0]) * r(2), k, K.half * (r(3) < 0.5 ? -1 : 1), 0.86 + 0.26 * r(4), r(5), s, K.r], n * 10); });
+    a.set([X - cam[0], cam[1] - Y, z, c.h ? 2 + (e & 63) / 2 : K.h[0] + (K.h[1] - K.h[0]) * r(2), k, K.half * (r(3) < 0.5 ? -1 : 1), 0.86 + 0.26 * r(4), r(5), s, K.r], n * 10); });
   g.bindBuffer(g.ARRAY_BUFFER, T.buf); g.bufferData(g.ARRAY_BUFFER, a, g.DYNAMIC_DRAW); T.n = near.length;
 }
 function drawTrees(g, args) {

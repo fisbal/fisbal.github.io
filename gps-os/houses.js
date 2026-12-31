@@ -65,11 +65,12 @@ function wanted() {
 /* ---------- layers ---------- */
 const FC = features => ({ type: 'FeatureCollection', features });
 const poly = (ring, properties) => ({ type: 'Feature', properties, geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] } });
+addEventListener('gps-city', () => { try { if (map.getSource('houses')) push(); } catch {} });
 function push() {
   if (!map.getSource('houses')) return;
   const h = [], n = [];
-  if (on) for (const d of TILES.values()) {
-    for (const b of d.b) if (!b[0]) h.push(poly(b[2], { h: b[1] || 6 })); // OpenStreetMap houses are already on the map
+  if (on) for (const [k, d] of TILES) {
+    if (!window.gpsCity?.done(...k.split('/').map(Number))) for (const b of d.b) if (!b[0]) h.push(poly(b[2], { h: b[1] || 6 })); // OpenStreetMap houses are already on the map
     for (const a of d.a) n.push({ type: 'Feature', properties: { n: a[2] }, geometry: { type: 'Point', coordinates: [a[0], a[1]] } });
   }
   map.getSource('houses').setData(FC(h)); map.getSource('house-nums').setData(FC(n)); show();
@@ -81,7 +82,7 @@ function layers() {
   const li = L.map(l => l.type).lastIndexOf('fill-extrusion'), sym = (L.slice(li + 1).find(l => l.type === 'symbol') || {}).id;
   // maxzoom 16: the data is cut once per ~400 m square instead of again at every street-level zoom (light on phones)
   const src = (id, attribution) => map.addSource(id, { type: 'geojson', data: FC([]), maxzoom: 16, ...(attribution ? { attribution } : {}) });
-  src('houses', 'Houses: © OpenStreetMap contributors, Microsoft, Overture Maps Foundation'); src('house-nums', 'Addresses: Données Québec (CC BY 4.0), Statistics Canada, OpenAddresses'); src('house-target');
+  src('houses', 'Houses: © OpenStreetMap contributors, Microsoft, Overture Maps Foundation. City roof heights and trees: HRDEM, Government of Canada'); src('house-nums', 'Addresses: Données Québec (CC BY 4.0), Statistics Canada, OpenAddresses'); src('house-target');
   const wall = { 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': 0 };
   // same walls as the map's own buildings, so added houses look like the rest of the street
   if (S.style !== 'satellite') map.addLayer({ id: 'houses-3d', type: 'fill-extrusion', source: 'houses', minzoom: 14.5, layout: { visibility: S.buildings ? 'visible' : 'none' },
