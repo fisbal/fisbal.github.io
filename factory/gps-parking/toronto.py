@@ -13,7 +13,11 @@ def fetch(name, pack, want):
     f = f'{TMP}/{name}'
     if not os.path.exists(f):
         r = json.loads(subprocess.run(['curl', '-sSfL', '--retry', '3', API + pack], capture_output=True, check=True).stdout)['result']['resources']; url = next(q['url'] for q in r if want(q))
-        subprocess.run(['curl', '-sSfL', '--retry', '3', '-m', '900', '-o', f + '~', url], check=True); os.rename(f + '~', f)
+        for i in range(8): # the city's server often cuts such a long answer: go on from where it stopped
+            if subprocess.run(['curl', '-sSfL', '--http1.1', '-m', '600', '-C', '-', '-o', f + '~', url]).returncode == 0: break
+            time.sleep(5 * i)
+        else: raise RuntimeError('no full answer: ' + url)
+        os.rename(f + '~', f)
     return json.load(open(f))
 
 # ---------------- the streets ----------------
