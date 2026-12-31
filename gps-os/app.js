@@ -1927,6 +1927,7 @@ function endRoute() {
 /* ---------- turn-by-turn navigation ---------- */
 $('btnGo').addEventListener('click', () => (S.nav ? stopNav() : startNav()));
 async function startNav() {
+  if (window.gpsDepot?.board()) return; // a flight: the car takes you to the airport first (depot.js)
   window.gpsScout?.forget(); window.gpsFree?.trip();
   if (!S.pos) { startLocation(); toast(gpsL('Waiting for your position to start…', 'En attente de votre position pour partir…')); }
   keepRoute(S.route?.src, S.route?.dest);
