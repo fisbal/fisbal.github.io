@@ -204,6 +204,7 @@ function choose(i, quiet) {
   const it = M.trips[i]; if (!it) return;
   M.sel = i; M.said = {};
   const r = tripRoute(it);
+  const on = r.trip.legs.filter(l => kindOf(l.mode) === 'train' && l.coords.length > 2); M.rail = on.length ? window.gpsWorld?.way?.add(on.flatMap(l => l.coords)) || null : null; // to save before leaving
   const s = it.st; M.access = s ? { ...s, it } : null;
   window.gpsSetTrip(r, s ? { lng: s.at[0], lat: s.at[1] } : M.from, M.dest, M.label, quiet);
   drawTrip(r.trip);
@@ -300,7 +301,8 @@ async function planFlight(from, dest, label, quiet, pickA, pickB) {
     { maneuver: { type: 'arrive', modifier: 'straight', location: g2c[g2c.length - 1] }, name: L('Your destination', 'Votre destination'), text: window.gpsI18n ? gpsI18n.t('arrive') : 'Arrive at your destination', icon: '⚑', distance: 0, duration: 0 }
   ];
   const coords = [...g1.coords, ...path, ...g2c], total = g1.duration + before + fly + after + g2.duration;
-  M.flight = { A, B, As, Bs, path, gc, fly, before, after, g1, g2, intl, total, doorA };
+  const way = window.gpsWorld?.way?.add(g2.coords, path) || null; // the drive over there, for no signal (worldmap.js)
+  M.flight = { way, A, B, As, Bs, path, gc, fly, before, after, g1, g2, intl, total, doorA };
   window.gpsSetTrip({ geometry: { type: 'LineString', coordinates: coords }, distance: g1.distance + gc + g2.distance, duration: total, legs: [{ steps }], trip: { kind: 'plane' } }, from, dest, label, quiet);
   setData({ type: 'FeatureCollection', features: [F('ground', g1.coords), F('ground', g2c), F('flight', path),
     F('hub', pa, { c: '#1a73e8', n: `${A.a.iata} · ${A.a.city || A.a.name}` }), F('hub', path[path.length - 1], { c: '#1a73e8', n: `${B.a.iata} · ${B.a.city || B.a.name}` }), F('plane', path[0], { r: brg(path[0], path[1]) })] });
@@ -340,6 +342,7 @@ function box() {
     b.addEventListener('click', e => {
       const o = e.target.closest('[data-trip]'); if (o) { choose(+o.dataset.trip); return; }
       const a = e.target.closest('[data-ap]'); if (a) { const f = M.flight; planFlight(M.from, M.dest, M.label, false, a.dataset.side === 'A' ? a.dataset.ap : f.A.a.iata, a.dataset.side === 'B' ? a.dataset.ap : f.B.a.iata); return; }
+      if (e.target.closest('#flSave button')) { window.gpsWorld.way.save(); flSave(); return; }
       if (e.target.closest('#tripShow')) window.gpsShow.start();
       if (e.target.closest('#tripDrive')) $('btnGo').click(); // the same as Start: the car first, the flight stays remembered
     });
@@ -374,7 +377,8 @@ function routeShown(r) {
         const late = x.legs.some(l => l.realTime && l.startTime !== l.scheduledStartTime);
         const chips = x.legs.filter(l => !(kindOf(l.mode) === 'walk' && l.duration < 90)).map(l => badge(l)).join('<i class="tSep">›</i>');
         return `<button class="tOpt${i === M.sel ? ' on' : ''}" data-trip="${i}"><div class="tChips">${chips}</div><div class="tTimes"><b>${fmtT(x.duration)}</b><span>${clock(x.startTime)} → ${clock(x.endTime)}${late ? ` · <em class="${'rt'}">${L('live', 'en direct')}</em>` : ''}</span></div></button>`;
-      }).join('')}</div>`;
+      }).join('')}</div><div id="flSave" hidden><p class="muted small" role="status"></p><button type="button" class="wide"></button></div>`;
+    flSave();
     // timeline instead of the plain list
     $('steps').innerHTML = timeline(t, r);
     return;
@@ -390,8 +394,10 @@ function routeShown(r) {
       <div class="fBar"><span style="flex:${f.g1.duration}" title="${L('Drive', 'Auto')}">${ICON.car}</span><span style="flex:${f.before}" class="air" title="${L('Airport', 'Aéroport')}">${fmtT(f.before)}</span><span style="flex:${f.fly}" class="fly">${ICON.plane}</span><span style="flex:${f.after + f.g2.duration}">${ICON.car}</span></div>
       <p class="muted small">${L(`If you leave now: arrive about ${clock(arr)} (your time). ${f.intl ? 'International: 3 h at the airport before take-off.' : 'Domestic: 1 h 30 at the airport before take-off.'} Flight time is an estimate from the distance; check your airline.`, `En partant maintenant : arrivée vers ${clock(arr)} (votre heure). ${f.intl ? 'International : 3 h à l\u2019aéroport avant le décollage.' : 'Intérieur : 1 h 30 à l\u2019aéroport avant le décollage.'} Durée estimée selon la distance; vérifiez auprès du transporteur.`)}</p>
       <div class="fAps"><span>${L('From', 'Départ')}</span>${ap(f.As, 'A', f.A.a.iata)}</div><div class="fAps"><span>${L('To', 'Arrivée')}</span>${ap(f.Bs, 'B', f.B.a.iata)}</div>
+      <div id="flSave" hidden><p class="muted small" role="status"></p><button type="button" class="wide"></button></div>
       ${window.gpsShow?.can() ? `<button id="tripShow" class="wide">${ICON.plane} ${L('See the take-off and landing', 'Voir le décollage et l’atterrissage')}</button>` : ''}
       <button id="tripDrive" class="wide">${ICON.car} ${L(`Drive to ${f.A.a.iata} now`, `Aller à ${f.A.a.iata} en auto`)}</button></div>`;
+    flSave();
   }
 }
 function timeline(t, r) {
@@ -408,6 +414,24 @@ function timeline(t, r) {
 }
 
 /* ============================== while travelling ============================== */
+// is the phone ready for a flight without internet?
+function flSave() {
+  const el = $('flSave'), f = M.flight, line = f ? f.way : M.rail, w = window.gpsWorld?.way; if (!el) return; el.hidden = !line || !w; if (el.hidden) return;
+  const s = w.state(line), [p, b] = el.children, city = f ? (f.B.a.city || f.B.a.name).replace(/ \(.*/, '') : '';
+  if (!f) { const t = s.ok ? L('✓ Ready without internet: the maps along the line are saved', '✓ Prêt sans Internet : les cartes le long de la ligne sont enregistrées') : s.going ? L(`Saving the maps along the line: ${s.pct}%. Keep the app open.`, `Enregistrement des cartes le long de la ligne : ${s.pct} %. Gardez l’appli ouverte.`)
+      : s.full ? L('Not enough free space to save the maps along the line.', 'Pas assez d’espace libre pour enregistrer les cartes le long de la ligne.') : L('Trains often lose the internet. Save the maps before you leave.', 'Internet coupe souvent dans le train. Enregistrez les cartes avant de partir.');
+    if (p.textContent !== t) p.textContent = t; b.hidden = s.ok || s.going || !navigator.onLine; const n = L(`Save for the train (about ${s.mb} MB)`, `Enregistrer pour le train (environ ${s.mb} Mo)`); if (b.textContent !== n) b.textContent = n; return; }
+  const t = s.ok ? L(`✓ Ready without internet: the drive from ${city} is saved`, `✓ Prêt sans Internet : la route depuis ${city} est enregistrée`) : s.going ? L(`Saving the maps for your arrival: ${s.pct}%. Keep the app open.`, `Enregistrement des cartes pour l’arrivée : ${s.pct} %. Gardez l’appli ouverte.`)
+    : s.full ? L('Not enough free space to save the maps for your arrival.', 'Pas assez d’espace libre pour enregistrer les cartes de l’arrivée.') : L('There may be no internet when you land. Save the maps before you leave.', 'Il n’y aura peut-être pas d’Internet à l’arrivée. Enregistrez les cartes avant de partir.');
+  if (p.textContent !== t) p.textContent = t; b.hidden = s.ok || s.going || !navigator.onLine; const n = L(`Save for the flight (about ${s.mb} MB)`, `Enregistrer pour le vol (environ ${s.mb} Mo)`); if (b.textContent !== n) b.textContent = n;
+}
+// no GPS in the train (a tunnel, a middle seat): the next stop comes from the timetable
+setInterval(() => {
+  const r = S.route, t = r?.trip; if (!S.nav || t?.kind !== 'transit' || S.pos && !S.gpsLost) return; const s = r.steps[S.stepIdx], l = s?.alight && t.legs[s.ride]; if (!l) return;
+  const now = Date.now(), at = p => new Date(p.arrival || p.departure || p.scheduledArrival || 0), n = [...(l.intermediateStops || []), { ...l.to, arrival: l.to.arrival || l.endTime }].find(p => +at(p) > now);
+  hudExtra(n ? L(`No GPS · ${n.name} ≈ ${clock(at(n))}`, `Sans GPS · ${n.name} ≈ ${clock(at(n))}`) : L('No GPS · you should be there', 'Sans GPS · vous devriez y être'));
+}, 3000);
+setInterval(() => { if ((M.flight || M.rail) && !S.nav && $('flSave')) flSave(); }, 1500);
 function tick(me) {
   const r = S.route, t = r?.trip; if (!t || !S.nav) return;
   const s = r.steps[S.stepIdx];
@@ -467,7 +491,7 @@ const pin = (bg, svg) => `<svg viewBox="0 0 48 48" width="46" height="46"><circl
 window.gpsModeIcon = k => k === 'walker' ? pin('#0a5cff', ICON.walk) : ICON[k] && k !== 'plane' && k !== 'walk' ? pin(DEF[k] || '#0a5cff', ICON[k]) : k === 'plane' ? '<img src="models/plane-top.png" width="64" height="64" alt="">' : null;
 
 function clear() {
-  M.gen++; M.flight = null; M.access = null; cancelAnimationFrame(M.anim);
+  M.gen++; M.flight = null; M.access = null; M.rail = null; cancelAnimationFrame(M.anim);
   if (data.features.length) setData(empty());
   const b = $('tripBox'); if (b) { b.hidden = true; b.innerHTML = ''; }
 }
@@ -510,6 +534,13 @@ function reached(step, d) {
 }
 window.gpsDrawMe?.(); // now that the walker / vehicle drawings exist
 window.gpsModes = { airportsNear, flightLine, arc, get flight() { return M.flight; }, get access() { return M.access; },
+  // the app was opened again on the way: the same trip goes on, also without internet (depot.js)
+  resume(it, dest) {
+    const a = it.legs[0].from; M.gen++; Object.assign(M, { trips: [{ ...it, st: null }], from: S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : { lng: a.lon, lat: a.lat }, dest, label: '' }); choose(0, true);
+    const r = S.route, now = Date.now(); let k = 1; r?.steps.forEach((s, i) => { const l = s.ride != null && r.trip.legs[s.ride]; if (!l) return;
+      if (s.board && now > +new Date(l.startTime) + 60e3 && !(S.pos && hav([S.pos.lng, S.pos.lat], s.maneuver.location) < 250)) k = i + 1; if (s.alight && now > +new Date(l.endTime) + 300e3) k = i + 1; });
+    return r ? Math.max(1, Math.min(k, r.steps.length - 1)) : 0;
+  },
   // at the station: the trip that was chosen, or a new one when its train has gone (depot.js)
   async take(it, dest) { const p = { lng: S.pos.lng, lat: S.pos.lat }, l = it.legs.find(x => kindOf(x.mode) !== 'walk');
     if (l && new Date(l.startTime) > Date.now() - 60e3) { M.gen++; Object.assign(M, { trips: [{ ...it, st: null }], from: p, dest, label: '' }); choose(0, true); return; }

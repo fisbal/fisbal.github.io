@@ -84,6 +84,6 @@ setInterval(() => {
   const climb = Math.atan2(A.vs, Math.max(50, v)) / R, was = C.st.fly?.pitch ?? 0, pitch = clamp(climb > 1 ? climb * 1.6 : climb < -1 ? climb * 0.5 : 0, -5, 15); // a plane going down keeps its nose nearly level
   if (Math.abs(pitch - was) > 0.4 || !C.st.fly) { C.st.fly = { h: 0, pitch, roll: 0 }; map.triggerRepaint(); }
 }, 1000);
-const zoom = () => { const h = flying() ? agl() : null; return h == null ? 8.5 : clamp(16.2 - Math.log2(1 + h / 60) * 1.05, 8.5, 16.2); }; // app.js: how close the camera follows
+const zoom = () => { const h = flying() ? agl() : null, w = window.gpsWorld?.way; if (!navigator.onLine && w && S.pos && (h == null || h > 1500) && !w.roads([S.pos.lng, S.pos.lat])) return 5.6; return h == null ? 8.5 : clamp(16.2 - Math.log2(1 + h / 60) * 1.05, 8.5, 16.2); }; // app.js: how close the camera follows
 window.gpsShow = { start, stop, can, zoom, get state() { return X; } };
 })();
