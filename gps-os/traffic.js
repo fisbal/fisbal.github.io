@@ -351,6 +351,7 @@ function onward(a, b) {
 /* quick: a new route while driving. It must come at once: nothing is waited for longer than about a second, and the
    regular check every few minutes does the rest. */
 async function plan(from, dest, { quick = false } = {}) {
+  if (window.gpsTruck?.rig()) return window.gpsTruck.plan(from, dest, { quick }); // a truck or a bus has its own planner
   const a = [from.lng, from.lat], b = [dest.lng, dest.lat];
   const quebec = inBox(a, QC_BOX) || inBox(b, QC_BOX), area = roadBox([a, b]);
   const live = !!cfg.key && cfg.keyOk !== false && navigator.onLine;
@@ -725,5 +726,5 @@ css.textContent = `#altBox{display:flex;flex-direction:column;gap:6px;margin:8px
 .tqPop b{display:block;margin-bottom:4px}.tqPop p{margin:0 0 6px;white-space:pre-line;font-size:13px}.tqPop small{color:#667}`;
 document.head.appendChild(css);
 
-window.gpsTraffic = { plan, timeLeft, openRoad, townTime, dress, heard: 0, show, loadQC, _ask: ask, _hits: hits, get live() { return !!cfg.key && cfg.keyOk !== false; } };
+window.gpsTraffic = { plan, timeLeft, openRoad, townTime, dress, heard: 0, show, loadQC, _ask: ask, _hits: hits, roadsFor, roadBox, get live() { return !!cfg.key && cfg.keyOk !== false; } };
 })();
