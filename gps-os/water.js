@@ -115,7 +115,7 @@ const layer = {
   onRemove(m, g) { if (tex) g.deleteTexture(tex); for (const k in progs) g.deleteProgram(progs[k].p); tex = null; progs = {}; gl = null; },
   render(g, args) {
     if (!tex || broken) return;
-    try { draw(g, args); } catch (e) { broken = true; console.warn('water off', e); }
+    try { draw(g, args, layer.base, true); } catch (e) { broken = true; console.warn('water off', e); }
   }
 };
 function program(g, args, terrain, few) {
@@ -131,8 +131,10 @@ function program(g, args, terrain, few) {
   return (progs[key] = { p, u });
 }
 const frac = x => x - Math.floor(x);
-function draw(g, args) {
-  const painter = map.painter, tr = painter.transform, base = map.style._layers[layer.base]; if (!base) return;
+// the same water where roads3d.js has to cover the flat map's bridge line, under and beside a bridge
+const under = { id: 'gpsos-water-under', type: 'custom', renderingMode: '2d', minzoom: 15, render(g, args) { if (!tex || broken) return; try { draw(g, args, 'r3d-shade', false); } catch (e) { broken = true; console.warn('water off', e); } } };
+function draw(g, args, baseId, first) {
+  const painter = map.painter, tr = painter.transform, base = map.style._layers[baseId]; if (!base) return;
   const tm = map.style.tileManagers[base.source]; if (!tm) return;
   const coords = tm.getVisibleCoordinates(), tiles = [];
   for (const id of coords) { const b = tm.getTile(id)?.getBucket(base); if (b?.layoutVertexBuffer?.buffer && b.indexBuffer?.buffer) tiles.push([id, b]); }
@@ -141,10 +143,10 @@ function draw(g, args) {
 
   // the clock of the waves: runs while the map moves or for a while after a touch, then slows down to a stop
   const going = S.nav || map.isMoving() ? 1 : Math.max(0, Math.min(1, (until - now) / 2500));
-  if (!still.matches) clock += Math.min(0.1, (now - lastT) / 1000) * going;
+  if (first && !still.matches) clock += Math.min(0.1, (now - lastT) / 1000) * going;
   lastT = now;
   // this picture is one the waves asked for: if they keep coming late, the device is busy, so the waves rest
-  if (asked) { late = now - asked > 120 ? late + 1 : 0; asked = 0; if (late > 3) { until = Math.min(until, now); late = 0; } }
+  if (first && asked) { late = now - asked > 120 ? late + 1 : 0; asked = 0; if (late > 3) { until = Math.min(until, now); late = 0; } }
   if (!S.nav && !still.matches && until > now && HOLD[lv] && !timer && !document.hidden) timer = setTimeout(() => { timer = 0; asked = performance.now(); map.triggerRepaint(); }, GAP[lv]);
 
   const { p, u } = program(g, args, !!ter, lv > 1), ctx = painter.context;
@@ -213,5 +215,6 @@ function dress(m, s) {
   layer.base = L[wi].id; broken = false;
   try { map.addLayer(layer, L[wi + 1]?.id); } catch (e) { console.warn('water', e); }
 }
-window.gpsWater = { dress, get info() { return { on: !!tex && !broken, clock, until }; } };
+window.gpsWater = { dress, get fill() { return (night() ? COLORS.night : COLORS.day).fill; },
+  under(before) { if (map && map.getLayer(ID) && !map.getLayer(under.id)) try { map.addLayer(under, before); } catch (e) { console.warn('water', e); } }, get info() { return { on: !!tex && !broken, clock, until }; } };
 })();
