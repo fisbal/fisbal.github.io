@@ -15,7 +15,9 @@ const PIECE = 400, HIDE = 800, EXTRA = 600, AROUND = 600, GAP = 180e3; // metres
 const S = window.gpsS; if (!S) return;
 const store = { get(k, d) { try { const v = localStorage.getItem('gpsos.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('gpsos.' + k, JSON.stringify(v)); } catch {} } };
 const L = (en, fr) => window.gpsL ? window.gpsL(en, fr) : en;
-let server = SERVER, test = store.get('sharetest', false) === true, on = store.get('share', false) === true, sent = 0, failed = 0;
+let server = SERVER, test = store.get('sharetest', false) === true, on = store.get('share', false) === true;
+let tally = store.get('sharetally', null); // for the test: how many notes left in the last day, also after the app was closed
+if (!(tally?.from > Date.now() - 864e5)) tally = { from: Date.now(), sent: 0, failed: 0, got: 0 };
 const ready = () => !!server && (OPEN || test), sharing = () => ready() && on;
 const far = (a, b) => Math.hypot((a[0] - b[0]) * Math.cos(a[1] * Math.PI / 180) * 111320, (a[1] - b[1]) * 110540);
 const apart = (a, b) => Math.abs((a - b + 540) % 360 - 180);
@@ -45,8 +47,8 @@ function road(lng, lat, d, m, t, now) {
   });
 }
 async function send(n) { // a plain note: no cookie, no address of the page
-  try { const r = await fetch(server + '/note', { method: 'POST', body: JSON.stringify(n), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(10000) }); if (r.ok) sent++; else failed++; } catch { failed++; }
-  if (!OPEN) count();
+  try { const r = await fetch(server + '/note', { method: 'POST', body: JSON.stringify(n), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(10000) }); if (r.ok) tally.sent++; else tally.failed++; } catch { tally.failed++; }
+  store.set('sharetally', tally); if (!OPEN) count();
 }
 function tick(now = Date.now()) {
   if (!sharing()) { soon = []; drop(); return; }
@@ -66,6 +68,7 @@ async function load(box) { // the roads around a trip or the map
     const was = tiles.get(k); if (was && Date.now() - was.t < 120e3) return;
     try { const r = await fetch(server + '/live/' + k, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(6000) }); if (r.ok) tiles.set(k, { t: Date.now(), v: (await r.json()).roads || [] }); } catch {}
   }));
+  let n = 0; for (const t of tiles.values()) n += t.v.length; if (n > tally.got) { tally.got = n; store.set('sharetally', tally); }
 }
 function at(lng, lat, d) { // metres per second told by others in the last minutes, or null
   if (!sharing()) return null; const t = tiles.get(key(lng, lat)); if (!t || Date.now() - t.t > 6e5) return null;
@@ -80,8 +83,8 @@ function at(lng, lat, d) { // metres per second told by others in the last minut
 
 /* ---------- the choice, in the settings ---------- */
 function count() { // on a test phone only: does it work?
-  const el = document.getElementById('shareCount'); if (!el) return; let roads = 0; for (const t of tiles.values()) if (Date.now() - t.t < 6e5) roads += t.v.length;
-  el.textContent = L(`Test: ${sent} notes sent, ${soon.length + (trip?.wait.length || 0)} waiting, ${failed} failed, ${roads} road speeds received.`, `Essai : ${sent} notes envoyées, ${soon.length + (trip?.wait.length || 0)} en attente, ${failed} échouées, ${roads} vitesses de routes reçues.`);
+  const el = document.getElementById('shareCount'); if (!el) return; const wait = soon.length + (trip?.wait.length || 0), { sent, failed, got } = tally;
+  el.textContent = L(`Test, last 24 hours: ${sent} notes sent, ${wait} waiting, ${failed} failed, ${got} road speeds received.`, `Essai, dernières 24 heures : ${sent} notes envoyées, ${wait} en attente, ${failed} échouées, ${got} vitesses de routes reçues.`);
 }
 function dress() {
   let box = document.getElementById('shareBox'); if (!ready()) { box?.remove(); return; }
@@ -109,5 +112,5 @@ if (!OPEN) {
   setInterval(() => { if (test && document.getElementById('shareCount')?.offsetParent) count(); }, 3000);
 }
 dress(); new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
-window.gpsShare = { road, load, at, set, get on() { return sharing(); }, _t: { note, tick, get soon() { return soon; }, get trip() { return trip; }, get sent() { return sent; }, server: u => { server = u; test = !!u; dress(); } } };
+window.gpsShare = { road, load, at, set, get on() { return sharing(); }, get report() { return { shown: ready(), on: sharing(), ...tally }; }, _t: { note, tick, get soon() { return soon; }, get trip() { return trip; }, get sent() { return tally.sent; }, server: u => { server = u; test = !!u; dress(); } } };
 })();

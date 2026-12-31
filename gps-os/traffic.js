@@ -242,7 +242,7 @@ function keylessTime(r) { // OSRM time, with your learned speeds where you have 
       any += hit; gone += base;
     }
   }
-  return { time: t, learned: any };
+  r.pieces = j; return { time: t, learned: any };
 }
 
 /* ---------- TomTom (only on a device that holds a key) ---------- */
@@ -334,7 +334,7 @@ function finish(c) { // traffic time into the route itself, so every ETA in the 
   const r = c.r, base = r.duration, eta = Math.max(c.time - c.block, base * 0.45);
   const k = eta / (base || 1);
   if (!r._base) { r._base = base; for (const l of r.legs) for (const s of l.steps) s.duration *= k; r.duration = eta; }
-  r.traffic = { delay: Math.max(0, Math.round(eta - (c.tt ? c.tt.base : base))), live: !!c.tt, works: c.hits.filter(h => h.kind !== 'closed').length, closedAvoided: c.avoided, closed: c.block > 0, src: c.src, features: trafficFeatures(c), learned: c.learned || 0 };
+  r.traffic = { delay: Math.max(0, Math.round(eta - (c.tt ? c.tt.base : base))), live: !!c.tt, works: c.hits.filter(h => h.kind !== 'closed').length, closedAvoided: c.avoided, closed: c.block > 0, src: c.src, features: trafficFeatures(c), learned: c.learned || 0, pieces: c.r.pieces || 0 };
   return r;
 }
 const soon = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))]);
@@ -725,5 +725,5 @@ css.textContent = `#altBox{display:flex;flex-direction:column;gap:6px;margin:8px
 .tqPop b{display:block;margin-bottom:4px}.tqPop p{margin:0 0 6px;white-space:pre-line;font-size:13px}.tqPop small{color:#667}`;
 document.head.appendChild(css);
 
-window.gpsTraffic = { plan, openRoad, townTime, dress, heard: 0, show, loadQC, _ask: ask, _hits: hits, get live() { return !!cfg.key && cfg.keyOk !== false; } };
+window.gpsTraffic = { plan, timeLeft, openRoad, townTime, dress, heard: 0, show, loadQC, _ask: ask, _hits: hits, get live() { return !!cfg.key && cfg.keyOk !== false; } };
 })();
