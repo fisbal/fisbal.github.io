@@ -97,7 +97,7 @@ function said(r) {
 }
 
 /* ---------------- looking ---------------- */
-const P = { open: false, ctx: 'here', hub: null, mins: store.get('parkMins', 120), sort: store.get('parkSort', 'deal'), freeOnly: false, items: [], lines: [], sel: null, busy: false, gen: 0, info: '', hubs: null, el: null };
+const P = { open: false, ctx: 'here', hub: null, mins: store.get('parkMins', 120), sort: store.get('parkSort', 'deal'), freeOnly: false, items: [], lines: [], sel: null, busy: false, gen: 0, tg: 0, by: null, byOf: null, info: '', hubs: null, el: null };
 const here = () => S.pos ? [S.pos.lng, S.pos.lat] : map.getCenter().toArray();
 const target = () => S.route?.dest?.pk || S.route?.dest || (S.place ? S.place : null); // where the person wants to be, not the parking itself
 const HUB = { h: ['🏨', 'Hotels', 'Hébergement'], a: ['✈️', 'Airports', 'Aéroports'], t: ['🚆', 'Stations', 'Gares'] };
@@ -149,15 +149,57 @@ async function find(o, at, mins, R) {
   } else for (const t of await window.gpsNearby?.lots?.(o) || []) items.push({ id: t.id, type: 'lot', kind: t.street ? 't' : 's', name: t.name, lng: t.lng, lat: t.lat, d: dist(o, [t.lng, t.lat]), ok: null, free: t.free, pay: t.paid, guest: t.tags.access === 'customers', n: +t.tags.capacity || 0, max: t.tags.maxstay, hours: t.tags.opening_hours, price: t.tags.charge, osm: true });
   return { items, lines, src };
 }
+/* ---------------- how long to get there, the way the person travels ----------------
+   car / foot / bike: real roads, one question to the same OpenStreetMap router the trips use; bus: one question to Transitous (stops
+   reached from here by now, with the real timetables), then the walk from the stop. No signal: an estimate, written with "≈". */
+const BY = { car: ['🚗', 'Car', 'Auto', 'car'], bike: ['🚲', 'Bike', 'Vélo', 'bike'], bus: ['🚌', 'Bus', 'Bus', 'foot'], foot: ['🚶', 'On foot', 'À pied', 'foot'] };
+const modeBy = () => S.mode === 'foot' ? 'foot' : S.mode === 'bike' ? 'bike' : S.mode === 'transit' || S.mode === 'train' ? 'bus' : 'car';
+const by = () => { if (P.byOf !== S.mode) { P.byOf = S.mode; P.by = null; } return P.by || modeBy(); };
+const GUESS = { car: 320, bike: 230, foot: 78 }; // metres a minute, used only without an answer
+const guess = (m, k) => { const d = m * 1.25, far = k === 'car' ? Math.max(0, d - 2000) : 0; return { m: Math.max(1, Math.round((d - far) / GUESS[k] + far / 650)), d, k, about: true }; }; // longer drives use faster roads
+const town = (sec, d) => { const v = sec ? d / sec : 0; return sec * (v >= 17 ? .8 : v <= 14 ? 1.3 : 1.3 - .3 * (v - 14) / 3); }; // same pace as the trips (traffic.js)
+async function table(...a) { try { return await ask(...a); } catch (e) { if (!navigator.onLine) throw e; await new Promise(r => setTimeout(r, 1500)); return ask(...a); } } // the free server sometimes refuses two questions at once
+async function ask(k, one, many, back) { // [{ m, d, k }] from `one` to each of `many`, or from each to `one`
+  const n = many.length, all = many.map((_, i) => i + 1).join(';'), c = new AbortController(), t = setTimeout(() => c.abort(), 9000);
+  try { const j = await (await fetch(`https://routing.openstreetmap.de/routed-${BY[k][3]}/table/v1/driving/${[one, ...many].map(p => p.map(v => v.toFixed(5)).join(',')).join(';')}?${back ? `sources=${all}&destinations=0` : `sources=0&destinations=${all}`}&annotations=duration,distance`, { signal: c.signal })).json();
+    if (j.code !== 'Ok') throw new Error(j.code);
+    return Array.from({ length: n }, (_, i) => { const s = back ? j.durations[i][0] : j.durations[0][i], d = back ? j.distances[i][0] : j.distances[0][i]; return s == null ? null : { m: Math.max(1, Math.round((k === 'car' ? town(s, d) : s) / 60)), d, k }; });
+  } finally { clearTimeout(t); }
+}
+async function busStops(o, far) { // k = how many rides it takes; 0 is only a walk, not a bus
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 12000);
+  try { const r = await fetch(`https://api.transitous.org/api/v6/one-to-all?one=${o[1].toFixed(5)},${o[0].toFixed(5)}&time=${new Date().toISOString().slice(0, 19)}Z&maxTravelTime=${far ? 90 : 45}`, { signal: c.signal }); if (!r.ok) throw new Error('bus ' + r.status);
+    return (await r.json()).all.filter(a => a.k > 0).map(a => ({ p: [a.place.lon, a.place.lat], m: a.duration })); } finally { clearTimeout(t); }
+}
+async function times() {
+  const gen = P.gen, tg = ++P.tg, k = by(), o = P.o, place = P.ctx !== 'here', me = S.pos ? here() : null, near = [...new Set([...P.items.slice().sort((a, b) => score(a, 'deal') - score(b, 'deal')).slice(0, 45), ...P.items.slice().sort((a, b) => a.d - b.d).slice(0, 45)])], at = near.map(it => [it.lng, it.lat]);
+  const live = () => gen === P.gen && tg === P.tg && P.open, end = () => { if (live()) { paint(); draw(); } };
+  for (const it of P.items) { if (place && !it.walk) it.walk = guess(it.d, 'foot'); it.go = me || !place ? k === 'bus' ? undefined : guess(dist(me || o, [it.lng, it.lat]), k) : null; }
+  paint(); if (!near.length || !o) return; const jobs = [], from = me || o;
+  if (place) jobs.push(table('foot', o, at, true).then(t => { if (live()) t.forEach((x, i) => { if (x) near[i].walk = x; }); }));
+  if (me || !place) {
+    if (k !== 'bus') jobs.push(table(k, from, at).then(t => { if (live()) t.forEach((x, i) => { if (x) near[i].go = x; }); }));
+    else jobs.push(Promise.all([busStops(from, dist(from, o) > 2500), dist(from, o) < 5000 ? Promise.race([table('foot', from, at).catch(() => []), new Promise(r => setTimeout(r, 3500, []))]) : []]).then(([stops, feet]) => { if (!live()) return; near.forEach((it, i) => { let best = null; // the best stop to get off, then the walk
+      for (const q of stops) { const d = dist(q.p, at[i]); if (d > 1200) continue; const m = q.m + Math.round(d * 1.25 / 78); if (!best || m < best.m) best = { m, k: 'bus' }; }
+      const w = feet[i] || (dist(from, at[i]) < 5000 ? guess(dist(from, at[i]), 'foot') : null); it.go = w && (!best || w.m <= best.m) ? w : best; }); }));
+  }
+  jobs.forEach(j => j.then(end, e => { console.warn('parking times', e.message); if (live() && k === 'bus') for (const it of P.items) if (it.go === undefined) it.go = false; end(); })); // no answer: the estimates stay
+}
+const tm = x => `${x.about ? '≈ ' : ''}${x.m < 60 ? x.m + ' min' : dur(x.m)}`;
+function way(it) { // "🚗 3 min · 1.2 km", or to a place: "🚗 24 min, then 🚶 5 min · 340 m"
+  const g = it.go, a = g ? `${BY[g.k][0]} ${tm(g)}` : g === undefined && by() === 'bus' && P.items.length ? '🚌 …' : g === false ? `🚌 ${L('needs a signal', 'demande une connexion')}` : g === null && by() === 'bus' && S.pos ? `🚌 ${L('no bus soon', 'aucun bus bientôt')}` : '';
+  if (P.ctx === 'here') return a + (g?.d ? ' · ' + fmtD(g.d) : '');
+  const w = it.walk || guess(it.d, 'foot'); return (a ? a + L(', then ', ', puis ') : '') + `🚶 ${tm(w)} · ${fmtD(w.d)}`;
+}
 /* the best deal: the money, the walk (25 cents a minute), and what is not sure */
 function score(it, sort) {
-  const w = walkMin(it.d); let c = it.st?.paid ? it.st.cost : 0;
+  const near = P.ctx === 'here' ? it.go : it.walk, w = near ? near.m : walkMin(it.d); let c = it.st?.paid ? it.st.cost : 0;
   if (it.osm) c = it.free ? 0 : it.pay ? 14 : 18; // no price known: after every place whose price is known
   const doubt = (it.guest ? 30 : 0) + (it.ok === false ? 40 : 0) + (it.osm && it.free && it.max ? 1 : 0) + (it.ev ? 20 : 0) + (it.osm && !it.free && !it.pay && /^(Parking lot|Terrain de stationnement)$/.test(it.name) ? 2 : 0);
-  return sort === 'near' ? it.d + (it.ok === false ? 400 : 0) + (it.ev ? 1000 : 0) : sort === 'cheap' ? c * 100 + doubt * 100 + w : c + doubt + w * .25;
+  return sort === 'near' ? w * 80 + it.d / 100 + (it.ok === false ? 400 : 0) + (it.ev ? 1000 : 0) : sort === 'cheap' ? c * 100 + doubt * 100 + w : c + doubt + w * .25;
 }
 const ranked = () => P.items.filter(it => !P.freeOnly || (it.free && !it.guest)).sort((a, b) => score(a, P.sort) - score(b, P.sort)).slice(0, 40);
-const radius = h => h?.k === 'a' ? 2500 : 700;
+const radius = h => h?.k === 'a' ? 2500 : P.ctx === 'here' && by() === 'car' ? 1500 : 700;
 const arrival = () => P.ctx === 'dest' && S.route && (S.route.dest === target() || S.route.dest?.pk) ? Date.now() + Math.max(0, S.route.duration - (S.nav ? 0 : 0)) * 1000 : Date.now();
 function place() { return P.hub || (P.ctx === 'dest' ? target() : null) || { lng: here()[0], lat: here()[1] }; }
 async function look() {
@@ -165,7 +207,7 @@ async function look() {
   if (HUB[P.ctx] && !P.hub) { P.busy = true; paint(); draw(); const t = P.from || target(), o = t && S.route ? [t.lng, t.lat] : here(); const l = await hubsNear(P.ctx, o); if (gen !== P.gen) return; P.hubs = l; P.busy = false; paint(); return; }
   P.busy = true; paint(); draw(); const t = place(), o = [t.lng, t.lat], at = P.at = arrival(); let r;
   try { r = await find(o, at, P.mins, radius(P.hub || await self_(o))); } catch (e) { console.warn('parking', e); r = { items: [], lines: [], src: [] }; }
-  if (gen !== P.gen) return; P.busy = false; P.o = o; Object.assign(P, r); paint(); draw(); frame();
+  if (gen !== P.gen) return; P.busy = false; P.o = o; Object.assign(P, r); draw(); times(); frame();
 }
 // the destination is itself an airport, a hotel or a station: then it is named, and an airport is searched wider
 async function self_(o) { P.near = null; const C = inCa(o) && await load('ca'); if (!C || P.ctx === 'here') return null; let best = null; const dy = 1500 / KY * 1e5;
@@ -202,11 +244,11 @@ function detail(it) {
   if (it.hours) m.push(L('Hours: ', 'Heures : ') + (it.hours === '24/7' ? L('day and night', 'jour et nuit') : esc(it.hours))); if (it.cond) m.push(L('Payment: ', 'Paiement : ') + esc(it.cond));
   const M = P.src?.find(s => s[0] === 'mtl')?.[1];
   m.push(`<span class="muted">${it.osm ? L('Source: OpenStreetMap, written by volunteers. The sign on site decides.', 'Source : OpenStreetMap, écrit par des bénévoles. Le panneau sur place a raison.') : it.cents ? L('Source: Agence de mobilité durable, ', 'Source : Agence de mobilité durable, ') + esc(M?.prices) + '. ' + L('The price on the machine decides.', 'Le prix sur la borne a raison.') : L('Source: signs of the Ville de Montréal, ', 'Source : panneaux de la Ville de Montréal, ') + esc(M?.made) + '. ' + L('The sign on the street decides.', 'Le panneau dans la rue a raison.')}</span>`);
-  return `<ul class="pkRules">${m.map(x => `<li>${x}</li>`).join('')}</ul><div class="btnrow npAct"><button class="primary" data-pk="go">${L('Park here', 'Me garer ici')}</button>${P.at < Date.now() + 6e5 && it.st?.until ? `<button class="ghost" data-pk="bell">🔔 ${L('Remind me', 'Me le rappeler')}</button>` : ''}</div>`;
+  return `<ul class="pkRules">${m.map(x => `<li>${x}</li>`).join('')}</ul><div class="btnrow npAct"><button class="primary" data-pk="go">${by() === 'car' ? L('Park here', 'Me garer ici') : L('Go there', 'Y aller')}</button>${P.at < Date.now() + 6e5 && it.st?.until ? `<button class="ghost" data-pk="bell">🔔 ${L('Remind me', 'Me le rappeler')}</button>` : ''}</div>`;
 }
 const winter = () => { const k = mday(new Date()); return (k >= 1101 || k <= 415) && here()[1] > 44; };
 function car() { const c = store.get('parkedCar', null), m = store.get('parkMeter', null);
-  return (c ? `<div class="npCar"><b>🚗 ${L('Your car', 'Votre auto')}</b> <span class="muted">${L('parked', 'stationnée')} ${when(c.t)}${S.pos ? ' · ' + fmtD(dist(here(), [c.lng, c.lat])) : ''}${c.until ? `<br>${L('Move it before ', 'À déplacer avant ')}<b>${when(c.until)}</b>` : ''}</span><div class="btnrow"><button class="primary" data-pk="back">${L('Walk back to it', 'Y retourner à pied')}</button><button class="ghost" data-pk="forget">${L('Forget', 'Oublier')}</button></div></div>` : '')
+  return (!c ? `<button class="wide pkHere" data-pk="here">🚗 ${L('I parked here: save my car', 'Je suis garé ici : retenir mon auto')}</button>` : '') + (c ? `<div class="npCar"><b>🚗 ${L('Your car', 'Votre auto')}</b> <span class="muted">${L('parked', 'stationnée')} ${when(c.t)}${S.pos ? ' · ' + fmtD(dist(here(), [c.lng, c.lat])) : ''}${c.until ? `<br>${L('Move it before ', 'À déplacer avant ')}<b>${when(c.until)}</b>` : ''}${c.pk ? `<br>🏁 ${L('You went to ', 'Vous alliez à ')}<b>${esc(c.pk.name)}</b>` : ''}</span>${noteBox(c)}<div class="btnrow"><button class="primary" data-pk="back">${L('To my car', 'Vers mon auto')}</button>${c.pk ? `<button class="ghost" data-pk="place">🏁 ${L('To the place', 'Vers le lieu')}</button>` : ''}<button class="ghost" data-pk="forget">${L('Forget', 'Oublier')}</button></div></div>` : '')
     + (m ? `<p class="small muted">🔔 ${L('Reminder: 10 min before ', 'Rappel : 10 min avant ')}${when(m.end)} <button class="chip" data-pk="nobell">✕</button></p>` : ''); }
 function paint() {
   const el = P.el; if (!el || !P.open) return; const chips = [['here', '📍', L('Around me', 'Autour de moi')]]; if (target()) chips.push(['dest', '🏁', L('At destination', 'À destination')]); for (const k in HUB) chips.push([k, HUB[k][0], L(HUB[k][1], HUB[k][2])]);
@@ -217,14 +259,14 @@ function paint() {
     h += (t?.name ? `<div class="pkAt">${P.hub ? `<button class="npIcon" data-pk="hubs" aria-label="${L('Back to the list', 'Retour à la liste')}">‹</button>` : ''}<div><b>${esc(t.name)}</b>${P.at > Date.now() + 6e4 ? `<small class="muted">${L('Arriving about ', 'Arrivée vers ')}${when(P.at)}</small>` : ''}</div></div>` : '')
       + (hub?.k === 'a' ? `<p class="small pkNote">✈️ ${L('Airports change their parking prices often and publish no list we can use.', 'Les aéroports changent souvent leurs prix de stationnement et ne publient pas de liste utilisable.')}${/^https?:\/\//.test(hub.web || '') ? ` <a href="${esc(hub.web)}" target="_blank" rel="noopener">${L('See their site', 'Voir leur site')}</a>` : ''}</p>` : hub?.k === 'h' ? `<p class="small pkNote">🏨 ${L('Ask the hotel first: many have their own parking for guests.', 'Demandez d’abord à l’hôtel : plusieurs ont un stationnement pour leurs clients.')}</p>` : '')
       + `<div class="pkStay"><small>${L('I stay', 'Je reste')}</small>${STAY.map(m => `<button data-m="${m}" aria-pressed="${P.mins === m}">${m < 60 ? m + ' min' : m === 1440 ? L('24 h', '24 h') : m / 60 + ' h'}</button>`).join('')}</div>`
-      + `<div class="seg pkSort">${[['deal', L('Best deal', 'Meilleur choix')], ['cheap', L('Cheapest', 'Moins cher')], ['near', L('Closest', 'Plus proche')]].map(([k, w]) => `<button data-s="${k}" aria-pressed="${P.sort === k}">${w}</button>`).join('')}</div><label class="row"><input type="checkbox" id="pkFree" ${P.freeOnly ? 'checked' : ''}> ${L('Free parking only', 'Stationnement gratuit seulement')}</label>`;
+      + `<div class="seg pkSort">${[['deal', L('Best deal', 'Meilleur choix')], ['cheap', L('Cheapest', 'Moins cher')], ['near', L('Closest', 'Plus proche')]].map(([k, w]) => `<button data-s="${k}" aria-pressed="${P.sort === k}">${w}</button>`).join('')}</div><div class="pkTwo"><label class="row"><input type="checkbox" id="pkFree" ${P.freeOnly ? 'checked' : ''}> ${L('Free only', 'Gratuits')}</label><div class="pkBy" role="group" aria-label="${L('How I go there', 'Comment j’y vais')}">${Object.keys(BY).filter(k => k !== 'bike' || modeBy() === 'bike').map(k => `<button data-by="${k}" aria-pressed="${by() === k}" title="${L(BY[k][1], BY[k][2])}" aria-label="${L(BY[k][1], BY[k][2])}">${BY[k][0]}</button>`).join('')}</div></div>`;
     if (P.lines.length) h += `<p class="pkKey small"><i style="background:#12a150"></i>${L('Allowed', 'Permis')}<i style="background:#f59f00"></i>${L('Too short', 'Trop court')}<i style="background:#0a5cff"></i>${L('Paid', 'Payant')}<i style="background:#d93025"></i>${L('No', 'Interdit')}</p>`;
+    h += P.busy ? `<p class="muted small"><span class="spin"></span> ${L('Looking for parking…', 'Recherche de stationnement…')}</p>` : !I.length ? `<p class="muted small">${P.freeOnly && P.items.length ? L('No free parking known here for this stay.', 'Aucun stationnement gratuit connu ici pour cette durée.') : navigator.onLine || P.src?.length ? L('No parking known close by.', 'Aucun stationnement connu tout près.') : L('No signal: parking here needs a connection.', 'Pas de signal : le stationnement ici demande une connexion.')}</p>`
+      : `<ul id="pkList">${I.map((it, i) => { const [w, c] = tag(it); return `<li data-id="${it.id}" class="${it.id === P.sel ? 'sel' : ''}"><div class="npRow"><span class="npBadge pkP">P</span><div class="npMain"><b>${esc(it.name)}${i === 0 && P.sort === 'deal' && it.ok !== false && (it.free || it.st) && !it.guest ? ` <i class="tag">${L('Best deal', 'Meilleur choix')}</i>` : ''}</b><small>${line(it)}</small><small class="muted">${way(it)}</small></div><div class="pkTag ${c}">${w}</div></div>${it.id === P.sel ? detail(it) : ''}</li>`; }).join('')}</ul>`;
+    if (by() === 'bus' && I.length) h += `<p class="small muted">🚌 ${L('Bus times come from the timetables, wait included, if you leave now.', 'Les temps en bus viennent des horaires, attente comprise, si vous partez maintenant.')}</p>`;
     if (winter()) h += `<p class="small pkNote">❄️ ${L('Snow clearing: temporary signs win over everything shown here.', 'Déneigement : les panneaux temporaires passent avant tout ce qui est affiché ici.')}</p>`;
-    h += P.busy ? `<p class="muted small"><span class="spin"></span> ${L('Looking for parking…', 'Recherche de stationnement…')}</p>` : !I.length ? `<p class="muted small">${P.freeOnly && P.items.length ? L('No free parking known here for this stay.', 'Aucun stationnement gratuit connu ici pour cette durée.') : navigator.onLine || P.src?.length ? L('No parking known within a short walk.', 'Aucun stationnement connu à quelques minutes de marche.') : L('No signal: parking here needs a connection.', 'Pas de signal : le stationnement ici demande une connexion.')}</p>`
-      : `<ul id="pkList">${I.map((it, i) => { const [w, c] = tag(it); return `<li data-id="${it.id}" class="${it.id === P.sel ? 'sel' : ''}"><div class="npRow"><span class="npBadge pkP">P</span><div class="npMain"><b>${esc(it.name)}${i === 0 && P.sort === 'deal' && it.ok !== false && (it.free || it.st) && !it.guest ? ` <i class="tag">${L('Best deal', 'Meilleur choix')}</i>` : ''}</b><small>${line(it)}</small><small class="muted">🚶 ${walkMin(it.d)} min · ${fmtD(it.d)}</small></div><div class="pkTag ${c}">${w}</div></div>${it.id === P.sel ? detail(it) : ''}</li>`; }).join('')}</ul>`;
     h += `<p class="small muted">${L('Nobody publishes which spaces are empty, so the app can’t know. Keep 5 m from corners and hydrants.', 'Personne ne publie quelles places sont libres : l’appli ne peut pas le savoir. Restez à 5 m des coins de rue et des bornes-fontaines.')}</p>`;
   }
-  if (!store.get('parkedCar', null)) h += `<button class="wide" data-pk="here">📍 ${L('I parked here (remember my car)', 'Je suis stationné ici (retenir mon auto)')}</button>`;
   el.innerHTML = h; el.querySelector('.pkWhere').scrollLeft = top;
 }
 function bind(el) {
@@ -232,6 +274,7 @@ function bind(el) {
   el.addEventListener('click', e => { const b = e.target.closest('button,li,a'); if (!b || b.tagName === 'A') return; const d = b.dataset;
     if (d.w) { P.ctx = d.w; P.hub = null; look(); }
     else if (d.m) { P.mins = +d.m; store.set('parkMins', P.mins); look(); }
+    else if (d.by) { P.byOf = S.mode; const wide = radius(P.hub); P.by = d.by; if (radius(P.hub) !== wide) look(); else times(); }
     else if (d.s) { P.sort = d.s; store.set('parkSort', d.s); paint(); draw(); }
     else if (d.h) { P.hub = P.hubs[+d.h]; look(); }
     else if (d.pk) act(d.pk);
@@ -250,27 +293,26 @@ function act(k) {
   else if (k === 'go' && it) go(it);
   else if (k === 'bell' && it) bell(it.st.until);
   else if (k === 'nobell') { window.gpsNearby.meter(0); paint(); }
-  else if (k === 'forget') { store.set('parkedCar', null); window.gpsNearby.meter(0); window.gpsNearby.carMark(); paint(); }
-  else if (k === 'back') { const c = store.get('parkedCar', null); if (!c) return; window.gpsNearby.close(); if (S.nav) window.gpsEndRoute(); window.gpsSetMode('foot'); window.gpsRouteTo({ name: L('Your car', 'Votre auto'), lng: c.lng, lat: c.lat }); }
-  else if (k === 'here') { if (!S.pos) { toast(L('Turn on location first (target button).', 'Activez d’abord la localisation (bouton cible).')); return; } store.set('parkedCar', { lng: S.pos.lng, lat: S.pos.lat, t: Date.now() }); window.gpsNearby.carMark(); paint(); toast(L('Car position saved. Find it here later.', 'Position de l’auto enregistrée.')); }
+  else if (k === 'forget') clearCar();
+  else if (k === 'back') toCar();
+  else if (k === 'place') { const c = store.get('parkedCar', null); if (c?.pk) { window.gpsNearby.close(); if (S.nav) window.gpsEndRoute(); window.gpsSetMode('foot'); window.gpsRouteTo(c.pk); } }
+  else if (k === 'here') { if (!S.pos) { toast(L('Turn on location first (target button).', 'Activez d’abord la localisation (bouton cible).')); return; } saveCar(here(), {}); P.el.scrollTop = 0; P.el.querySelector('.npCar')?.scrollIntoView({ block: 'nearest' }); toast(L('Car position saved. You can add a note.', 'Position de l’auto enregistrée. Vous pouvez ajouter une note.')); }
 }
 function bell(t) { const m = Math.round((t - Date.now()) / MIN); if (m < 11) { toast(L('Less than 10 minutes left: too late for a reminder.', 'Moins de 10 minutes : trop tard pour un rappel.')); return; } window.gpsNearby.meter(m); paint(); }
 /* Drive to the parking, and remember where the person really goes: the walk there is offered on arrival. */
 async function go(it) {
   const t = P.hub || (P.ctx === 'dest' ? target() : null), far = t?.name && dist([t.lng, t.lat], [it.lng, it.lat]) > 25;
-  const dest = { name: L('Parking · ', 'Stationnement · ') + it.name, addr: '', lng: it.lng, lat: it.lat, pk: far ? { name: t.name, addr: t.addr || '', lng: t.lng, lat: t.lat } : null, park: { mins: P.mins, rules: it.rules || null, cents: it.cents || 0, most: it.most || 0 } };
+  const dest = { name: L('Parking · ', 'Stationnement · ') + it.name, addr: '', lng: it.lng, lat: it.lat, pk: far ? { name: t.name, addr: t.addr || '', lng: t.lng, lat: t.lat } : null, park: { mins: P.mins, walk: it.walk && !it.walk.about ? it.walk.m : 0, rules: it.rules || null, cents: it.cents || 0, most: it.most || 0 } };
   window.gpsNearby.close(); const nav = S.nav && S.route; if (nav && S.route.stop) S.route.stop = null;
-  if (!nav && S.mode !== 'car') window.gpsSetMode('car');
-  await window.gpsRouteTo(dest, !!nav); if (nav && S.route?.dest === dest) window.gpsUseRoute(S.route, true);
+  const m = { car: 'car', bus: 'transit' }[by()] || by(); if (!nav && S.mode !== m && !(m === 'transit' && S.mode === 'train')) window.gpsSetMode(m);
+  await window.gpsRouteTo(dest, !!nav); if (dest.pk) window.gpsPlaces?.went(dest.pk); // both stay in the recent places
+  if (nav && S.route?.dest === dest) window.gpsUseRoute(S.route, true);
 }
 // app.js: the trip has just ended by itself at its destination
 function arrived(d) {
   if (!d?.park || S.mode !== 'car') return; const p = S.pos ? [S.pos.lng, S.pos.lat] : [d.lng, d.lat], s = d.park.rules && stay(d.park.rules, Date.now(), d.park.mins, d.park.cents, d.park.most);
-  store.set('parkedCar', { lng: p[0], lat: p[1], t: Date.now(), until: s && !s.no ? s.until : null }); window.gpsNearby.carMark(); $('pkDone')?.remove();
-  const c = document.createElement('div'); c.id = 'pkDone'; c.className = 'card'; c.setAttribute('role', 'status');
-  c.innerHTML = `<b>🅿️ ${L('Car position saved', 'Position de l’auto enregistrée')}</b><p class="small">${s ? s.no ? `<em class="no">${said(s.why)}</em>` : s.until ? L('By the signs we know, you can stay until ', 'Selon les panneaux connus, vous pouvez rester jusqu’à ') + `<b>${when(s.until)}</b>` + (when(s.until).endsWith('.') ? '' : '.') : L('The signs we know give no end time.', 'Les panneaux connus ne donnent pas d’heure de fin.') : ''} ${L('Read the sign before you leave the car.', 'Lisez le panneau avant de quitter l’auto.')}</p><div class="btnrow">${d.pk ? `<button class="primary" data-a="walk">🚶 ${esc(d.pk.name)}</button>` : ''}${s?.until && s.until > Date.now() + 11 * MIN ? `<button class="ghost" data-a="bell">🔔 ${L('Remind me', 'Me le rappeler')}</button>` : ''}<button class="ghost" data-a="x">${L('Close', 'Fermer')}</button></div>`;
-  c.addEventListener('click', e => { const a = e.target.closest('button')?.dataset.a; if (a === 'bell') { bell(s.until); e.target.closest('button').remove(); } else if (a) { c.remove(); if (a === 'walk') { window.gpsSetMode('foot'); window.gpsRouteTo(d.pk); } } });
-  document.body.appendChild(c);
+  const until = s && !s.no ? s.until : null; saveCar(p, { until, pk: d.pk || null });
+  savedCard(store.get('parkedCar', null), `${s ? s.no ? `<em class="no">${said(s.why)}</em>` : s.until ? L('By the signs we know, you can stay until ', 'Selon les panneaux connus, vous pouvez rester jusqu’à ') + `<b>${when(s.until)}</b>` + (when(s.until).endsWith('.') ? '' : '.') : L('The signs we know give no end time.', 'Les panneaux connus ne donnent pas d’heure de fin.') : ''} ${L('Read the sign before you leave the car.', 'Lisez le panneau avant de quitter l’auto.')}`, d.pk || null, until && until > Date.now() + 11 * MIN ? until : 0);
 }
 
 /* ---------------- a planned trip: is parking needed at its end? ---------------- */
@@ -281,13 +323,97 @@ function routeShown(r) {
   const key = d.lng.toFixed(5) + d.lat.toFixed(5); if (key === Q.key && el) return; el?.remove(); Q.key = key;
   const home = store.get('home', null); if (key === Q.no || home && dist(home, [d.lng, d.lat]) < 90 || dist(here(), [d.lng, d.lat]) < 250) return;
   el = document.createElement('div'); el.id = 'pkAsk'; card.querySelector('.btnrow').after(el);
-  if (d.park) { if (!d.pk) { el.remove(); return; } el.innerHTML = `<span class="pkP">P</span><div><b>${L('Then a walk of ', 'Puis une marche de ')}${walkMin(dist([d.lng, d.lat], [d.pk.lng, d.pk.lat]))} min</b><small>${L('to ', 'vers ')}${esc(d.pk.name)}</small></div><button type="button" class="ghost" data-q="undo">${L('Undo', 'Annuler')}</button>`; el.onclick = e => { if (e.target.closest('[data-q]')) window.gpsRouteTo(d.pk); }; return; }
+  if (d.park) { if (!d.pk) { el.remove(); return; } el.innerHTML = `<span class="pkP">P</span><div><b>${L('Then a walk of ', 'Puis une marche de ')}${d.park.walk || walkMin(dist([d.lng, d.lat], [d.pk.lng, d.pk.lat]))} min</b><small>${L('to ', 'vers ')}${esc(d.pk.name)} · <u>${L('see both', 'voir les deux')}</u></small></div><button type="button" class="ghost" data-q="undo">${L('Undo', 'Annuler')}</button>`; el.onclick = e => { if (e.target.closest('[data-q]')) window.gpsRouteTo(d.pk); else both([d.lng, d.lat], [d.pk.lng, d.pk.lat]); }; return; }
   el.innerHTML = `<span class="pkP">P</span><div><b>${L('Need parking there?', 'Besoin de vous garer là-bas ?')}</b><small></small></div><button type="button" class="primary" data-q="yes">${L('Yes', 'Oui')}</button><button type="button" class="ghost" data-q="no">${L('No', 'Non')}</button>`;
   el.onclick = e => { const a = e.target.closest('[data-q]')?.dataset.q; if (a === 'yes') window.gpsNearby.open('park', 'dest'); else if (a === 'no') { Q.no = key; el.remove(); toast(L('OK. If you change your mind, tap the P button.', 'D’accord. Si vous changez d’idée, touchez le bouton P.')); } };
   // looks by itself, after the route is on the screen
   setTimeout(async () => { if (Q.key !== key || !inCa([d.lng, d.lat])) return; try { const o = [d.lng, d.lat], f = await find(o, Date.now() + r.duration * 1000, P.mins, 700), it = f.items.filter(x => (x.free || x.st) && !x.guest && !x.ev && x.ok !== false).sort((a, b) => score(a, 'deal') - score(b, 'deal'))[0]; const sm = el.querySelector('small'); if (!el.isConnected || !sm) return;
     sm.textContent = it ? `${it.free ? L('Free', 'Gratuit') : money(it.st.cost) + L(' for ', ' pour ') + dur(P.mins)}, ${walkMin(it.d)} min ${L('walk', 'à pied')} · ${it.name}` : f.items.length ? `${f.items.length} ${L('parking places close by', 'stationnements tout près')}` : ''; } catch (e) { console.warn('parking', e); } }, 900);
 }
+
+/* ---------------- two places: the parking and where the person really goes ----------------
+   On the trip both have a sign, with the walk between them. Once parked, the car and the place stay in memory (parkedCar.pk) and on the
+   map; when the person comes back to the app away from the car, or walks away from the place, the way to the car is offered. */
+const signs = {}; let walkKey = '', walkGen = 0;
+function sign(k, p, icon, label) {
+  const m = signs[k], key = p && [p.lng, p.lat, label].join(); if ((m?.key || null) === (key || null)) return; m?.mk.remove(); delete signs[k]; if (!p) return;
+  const el = document.createElement('div'); el.className = 'pkSign ' + k; el.innerHTML = `<b>${icon}</b><span>${esc(label)}</span>`; if (k === 'park') el.addEventListener('click', () => window.gpsNearby.open('park', S.route ? 'dest' : 'here'));
+  signs[k] = { key, mk: new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, k === 'park' ? -10 : 0] }).setLngLat([p.lng, p.lat]).addTo(map) };
+}
+let walkLine = null;
+function drawWalk() { try { if (!map.getSource('pkwalk')) { if (!walkLine) return; map.addSource('pkwalk', { type: 'geojson', data: fc([]) }); map.addLayer({ id: 'pk-walk', type: 'line', source: 'pkwalk', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#e0459b', 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 3, 18, 7], 'line-dasharray': [0, 1.8] } }); } map.getSource('pkwalk').setData(walkLine ? { type: 'Feature', properties: {}, geometry: walkLine } : fc([])); } catch { /* the style is still loading */ } }
+async function walkTo(a, b) { // the real footpath between two points, drawn as dots; without an answer nothing is drawn
+  const key = a ? [a, b].flat().map(v => v.toFixed(4)).join() : ''; if (key === walkKey) return; walkKey = key; const g = ++walkGen; if (walkLine) { walkLine = null; drawWalk(); } if (!a) return null;
+  try { const j = await (await fetch(`https://routing.openstreetmap.de/routed-foot/route/v1/driving/${a.join()};${b.join()}?overview=full&geometries=geojson`, { signal: AbortSignal.timeout(12000) })).json(); if (g !== walkGen || j.code !== 'Ok') return null; walkLine = j.routes[0].geometry; drawWalk(); return j.routes[0]; } catch { if (g === walkGen) walkKey = 'retry'; return null; }
+}
+/* One place saves the car: by the button, on arrival, or by itself when a drive ends (auto). The note is the person's own words. */
+function saveCar(p, more) { store.set('parkedCar', { lng: p[0], lat: p[1], t: Date.now(), ...more }); B.seen = true; B.place = false; B.stop = null; store.set('carLast', null); window.gpsNearby.carMark(); if (P.open) paint(); }
+const noteBox = c => `<label class="pkNoteBox"><span>✏️</span><input type="text" maxlength="80" enterkeyhint="done" autocomplete="off" placeholder="${L('Note: level, row, by the red door…', 'Note : étage, rangée, près de la porte rouge…')}" value="${esc(c?.note || '')}"></label>`;
+document.addEventListener('input', e => { if (!e.target.closest?.('.pkNoteBox')) return; const c = store.get('parkedCar', null); if (c) { c.note = e.target.value.trim(); store.set('parkedCar', c); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest?.('.pkNoteBox')) { e.target.blur(); toast(L('Note saved.', 'Note enregistrée.')); } });
+function savedCard(c, words, walk, bellAt) { // "Car position saved", after an arrival or a drive that ended
+  $('pkDone')?.remove(); const el = document.createElement('div'); el.id = 'pkDone'; el.className = 'card'; el.setAttribute('role', 'status');
+  el.innerHTML = `<b>🅿️ ${L('Car position saved', 'Position de l’auto enregistrée')}</b><p class="small">${words}</p>${noteBox(c)}<div class="btnrow">${walk ? `<button class="primary" data-a="walk">🚶 ${esc(walk.name)}</button>` : ''}${bellAt ? `<button class="ghost" data-a="bell">🔔 ${L('Remind me', 'Me le rappeler')}</button>` : ''}${walk ? '' : `<button class="ghost" data-a="undo">${L('Do not save', 'Ne pas enregistrer')}</button>`}<button class="ghost" data-a="x">${L('Close', 'Fermer')}</button></div>`;
+  el.addEventListener('click', e => { const a = e.target.closest('button')?.dataset.a; if (a === 'bell') { bell(bellAt); e.target.closest('button').remove(); } else if (a) { el.remove(); if (a === 'undo') clearCar(); if (a === 'walk') { window.gpsSetMode('foot'); window.gpsRouteTo(walk); } } });
+  document.body.appendChild(el); return el;
+}
+/* The end of a drive. The spot is the last good one before the car stood still, so a garage without signal keeps its entrance. It counts
+   as parked after 3 minutes still, when the person then walks off, or when the app is opened again later. Not at home. */
+function endOfDrive(me, v, now) {
+  if (S.mode !== 'car') { return; } const good = (S.pos.acc || 99) < 40;
+  if (v > 4) { B.fast = (B.fast || 0) + 1; B.stop = null; if (B.fast >= 8 && good && now - (B.kept || 0) > 5000) { B.kept = now; store.set('carLast', { lng: me[0], lat: me[1], t: now }); } return; }
+  const l = store.get('carLast', null); if (!l || now - l.t > DAY) return; const h = store.get('home', null), away = dist(me, xy(l));
+  if (away > 1500 || h && dist(h, xy(l)) < 120) { if (now - l.t > 60e3) store.set('carLast', null); return; }
+  if (!B.fast) { // opened again after the drive: the app was closed when the car stopped
+    if (now - l.t < 5 * MIN) return; saveCar(xy(l), { t: l.t, auto: true, about: true }); B.seen = false; return; }
+  if (!B.stop) { if (v < 1.2) B.stop = { p: good ? me.slice() : xy(l), t: now }; return; }
+  const d = dist(me, B.stop.p), walked = d > 35 && d < 400 && v < 2.6 && now - B.stop.t > 25e3;
+  if (d <= 35 && now - B.stop.t < 3 * MIN || d > 35 && !walked || S.nav) return;
+  const p = B.stop.p; B.fast = 0; saveCar(p, { auto: true }); const el = savedCard(store.get('parkedCar', null), L('GPS OS saved it by itself. Add a note if the place is hard to find.', 'GPS OS l’a enregistrée toute seule. Ajoutez une note si l’endroit est difficile à retrouver.'));
+  setTimeout(() => { if (!el.contains(document.activeElement)) el.remove(); }, 25e3);
+}
+const B = { hid: 0, seen: false, no: store.get('carNo', 0), at: 0, drove: 0, last: null, place: false, el: null, shown: false };
+const xy = p => [p.lng, p.lat];
+function offer() { // is the car worth offering now? returns metres, or 0
+  const c = store.get('parkedCar', null); if (!c || !S.pos || S.nav || S.route || S.place || P.open || $('pkDone') || (S.pos.spd || 0) > 3 || Date.now() - c.t > 3 * DAY || (S.pos.acc || 0) > 150) return 0;
+  const d = dist(here(), xy(c)); return d > 80 && d < 60e3 ? d : 0;
+}
+function hideBack() { if (B.el) { B.el.remove(); B.el = null; walkTo(null); } }
+async function showBack(d) {
+  const c = store.get('parkedCar', null), el = document.createElement('div'), foot = d < 3000; hideBack(); B.el = el; B.shown = true; el.id = 'pkBack'; el.className = 'card'; el.setAttribute('role', 'status');
+  const g = guess(d, 'foot'), write = x => { el.innerHTML = `<b>🚗 ${L('Back to your car?', 'Retour à votre auto ?')}</b><p class="small">${foot ? `🚶 ${tm(x)} · ${fmtD(x.d)}` : `${fmtD(d)} ${L('away', 'd’ici')}`} · ${L('parked', 'stationnée')} ${when(c.t)}${c.until ? `<br>${c.until > Date.now() ? L('Move it before ', 'À déplacer avant ') : `<em>${L('It had to move before ', 'Elle devait partir avant ')}</em>`}<b>${when(c.until)}</b>` : ''}${c.about ? `<br>${L('About here: the app was closed when you stopped', 'Endroit approximatif : l’appli était fermée à l’arrêt')}` : ''}${c.note ? `<br>✏️ <b>${esc(c.note)}</b>` : ''}</p><div class="btnrow"><button class="primary" data-a="go">${L('Show me the way', 'Me guider')}</button><button class="ghost" data-a="no">${L('Not now', 'Pas maintenant')}</button></div><button class="pkGone" data-a="gone">${L('My car is not there any more', 'Mon auto n’est plus là')}</button>`; };
+  write(g); el.addEventListener('click', e => { const a = e.target.closest('button')?.dataset.a; if (!a) return; B.no = Date.now(); store.set('carNo', B.no); hideBack(); if (a === 'go') toCar(); else if (a === 'gone') clearCar(); }); document.body.appendChild(el);
+  if (!S.free) both(here(), xy(c), el);
+  if (foot) { const w = await walkTo(here(), xy(c)); if (w && B.el === el) write({ m: Math.max(1, Math.round(w.duration / 60)), d: w.distance, k: 'foot' }); }
+}
+function both(a, b, el) { // the two places together, in the part of the map that the cards leave free
+  const t = [el, $('sheet')].filter(x => x && !x.hidden && x.offsetHeight).map(x => x.getBoundingClientRect().top), low = innerWidth < 760 ? innerHeight - Math.min(innerHeight - 20, ...t) : 40, bb = new maplibregl.LngLatBounds(a, a); bb.extend(b); window.gpsNearby.unfollow();
+  try { map.fitBounds(bb, { padding: { top: 150, bottom: Math.min(low + 25, innerHeight - 260), left: innerWidth < 760 ? 60 : 400, right: 130 }, maxZoom: 17, pitch: 0, duration: 900 }); } catch {}
+}
+function clearCar() { store.set('parkedCar', null); window.gpsNearby.meter(0); window.gpsNearby.carMark(); if (P.open) paint(); }
+function toCar() { const c = store.get('parkedCar', null); if (!c) return; const d = S.pos ? dist(here(), xy(c)) : 0; window.gpsNearby.close(); if (S.nav) window.gpsEndRoute(); window.gpsSetMode(d < 3000 ? 'foot' : 'transit'); window.gpsRouteTo({ name: L('Your car', 'Votre auto'), lng: c.lng, lat: c.lat }); }
+function tick() {
+  const r = S.route?.dest, c = store.get('parkedCar', null), now = Date.now(), trip = r?.park ? r : null;
+  // the signs
+  sign('park', trip, 'P', trip ? trip.name.replace(/^[^·]*· /, '') : ''); const pk = trip ? trip.pk : c?.pk && !(r && dist(xy(r), xy(c.pk)) < 40) ? c.pk : null; sign('goal', pk, '🏁', pk?.name || '');
+  if (trip?.pk) walkTo(xy(trip), xy(trip.pk)); else if (!B.el) walkTo(null);
+  if (!S.pos) return; const me = here(), v = S.pos.spd || 0;
+  // the trip was ended by hand, on the parking: the car is there too
+  if (B.last && !S.route && v < 2 && dist(me, xy(B.last)) < 70 && !$('pkDone') && S.mode === 'car') { const d = B.last; B.last = null; arrived(d); return; } B.last = S.nav && trip || (S.route ? null : B.last && dist(me, xy(B.last)) < 200 ? B.last : null);
+  if (!c) { hideBack(); endOfDrive(me, v, now); return; }
+  // driving away from where it was parked: it is not there any more
+  const dc = dist(me, xy(c)); if (dc < 50) B.at = now;
+  if (S.mode === 'car' && v > 5 && dc > 60 && now - B.at < 180e3 && now - c.t > 60e3) { hideBack(); clearCar(); B.fast = 0; return; }
+  // the drive began while the app was closed: a long real drive in car mode takes the car along too
+  B.run = S.mode === 'car' && v > 5 && dc > 300 ? (B.run || 0) + 1 : 0; if (B.run > (S.nav ? 10 : 60)) { hideBack(); clearCar(); B.fast = 0; B.run = 0; return; }
+  // leaving the place on foot
+  let left = false; if (c.pk) { const dp = dist(me, xy(c.pk)); if (dp < 60) B.place = true; else if (B.place && dp > 90) { B.place = false; left = true; } }
+  if (B.el) { if (!offer()) hideBack(); return; }
+  if (left) B.seen = false;
+  if (!B.seen && offer()) { if (!left && now - B.no < 30 * MIN) { B.seen = true; return; } if (++B.hid < 2) return; B.hid = 0; B.seen = true; showBack(offer()); }
+}
+setInterval(tick, 1000); let hidAt = 0;
+document.addEventListener('visibilitychange', () => { if (document.hidden) hidAt = Date.now(); else if (hidAt && Date.now() - hidAt > 5 * MIN) B.seen = false; });
 
 /* ---------------- on the map ---------------- */
 const SRC = 'gpspark', COL = ['match', ['get', 's'], 'ok', '#12a150', 'short', '#f59f00', 'pay', '#0a5cff', '#d93025'], fc = f => ({ type: 'FeatureCollection', features: f }); let drawn = false;
@@ -304,7 +430,7 @@ function draw() {
     window.gpsNearby.icons(); map.getSource(SRC).setData(fc(f)); drawn = f.length > 0;
   } catch { /* the style is still loading */ }
 }
-map.on('style.load', () => setTimeout(draw, 500));
+map.on('style.load', () => setTimeout(() => { draw(); drawWalk(); }, 500));
 for (const id of ['pk-pill', 'pk-dot', 'pk-line']) { map.on('click', id, e => { const f = e.features?.[0]?.properties?.id; if (f && P.open && !e.pkDone) { e.pkDone = true; if (P.tapped !== e.originalEvent) { P.tapped = e.originalEvent; select(f, true); } } }); map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; }); }
 function frame() { if (S.nav || !P.open) return; const I = ranked().slice(0, 6), o = P.o; if (!o) return; const b = new maplibregl.LngLatBounds(o, o); for (const it of I) b.extend([it.lng, it.lat]); window.gpsNearby.unfollow(); try { map.fitBounds(b, { padding: window.gpsNearby.pad(), maxZoom: 17, duration: 900 }); } catch {} }
 
@@ -312,7 +438,8 @@ function frame() { if (S.nav || !P.open) return; const I = ranked().slice(0, 6),
 window.gpsParking = {
   show(el, ctx) { if (P.el !== el) { P.el = el; bind(el); } P.open = true; P.hub = null; P.ctx = ctx || (S.route || S.place ? 'dest' : 'here'); if (P.ctx === 'dest' && !target()) P.ctx = 'here'; look(); },
   hide() { if (!P.open) return; P.open = false; P.gen++; P.items = []; P.lines = []; draw(); },
-  look, routeShown, arrived, stay, find, said, state: P
+  look, routeShown, arrived, stay, back: () => { const c = S.pos && store.get('parkedCar', null), d = c && Date.now() - c.t < 3 * DAY ? dist(here(), xy(c)) : 0; return d > 80 && d < 60e3; }, // true while the car waits elsewhere (places.js then does not ask "Going home?")
+  find, said, state: P
 };
 const fab = document.createElement('button'); fab.id = 'btnPark'; fab.className = 'fab'; fab.title = L('Parking helper', 'Aide au stationnement'); fab.setAttribute('aria-label', fab.title); fab.innerHTML = '<b>P</b>';
 $('tools').insertBefore(fab, $('btnNear')?.nextSibling || $('btnLocate')); fab.addEventListener('click', () => (P.open ? window.gpsNearby.close() : window.gpsNearby.open('park')));
