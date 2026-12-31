@@ -296,8 +296,9 @@ final class VoiceBridge {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
                 int mask = channels == 1 ? AudioFormat.CHANNEL_OUT_MONO : AudioFormat.CHANNEL_OUT_STEREO;
                 int frame = channels * (format == AudioFormat.ENCODING_PCM_8BIT ? 1 : format == AudioFormat.ENCODING_PCM_FLOAT ? 4 : 2);
+                // half a second ready before the first word: a slow phone's voice must not break off while the next words are made
                 t = new AudioTrack(guidance(), new AudioFormat.Builder().setSampleRate(rate).setEncoding(format).setChannelMask(mask).build(),
-                        Math.max(AudioTrack.getMinBufferSize(rate, mask, format), rate * frame / 4), AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
+                        Math.max(AudioTrack.getMinBufferSize(rate, mask, format), rate / 2 * frame), AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
                 long words = 0;
                 while (!closed) {
                     byte[] a = in.poll(10, TimeUnit.SECONDS);

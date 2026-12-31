@@ -46,23 +46,24 @@ let bad = 0;
 try {
   try { adb('root'); } catch {} await wait(3000); adb('wait-for-device');
   const refs = {};
-  for (const v of ['new', 'base']) {
-    adb('install', '-r', '-d', v + '.apk'); for (const x of ['ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS']) try { adb('shell', 'pm', 'grant', PKG, 'android.permission.' + x); } catch {}
+  for (const [round, v] of ['new', 'base', 'new'].entries()) {
+    adb('install', '-r', '-d', v + '.apk'); adb('shell', 'am', 'force-stop', PKG); for (const x of ['ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS']) try { adb('shell', 'pm', 'grant', PKG, 'android.permission.' + x); } catch {}
     adb('shell', 'cmd', 'media_session', 'volume', '--stream', '3', '--set', '12');
     adb('shell', 'am', 'start', '-n', `${PKG}/com.martinb.shell.MainActivity`);
     await wait(8000); const run = await page(); await run(`gpsS.voice=true;gpsVoice.stop();window.__t=[];{const f=__mbVoice;__mbVoice=w=>{__t.push([w,Math.round(performance.now())]);f(w)}};0`); await wait(6000);
     say(`== ${v}  ${(await run('navigator.userAgent')).match(/Android \d+/)}`);
     for (let k = 0; k < T.length; k++) for (const how of ['alone', 'followed']) {
-      await wait(5000); await run('__t=[];0'); const f = `${v}-${k}-${how}.wav`, from = size();
+      await wait(5000); await run('__t=[];0'); const f = `${round}-${v}-${k}-${how}.wav`, from = size();
       await run(`gpsVoice.say(${JSON.stringify(T[k])},{turn:true});${how === 'followed' ? `setTimeout(()=>gpsVoice.say('Slow down.',{turn:false}),2500);` : ''}0`);
       await wait(how === 'followed' ? 13000 : 11000);
       const ev = await run('JSON.stringify(__t)');
-      if (v === 'new' && how === 'alone') { adb('pull', `/data/data/${PKG}/cache/voice.wav`, `ref-${k}.wav`); const r = wav(`ref-${k}.wav`); refs[k] = env(r.x, r.sr); }
+      if (!round && how === 'alone') { adb('pull', `/data/data/${PKG}/cache/voice.wav`, `ref-${k}.wav`); const r = wav(`ref-${k}.wav`); refs[k] = env(r.x, r.sr); }
       const w = heard(from, f), top = w.x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
       if (top < 0.01) throw new Error(`nothing heard: ${size() - from} bytes at ${w.sr} Hz, top ${top}, ${fs.readdirSync('.')}`);
-      const c = compare(env(w.x, w.sr), refs[k]); const e = JSON.parse(ev), t = e.map((x) => x[0][0] + (x[1] - (e[0]?.[1] || 0))).join(' ');
+      const heardE = env(w.x, w.sr), c = compare(heardE, refs[k]); const e = JSON.parse(ev), t = e.map((x) => x[0][0] + (x[1] - (e[0]?.[1] || 0))).join(' ');
       say(`${k} ${how}: ${JSON.stringify(c)} events ${t}`);
       if (v === 'new' && (c.fit < 0.9 || c.endMissing > 60 || c.startMissing > 60)) bad++;
+      if (c.fit < 0.95) for (const [n, x] of [['whole', refs[k]], ['heard', heardE]]) { const [a, b] = span(x); say(n + ' |' + x.slice(a, b + 1).map((z) => ' .:-=+*#%@'[Math.min(9, Math.round(z * 60))]).join('') + '|'); } // one sign = 10 ms
     }
   }
   if (!Object.values(refs).length) bad++;
