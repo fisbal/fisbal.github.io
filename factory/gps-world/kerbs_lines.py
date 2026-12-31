@@ -40,7 +40,7 @@ def fits(s, noise, h): # for every number of lanes: (score, middle of the lanes 
     return best
 def work(a): # one street: middle of the lanes [m left of the asphalt's middle] and lane width at each place, 0 = not seen, 1 = no line painted
     i, P, L, R, far, main, N = a; n = len(P); c = np.zeros(n); w = np.zeros(n); odd = []; at = []; old = np.zeros(n, bool)
-    if main: old = ni.binary_closing(L + R < np.maximum(np.array(N) * 2.85, 0), iterations=2) if n > 4 else old # the lanes there are now would not fit on what was measured
+    if main: old = ni.binary_closing(L + R < np.maximum(np.array(N) * 2.6, 0), iterations=2) if n > 4 else old # the lanes there are now would not fit on what was measured
     if n < 5: return i, c, w, odd, old
     for x in range(0, max(1, n - 6), 8):
         y = min(n, x + 17); s = strength(P[x:y], L[x:y], R[x:y]) if not far[x:y].any() else None; k = (x + y - 1) // 2
@@ -49,7 +49,9 @@ def work(a): # one street: middle of the lanes [m left of the asphalt's middle] 
             m = abs(OFF) < 1.3; z = s[0][m].max() / s[1]
             if s[1] < .06: at.append((k, 0, 1. if z < 4 else 2.))
             continue
-        F = fits(*s); b = max(F, key=lambda q: F[q][0]); m = N[k]
+        F = fits(*s)
+        if not F: continue
+        b = max(F, key=lambda q: F[q][0]); m = N[k]
         if m in F and (F[m][0] > 4 and F[m][0] > F[b][0] - 3 or b > m and F[m][3] > 1.5): at.append((k, F[m][1], F[m][2]))
         elif b < m and F[b][0] > 7 and F[b][0] > (F[m][0] if m in F else -9) + 5: old[max(0, x - 4):y + 4] = True # the road has been widened since the survey, or the map counts too many: left as it was
         if m and b != m and F[b][0] > 7 and F[b][0] > (F[m][0] if m in F else -9) + 5: odd.append((k, int(m), b, round(F[b][0], 1), round(s[2] * 2, 1)))

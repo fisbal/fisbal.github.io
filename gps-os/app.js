@@ -985,11 +985,11 @@ function laneUpdate(force) {
   for (const t of turns) if (t.last != null) for (let i = i0; i <= i1; i++) if (cum[i] > t.at && cum[i] <= t.end && R.raw[i] !== t.last) { R.raw[i] = t.last; changed = true; }
   R.doneTo = Math.max(R.doneTo || 0, i1);
   if (!changed && !force) return;
-  // ease from one lane offset to the next over about 12 m each way, so lane changes at junctions are gentle curves
+  // ease from one lane offset to the next over about 20 m each way, so lane changes at junctions are gentle curves
   for (let i = Math.max(0, i0 - 30); i <= Math.min(n - 1, i1 + 30); i++) {
     let s = 0, w = 0;
-    for (let j = i; j >= 0 && cum[i] - cum[j] <= 12; j--) if (R.raw[j] != null) { s += R.raw[j]; w++; }
-    for (let j = i + 1; j < n && cum[j] - cum[i] <= 12; j++) if (R.raw[j] != null) { s += R.raw[j]; w++; }
+    for (let j = i; j >= 0 && cum[i] - cum[j] < 30; j--) if (R.raw[j] != null) { const v = 1 - (cum[i] - cum[j]) / 30; s += R.raw[j] * v; w += v; }
+    for (let j = i + 1; j < n && cum[j] - cum[i] < 30; j++) if (R.raw[j] != null) { const v = 1 - (cum[j] - cum[i]) / 30; s += R.raw[j] * v; w += v; }
     if (w) R.off[i] = s / w;
   }
   laneGeom();

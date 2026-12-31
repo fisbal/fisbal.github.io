@@ -100,9 +100,14 @@ def share(res, C, LN): # two directions side by side with no median between them
             for k in np.flatnonzero(ins & (side > 1) & (side < 18) & ((u * v).sum(1) < -.93) & ~far):
                 m = abs(dj - t[k]).argmin(); g = side[k] - L[k] - Lj[m]
                 if fj[m] or g > 6 and not (sh[k] or sj[m]): continue
-                one[k] = 1 if sh[k] or sj[m] or g < 1 else -1; x = count(LN, P[k], u[k]) or 2; y = count(LN, Q[k], -u[k]) or 2; LL[k] = (R[k] + side[k] + Rj[m]) * x / (x + y) - R[k]
+                one[k] = 1 if sh[k] or sj[m] or g < -.5 else -1; x = count(LN, P[k], u[k]) or 2; y = count(LN, Q[k], -u[k]) or 2; LL[k] = (R[k] + side[k] + Rj[m]) * x / (x + y) - R[k]
         if not (one > 0).any(): continue
-        w = ni.uniform_filter1d(one, min(7, len(one)), mode='nearest') > 0; w &= one != 0; new[i] = np.where(w, LL, L); n += w.sum()
+        w = ni.uniform_filter1d(one, min(7, len(one)), mode='nearest') > 0; w &= one != 0; lab, q = ni.label(w); size = np.bincount(lab, minlength=q + 1); short = w & (size[lab] < 5); w &= ~short; V = np.where(w, LL, L); V[((one > 0) & ~w) | short] = np.nan; good = np.isfinite(V)
+        if good.sum() < 2: continue
+        V = np.interp(np.arange(len(V)), np.flatnonzero(good), V[good]) # a few metres only: as the street beside it
+        for a in range(1, len(V)): V[a] = min(V[a], V[a - 1] + .6)
+        for a in range(len(V) - 2, -1, -1): V[a] = min(V[a], V[a + 1] + .6)
+        new[i] = V; n += w.sum()
     for i, v in new.items(): P, L, R, sh, far = res[i]; res[i] = P, ni.gaussian_filter1d(v, 1.2, mode='nearest'), R, sh, far
     print(n, 'places where two directions share the asphalt')
 if __name__ == '__main__':
