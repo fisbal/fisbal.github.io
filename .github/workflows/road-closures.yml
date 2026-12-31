@@ -1,6 +1,6 @@
 name: GPS OS road closures
 
-# Twice an hour: a small copy of the closures of Ville de Québec, Montréal and Ontario 511 (official open data) on the branch
+# About every 25 minutes (clock.yml; the schedule below is only a reserve): a small copy of the closures of Ville de Québec, Montréal and Ontario 511 (official open data) on the branch
 # "road-closures", for GPS OS (gps-os/roadinfo.js): a phone can't read the first one, and the second one is heavy. The same file carries the TomTom switch
 # (factory/gps-roads/switch.json). The branch always holds one single commit, so the repository does not grow, and main is
 # never touched. Never merge or delete that branch.

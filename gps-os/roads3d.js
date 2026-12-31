@@ -905,14 +905,17 @@ function ENGINE() {
       if (Lb < 4) continue;
       const mono = /monorail/.test(s.sub || ''), top = (mono ? 5.6 : 6.8) * s.layer, hw = mono ? 0.55 : 2.6;
       // how far the tracks really carry on from this end
-      const E = [[bp[1], bp[0]], [bp[bp.length - 2], bp[bp.length - 1]]].map(([from, to]) => { const full = Math.min(90, top / 0.09); if (mono) return 0; if (Math.hypot(to[0], to[1]) > R - 8) return 0;
-        let here = to, d = dir(from, to), len = 0; const seen = new Set();
+      const way = []; // and the line they follow: on a curve the raised track went straight on, beside the real one
+      const E = [[bp[1], bp[0]], [bp[bp.length - 2], bp[bp.length - 1]]].map(([from, to]) => { const full = Math.min(90, top / 0.09); way.push([]); if (mono) return 0; if (Math.hypot(to[0], to[1]) > R - 8) return 0;
+        const w = way[way.length - 1]; let here = to, d = dir(from, to), len = 0; const seen = new Set();
         while (len < full) { let best = null, bd = 0.85, bq = null; for (const g of rg || []) { if (seen.has(g)) continue; for (const [p, q] of [[g.a, g.b], [g.b, g.a]]) { if (Math.hypot(p[0] - here[0], p[1] - here[1]) > 1.6) continue; const u = dir(p, q), c = u[0] * d[0] + u[1] * d[1]; if (c > bd) { bd = c; best = g; bq = q; } } }
-          if (!best) break; seen.add(best); len += Math.hypot(bq[0] - here[0], bq[1] - here[1]); d = dir(here, bq); here = bq; if (Math.hypot(here[0], here[1]) > R - 8) return full; }
+          if (!best) break; seen.add(best); len += Math.hypot(bq[0] - here[0], bq[1] - here[1]); d = dir(here, bq); here = bq; w.push(bq); if (Math.hypot(here[0], here[1]) > R - 8) return full; }
         return len < 12 ? 0 : Math.min(full, len); });
       const dA = dir(bp[1], bp[0]), dB = dir(bp[bp.length - 2], bp[bp.length - 1]);
-      const ext = (p0, d, E) => { const o = []; if (E) for (let x = 5; ; x += 5) { const t = Math.min(x, E); o.push([p0[0] + d[0] * t, p0[1] + d[1] * t]); if (t >= E) break; } return o; };
-      const P = [...ext(bp[0], dA, E[0]).reverse(), ...bp, ...ext(bp[bp.length - 1], dB, E[1])], cum = [0];
+      const ext = (p0, d, E, w) => { const o = []; let p = p0, u = d, left = E; // along the tracks, then straight on where the known part ends
+        for (let i = 0; left > 0.01; ) { const q = w[i], l = q ? Math.hypot(q[0] - p[0], q[1] - p[1]) : left; if (q) { i++; if (l < 0.05) continue; u = dir(p, q); }
+          const t = Math.min(5, l, left); if (q && l > t + 0.05) i--; p = [p[0] + u[0] * t, p[1] + u[1] * t]; left -= t; o.push(p); } return o; };
+      const P = [...ext(bp[0], dA, E[0], way[0]).reverse(), ...bp, ...ext(bp[bp.length - 1], dB, E[1], way[1])], cum = [0];
       for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
       const d0 = E[0], d1 = E[0] + Lb, L = cum[cum.length - 1];
       const hAt = d => d < d0 ? top * sm(Math.max(0, d / E[0])) : d > d1 ? top * sm(Math.max(0, (L - d) / E[1])) : top;
@@ -1724,7 +1727,7 @@ function ENGINE() {
     return out;
   };
   // while your car passes under a bridge the bridge turns partly see-through, so the car stays in view
-  const seeThrough = v => { for (const id of BRIDGE_IDS) if (map.getLayer(id)) try { map.setPaintProperty(id, 'fill-extrusion-opacity', v ? 0.8 : 1); } catch {} };
+  const seeThrough = (v, train) => { for (const id of BRIDGE_IDS) if (map.getLayer(id)) try { map.setPaintProperty(id, 'fill-extrusion-opacity', v ? (train ? 0.62 : 0.8) : 1); } catch {} };
   window.gpsRoads3d = { seeThrough, rebuild: () => { origin = null; lastRun = 0; schedule(0); }, engine: ENGINE, get on() { return on; } };
   schedule(500);
 })();

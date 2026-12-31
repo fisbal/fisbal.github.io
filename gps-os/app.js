@@ -533,7 +533,7 @@ function drawMe() {
   sync3d(); window.gpsCarRing?.();
 }
 // with a 3D car the circle is drawn on the road under it (car3d.js), so the one of the flat marker, which covers the car, is hidden
-window.gpsCarRing = () => meEl.classList.toggle('under', !!(use3d() && car3d.st.car && !car3d.st.car.userData.person));
+window.gpsCarRing = () => meEl.classList.toggle('under', !!(use3d() && car3d.st.car));
 window.gpsDrawMe = () => { drawMe(); updateHeadingMarker(); };
 function sync3d() {
   if (!car3d) return;
@@ -1302,8 +1302,8 @@ function glide(now) {
   if (car3d && now - (GL.sigAt || 0) > 200) { GL.sigAt = now; car3d.setSignal?.(carSignal(pr.on && { pt: pr.on, i: pr.i })); }
   // under a bridge: the car is drawn see-through, so it reads as passing beneath the deck (the marker is drawn over the map)
   if (window.gpsDeckAt && now - (GL.deckAt || 0) > 200) { GL.deckAt = now;
-    const under = window.gpsDeckAt(GL.disp[0], GL.disp[1], null) > 2 && !window.gpsCarDeck(GL.disp[0], GL.disp[1], GL.hdg).h;
-    if (under !== GL.under) { GL.under = under; window.gpsRoads3d && window.gpsRoads3d.seeThrough && window.gpsRoads3d.seeThrough(under); } }
+    const top = window.gpsDeckAt(GL.disp[0], GL.disp[1], null), rail = onTrain(), under = top > 2 && (rail ? window.gpsTrain.height(GL.disp) < top - 2 : !window.gpsCarDeck(GL.disp[0], GL.disp[1], GL.hdg).h);
+    if (under !== GL.under) { GL.under = under; window.gpsRoads3d && window.gpsRoads3d.seeThrough && window.gpsRoads3d.seeThrough(under, rail); } }
   // 4 times a second the route is trimmed to start under the gliding car, and the accuracy ring follows it
   if (now - (GL.trim || 0) > (lite() ? 400 : 250)) {
     GL.trim = now;
