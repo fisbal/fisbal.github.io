@@ -873,3 +873,22 @@ body.gpsLost #hudRoadChip{visibility:hidden}#hud.looking #gpsLost{bottom:calc(15
 
 /* satgps.js: the button that lets the phone use its satellites stays in reach when the position card is folded */
 body #gpsCard>#satRow:not([hidden]){display:flex!important}
+
+/* Parking helper (parking.js), a page of #nearPanel */
+#btnPark b{font:800 23px/1 Figtree,system-ui,sans-serif;color:#0a5cff}body.neon #btnPark b{color:#6fb0ff}#btnPark.active b,body.neon #btnPark.active b{color:#fff}
+#nearPanel.pk #npChips{display:none}
+.pkWhere,.pkStay{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;padding:2px 0 8px}.pkWhere::-webkit-scrollbar,.pkStay::-webkit-scrollbar{display:none}
+.pkWhere button,.pkStay button{flex:none;min-height:42px;padding:0 13px;border-radius:21px;font-weight:700;font-size:14px;background:light-dark(#eef1f5,#1b2029);white-space:nowrap}
+.pkWhere button span{font-size:17px;margin-right:6px}.pkWhere button[aria-pressed=true],.pkStay button[aria-pressed=true]{background:var(--blue);color:#fff}
+.pkStay{align-items:center}.pkStay small{flex:none;font-size:13px;color:var(--muted);margin-right:2px}.pkSort button{font-size:13px;min-height:38px}
+.pkAt{display:flex;align-items:center;gap:8px;margin:2px 0 8px}.pkAt b{display:block;font-size:17px;line-height:1.2}.pkAt small{font-size:13px}
+.pkNote{margin:4px 0 8px;padding:8px 11px;border-radius:12px;background:light-dark(#eef4ff,#16223b)}.pkNote a{color:light-dark(#0a5cff,#7db4ff);font-weight:700}
+.pkKey{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:2px 0 6px;color:var(--muted)}.pkKey i{width:18px;height:5px;border-radius:3px;margin-left:6px}.pkKey i:first-child{margin-left:0}
+#pkList,#pkHubs,.pkRules{list-style:none;margin:0;padding:0}#pkList li[data-id],#pkHubs li{padding:10px 8px;border-radius:14px;cursor:pointer;border-bottom:1px solid var(--line)}#pkList li.sel{background:light-dark(#eef4ff,#16223b)}
+.pkP{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font:800 23px/1 Figtree,system-ui,sans-serif;color:#fff;background:#0a5cff;--cc:#0a5cff}
+.pkTag{flex:none;max-width:92px;text-align:right;font-size:17px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}.pkTag.ok{color:var(--green)}.pkTag.mid{color:light-dark(#a35c00,#ffb84d);font-size:14px}.pkTag.muted{color:var(--muted)}
+.pkRules{margin:9px 0 2px;font-size:14px;line-height:1.4}.pkRules li{padding:3px 0}.pkGo{font-size:24px;color:var(--muted)}#npPk .small{font-size:13px}
+#pkAsk{display:flex;align-items:center;gap:9px;margin:10px 0 4px;padding:9px 10px;border-radius:14px;background:light-dark(#eef4ff,#16223b)}#pkAsk div{flex:1;min-width:0}#pkAsk b{display:block;font-size:15px;line-height:1.2}#pkAsk small{display:block;font-size:13px;color:var(--muted);line-height:1.25;margin-top:2px}
+#pkAsk button{flex:none;min-height:44px;padding:0 13px;border-radius:12px;font-weight:700}#pkAsk .pkP{width:34px;height:34px;border-radius:10px;font-size:19px}body.nav #pkAsk{display:none}
+#pkDone{position:fixed;z-index:8;left:50%;transform:translateX(-50%);bottom:calc(20px + var(--safe-b));width:min(420px,calc(100vw - 20px));padding:14px 16px;border-radius:20px;background:light-dark(#fff,#14181f)}.android #pkDone{bottom:calc(8px + max(var(--safe-b),44px))}#pkDone>b{font-size:18px}#pkDone p{margin:6px 0 10px}#pkDone em{font-style:normal;color:var(--red);font-weight:700}#pkDone .btnrow{flex-wrap:wrap}body.neon #pkDone{background:#080c1a}
+#tools.tight{gap:6px}#tools.tight .fab{width:42px;height:42px}
