@@ -249,7 +249,7 @@ function build(tiles, mode, avoid) {
     let n = 0; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) n += cell.get((cx + i) * 4194304 + cy + j) || 0;
     v = DENSE.findIndex(x => n / area < x); if (v < 0) v = DENSE.length; dense.set(k, v); return v;
   };
-  return { X, Y, N, M, S, head, nxt, src, to, cid, CN, len, sec, nb, nr, dir, deg, real, built, ll, main, leaves, reached, rough, tiles };
+  return { X, Y, N, M, S, head, nxt, src, to, cid, CN, len, sec, nb, nr, dir, deg, real, built, ll, main, leaves, reached, rough, tiles, prev, pn };
 }
 /* Street names, read only around the chosen way: the vertices of named lines, else the closest label. */
 function namer(g, path, mode) {
@@ -302,7 +302,7 @@ function near(g, p, hdg, end) {
 const qLng = x => x / WORLD * 360 - 180, qLat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / WORLD))) * 180 / Math.PI;
 function join(g, A, B) {
   const s = g.N, t = g.N + 1; let e = g.M; g.X[s] = A.qx; g.Y[s] = A.qy; g.X[t] = B.qx; g.Y[t] = B.qy; g.keep = [];
-  const add = (a, b, like, f) => { g.src[e] = a; g.to[e] = b; g.cid[e] = g.cid[like]; g.len[e] = g.len[like] * f; g.sec[e] = g.sec[like] * f; g.keep.push([a, g.head[a]]); g.nxt[e] = g.head[a]; g.head[a] = e++; };
+  const add = (a, b, like, f) => { if (g.rule) { g.rule[e] = g.rule[like]; g.zone[e] = g.zone[like]; } g.src[e] = a; g.to[e] = b; g.cid[e] = g.cid[like]; g.len[e] = g.len[like] * f; g.sec[e] = g.sec[like] * f; g.keep.push([a, g.head[a]]); g.nxt[e] = g.head[a]; g.head[a] = e++; };
   if (A.fwd) add(s, A.b, A.e, 1 - A.t); if (A.rev) add(s, A.a, A.r, A.t);
   add(B.a, t, B.e, B.t); if (B.r >= 0) add(B.b, t, B.r, 1 - B.t);
   // both on the same road piece: straight there when that is the way it goes
@@ -311,6 +311,39 @@ function join(g, A, B) {
   g.pin = new Set([s, t, A.a, A.b, B.a, B.b]); return { s, t };
 }
 function clean(g) { for (const [a, h] of g.keep.reverse()) g.head[a] = h; g.X.length = g.Y.length = g.N; }
+
+/* ---------- trucks and buses (trucklaw.js) ----------
+   Which road pieces this vehicle must not take: rule 1 = deliveries only, 2 = never (a bridge too low, too weak...), 3 = a
+   rule whose hours are not known. */
+function rules(g, law, rig, from) {
+  const { X, Y, M, src, to, len } = g, cap = g.len.length, K = self.GPSLAW, t0 = Date.now(); g.rule = new Uint8Array(cap); g.zone = new Uint8Array(cap); let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  for (const t of g.tiles) { w = Math.min(w, t.x); e = Math.max(e, t.x + 1); s = Math.min(s, t.y); n = Math.max(n, t.y + 1); } if (!(w < e)) return;
+  const small = [], wide = [], lvl = new Map(); // small: signs at one bridge, looked for every few metres
+  for (const p of law.box(qLng(w * EXT), qLat(n * EXT), qLng(e * EXT), qLat(s * EXT))) { if (p.k === K.UNDER) continue; const l = K.stops(law, p, rig, t0 + hav(from, p.c[0]) / 17 * 1000); if (l) { lvl.set(p, l); (p.k === K.BAN ? wide : small).push(p); } }
+  const lat = qLat((s + n) / 2 * EXT), U = 40075016.7 * Math.cos(lat * Math.PI / 180) / WORLD, G = 1024;
+  const cells = l => { const o = new Set(); for (const p of l) for (let i = 1; i < p.c.length; i++) { const a = toWorld(p.c[i - 1]), b = toWorld(p.c[i]), k = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / G * 2) || 1; for (let t = 0; t <= k; t++) for (const dx of [-8, 8]) for (const dy of [-8, 8]) o.add(Math.floor((a[0] + (b[0] - a[0]) * t / k + dx) / G) * 4194304 + Math.floor((a[1] + (b[1] - a[1]) * t / k + dy) / G)); } return o; };
+  for (const [list, step] of [[wide, 60], [small, 5]]) { if (!list.length) continue; const C = cells(list), find = K.finder(list, lat, 6);
+    for (let i = 0; i < M; i++) {
+      const a = src[i], b = to[i], dx = X[b] - X[a], dy = Y[b] - Y[a], k = Math.max(1, Math.ceil(len[i] / step)), got = [0, 0, 0, 0];
+      for (let t = 0; t < k; t++) { const x = X[a] + dx * (t + .5) / k, y = Y[a] + dy * (t + .5) / k; if (!C.has(Math.floor(x / G) * 4194304 + Math.floor(y / G))) continue; let m = 0; for (const p of find([qLng(x), qLat(y)], dx, -dy)) { const l = lvl.get(p); if (l === 2 || (l === 1 && m !== 2) || !m) m = l; } got[m]++; }
+      const l = step === 5 ? (got[2] ? 2 : got[1] ? 1 : 0) : got[2] * 2 >= k ? 2 : (got[1] + got[2]) * 2 >= k ? 1 : got[3] * 2 >= k ? 3 : 0;
+      if (l && (g.rule[i] === 0 || g.rule[i] === 3 || l === 2)) g.rule[i] = l;
+    } }
+}
+/* "Deliveries only" streets may be used to reach the start or the destination, never as a way through: the streets of that kind
+   joined to this end of the trip, as far as the first road open to trucks. free = the whole patch of such streets around this
+   end, for when leaving by the first open road means a very big way round. */
+function local(g, end, free) {
+  const { rule, zone, head, nxt, prev, pn, src, to, cid, CN } = g, open = e => !rule[e] && rankOf(CN[cid[e]]) > 0; if (!free && open(end.e)) return;
+  const each = (a, fn) => { for (let e = head[a]; e >= 0; e = nxt[e]) if (e < g.M) fn(e, to[e]); for (let e = prev[a]; e >= 0; e = pn[e]) fn(e, src[e]); };
+  if (free) {
+    const { X, Y, N } = g, x = X[end.a], y = Y[end.a], U = 40075016.7 * Math.cos(qLat(y) * Math.PI / 180) / WORLD, off = a => Math.hypot(X[a] - x, Y[a] - y) * U, seen = new Set(), q = [];
+    for (let a = 0; a < N; a++) if (off(a) < 700) { seen.add(a); q.push(a); }
+    while (q.length) { const a = q.pop(); each(a, (e, b) => { if (rule[e] !== 1) return; zone[e] = 1; if (!seen.has(b) && off(b) < 6000) { seen.add(b); q.push(b); } }); } return;
+  }
+  const seen = new Set([end.a, end.b]), q = [end.a, end.b]; for (const e of [end.e, end.r]) if (e >= 0) zone[e] = 1;
+  while (q.length && seen.size < 60000) { const a = q.pop(); let edge = false; each(a, e => { if (open(e)) edge = true; }); if (edge) continue; each(a, (e, b) => { if (rule[e] === 2) return; zone[e] = 1; if (!seen.has(b)) { seen.add(b); q.push(b); } }); }
+}
 
 /* ---------- choosing the way ----------
    The search moves from junction to junction (the points of a bend in between are walked through once) and remembers
@@ -327,7 +360,7 @@ const CENTRAL_AMERICA = { motorway: 75, trunk: 60, primary: 50, secondary: 34, t
 const PACE = { motorway: [100, 100, 100, 100, 99, 96, 92], trunk: [86, 74, 62, 56, 52, 50, 48], primary: [86, 72, 65, 55, 47, 43, 40], secondary: [80, 60, 52, 45, 42, 41, 40],
   tertiary: [56, 46, 42, 40, 40, 39, 38], minor: [42, 36, 32, 31, 31, 31, 29], service: [15, 15, 15, 15, 15, 15, 15],
   motorway_ramp: [62, 62, 62, 60, 60, 58, 54], trunk_ramp: [55, 55, 55, 52, 50, 50, 48] };
-function best(g, s, t, mode, back) {
+function best(g, s, t, mode, back, rig) {
   const { X, Y, S, head, nxt, src, to, cid, CN, len, sec, nb, nr, dir, deg, real, built, pin } = g, N0 = g.N, N = N0 + 2, M = g.M + 10, car = mode === 'car', U = 40075016.7 * Math.cos(g.ll(t)[1] * Math.PI / 180) / WORLD; // metres in one map unit here
   const FR = CN.map(FREE), RK = CN.map(rankOf), MW = CN.map(c => c === 'motorway'), SP = CN.map(c => SPACED.has(c));
   // a point in the middle of a road: nothing to decide there
@@ -343,7 +376,9 @@ function best(g, s, t, mode, back) {
   };
   const pace = (c, b, gap) => c === 'primary' || c === 'trunk' ? PACE[c][Math.max(Math.min(b, 1), b - (gap < 200 ? 0 : gap < 400 ? 1 : gap < 800 ? 2 : 3))] : c === 'secondary' || c === 'tertiary' ? Math.min(PACE[c][b], gap < 800 ? c === 'secondary' ? 55 : 42 : 99) : (PACE[c] || PACE.minor)[b];
   const slow = SLOW_ROADS(g.ll(0)); // no signed limits in the map there, and winding roads
-  const time = (e, gap) => car ? len[e] / (Math.min(slow?.[CN[cid[e]]] || 999, pace(CN[cid[e]], built(src[e] < N0 ? src[e] : to[e] < N0 ? to[e] : 0), gap)) / 3.6) * (g.rough.has(src[e]) && g.rough.has(to[e]) ? slow ? 1.1 : 1.35 : 1) : sec[e];
+  const extra = !g.rule ? () => 0 : e => { const l = g.rule[e], m = len[e]; return l === 2 ? 1e5 + m * 30 : l === 1 ? m * (g.zone[e] ? .3 : 30) : (l === 3 ? m * .5 : 0) + (RK[cid[e]] < 2 ? m * .05 : 0); }; // what only counts for the choice: roads closed to this truck or bus, then small streets
+  const heavy = rig ? rig.kind === 'truck' ? 1.06 : 1.04 : 1, top = rig ? 98 : 999;
+  const time = (e, gap) => car ? heavy * len[e] / (Math.min(slow?.[CN[cid[e]]] || 999, top, pace(CN[cid[e]], built(src[e] < N0 ? src[e] : to[e] < N0 ? to[e] : 0), gap)) / 3.6) * (g.rough.has(src[e]) && g.rough.has(to[e]) ? slow ? 1.1 : 1.35 : 1) : sec[e];
   const brg = (a, b) => Math.atan2(X[b] - X[a], Y[a] - Y[b]);
   const dist2 = (a, b) => Math.hypot(X[b] - X[a], Y[b] - Y[a]) * U;
   // from a road piece, walk to the next junction (state = the first piece): time, length, last piece, heading at both ends
@@ -360,10 +395,10 @@ function best(g, s, t, mode, back) {
   const segs = new Map(), next = e => { const v = to[e]; for (let i = head[v]; i >= 0; i = nxt[i]) if (to[i] !== src[e]) return i; return -1; };
   const seg = e0 => {
     let q = segs.get(e0); if (q) return q;
-    const P = [src[e0], to[e0]]; const gap = car ? apart(e0) : 0; let e = e0, w = time(e, gap), d = len[e], n = 0, no = refused.has(e);
-    while (mid(to[e]) && n++ < 5000) { const f = next(e); if (f < 0) break; e = f; if (refused.has(e)) no = true; w += time(e, gap); d += len[e]; P.push(to[e]); if (e === e0) break; }
+    const P = [src[e0], to[e0]]; const gap = car ? apart(e0) : 0; let e = e0, w = time(e, gap), d = len[e], n = 0, no = refused.has(e), x = extra(e);
+    while (mid(to[e]) && n++ < 5000) { const f = next(e); if (f < 0) break; e = f; if (refused.has(e)) no = true; w += time(e, gap); x += extra(e); d += len[e]; P.push(to[e]); if (e === e0) break; }
     let i = 1; while (i < P.length - 1 && dist2(P[0], P[i]) < 14) i++; let k = P.length - 2; while (k > 0 && dist2(P[k], P[P.length - 1]) < 14) k--;
-    q = { end: to[e], last: e, w, d, gap, no: no ? back.pen : 0, b0: brg(P[0], P[i]), b1: brg(P[k], P[P.length - 1]) }; segs.set(e0, q); return q;
+    q = { end: to[e], last: e, w, d, gap, no: (no ? back.pen : 0) + x, b0: brg(P[0], P[i]), b1: brg(P[k], P[P.length - 1]) }; segs.set(e0, q); return q;
   };
   const LAST = { sec: 0, pen: 0 };
   // seconds lost at a junction (also shown in the arrival time) and what only counts for the choice
@@ -375,13 +410,13 @@ function best(g, s, t, mode, back) {
     if ((fi || fo) && A > 130 && q.d > 12 && n.d > 12) LAST.pen += 7200; // never turn back on a highway, onto the exit or ramp of the other direction
     if ((MW[ci] && !ro) || (MW[co] && !ri)) LAST.pen += 7200; // nor through the gaps in the median kept for police and snow ploughs
     if (fi && fo) return LAST;
-    if (A > 150) { LAST.sec = 15; LAST.pen += ri && ro ? 900 : 0; }
+    if (A > 150) { LAST.sec = 15; LAST.pen += ri && ro ? 900 : 0; } if (rig && A > 115) LAST.pen += 90; // a long vehicle and a very sharp corner
     if (deg[u] < 3) return LAST;
     let rx = 0, one = false; for (let k = 0; k < deg[u]; k++) { const i = u * S + k; if (dir[i] !== 3) one = true; if (nb[i] !== src[q.last] && nb[i] !== to[e]) rx = Math.max(rx, nr[i] - 1); }
     const r = Math.min(ri, 4); rx = Math.min(rx, 4);
     let c = rx > r ? (rx > 2 ? 9 : 5) : rx === r ? (r > 1 ? 5 : r ? 3 : 0) : rx ? .7 : 0;
     if (A >= 30) { c += 7.5 / (1 + Math.exp(6.5 - 13 * A / 180)); if (ang < 0 && ri > 1) c += 3; if (rx <= r && ro > ri) c += 4; }
-    LAST.sec += one ? c * .7 : c; // a divided road is crossed in two halves
+    if (rig) c *= 1.25; LAST.sec += one ? c * .7 : c; // a divided road is crossed in two halves
     if (ri && !ro) LAST.pen += 25; // parking lots and driveways are for getting there, not for going through
     return LAST;
   };
@@ -607,16 +642,17 @@ function far(from, to, wide, have) { // wide: a gulf or a mountain range to go a
 }
 /* The last graph is kept: a new way to the same place (a missed turn, another road taken) is found on it at once. */
 let kept = null, farWay = null; // farWay: the last trip found across a whole country, so a missed turn reads only the squares along it
-async function graph(from, to, mode, avoid, wide, line, have) {
-  const w = wide == null || typeof wide === 'string' ? null : oval(from, to, wide, 2500), key = mode + (avoid || '');
+async function graph(from, to, mode, avoid, wide, line, have, rig, law) {
+  const w = wide == null || typeof wide === 'string' ? null : oval(from, to, wide, 2500), key = mode + (avoid || '') + (rig ? JSON.stringify(rig) + Math.floor(Date.now() / 18e5) : '');
   if (kept && kept.key === key && w && [...w].every(([k, full]) => kept.want.has(k) && (!full || kept.want.get(k)))) return kept;
   kept = null; // free it before making another
   const want = wide == null ? bandOf(from, to, line) : wide === 'far' || wide === 'farther' ? far(from, to, wide === 'farther', have) : oval(from, to, wide), { tiles, missing } = await readTiles(want, typeof wide === 'string' || (wide == null && line === farWay?.line));
   if (!tiles.length) throw new Error('This trip is outside your saved offline areas.');
   if (tileCache.size > 700) for (const k of tileCache.keys()) if (!want.has(k)) tileCache.delete(k);
-  return kept = { g: build(tiles, mode, avoid), missing, want, key };
+  const g = build(tiles, mode, avoid); if (rig && law) rules(g, law, rig, from);
+  return kept = { g, missing, want, key };
 }
-async function plan(from, to, mode, hdg, line, avoid, quick, back) {
+async function plan(from, to, mode, hdg, line, avoid, quick, back, rig, law) {
   const D = hav(from, to), tries = [false, true].filter(wide => oval(from, to, wide)); if (line?.length > 1) tries.push(null); // too far for an oval, or the next exit is outside it
   const ovals = tries.length, have = D < 600e3 ? await streetPacks() : null;
   if (quick && !(line?.length > 1) && farWay && hav(farWay.to, to) < 50) { line = farWay.line; tries.push(null); }
@@ -627,10 +663,18 @@ async function plan(from, to, mode, hdg, line, avoid, quick, back) {
   for (const wide of tries) {
     if (won && wide === 'farther' && ovals !== 1 && tries[0] !== 'far') break; // it was already looked at widely
     try {
-      const { g, missing } = await graph(from, to, mode, avoid, wide, line, have), s = near(g, from, hdg), t = near(g, to, null, true);
+      const { g, missing } = await graph(from, to, mode, avoid, wide, line, have, rig, law), s = near(g, from, hdg), t = near(g, to, null, true);
       if (!s || !t || s.off > 1500 || t.off > 3000) throw new Error('No saved road near ' + (!s || s.off > 1500 ? 'your start' : 'the destination') + '. Save that area for offline first.');
-      const ends = join(g, s, t); let r = null;
-      try { const p = best(g, ends.s, ends.t, mode, back); if (p) r = { cost: p.cost, dist: p.dist, out: describe(g, p, mode) }; } finally { clean(g); }
+      const find = free => {
+        if (g.rule) { g.zone.fill(0); local(g, s, free); local(g, t, free); }
+        const ends = join(g, s, t);
+        try { const p = best(g, ends.s, ends.t, mode, back, rig); return p && { cost: p.cost, dist: p.dist, out: describe(g, p, mode) }; } finally { clean(g); }
+      };
+      let r = find(!!g.rule);
+      if (r && g.rule) { // a street for deliveries only in the middle of the trip: keep strictly to the first open road instead
+        const wrong = x => { const w = x.out.routes[0]; x.bad = self.GPSLAW.look(law, w.legs.flatMap(l => l.steps.flatMap(s => s.geometry.coordinates)), rig, Date.now(), w.duration).bad.reduce((n, b) => n + 200 + b.b - b.a, 0); return x.bad; };
+        if (wrong(r)) { const q = find(false); if (q && wrong(q) < r.bad) r = q; }
+      }
       if (!r) { if (won) break; throw new Error(missing ? 'Part of this trip is outside your saved offline areas.' : 'No route found in your saved map.'); }
       r.far = typeof wide === 'string'; if (!won || r.cost < won.cost) won = r;
       if (quick || mode !== 'car' || D < 1500 || r.dist < D * (SLOW_ROADS(from) ? 1.35 : 1.7)) break; // a big way round: look once more, wider, for a bridge or a highway
@@ -642,11 +686,13 @@ async function plan(from, to, mode, hdg, line, avoid, quick, back) {
 }
 onmessage = async ({ data }) => { jobs = jobs.then(() => work(data)); }; // one at a time: they share the graph
 let jobs = Promise.resolve();
-async function work({ id, from, to, mode, hdg, line, avoid, quick, back }) {
+let law = null; // the truck and bus rules, sent once by the page
+async function work({ id, from, to, mode, hdg, line, avoid, quick, back, rig, rules }) {
   try {
+    if (rules) law = await self.GPSLAW.open(rules); if (mode !== 'car') rig = null;
     let result = null; const no = mode === 'car' ? (avoid?.highways ? 'h' : '') + (avoid?.tolls ? 't' : '') : '';
-    if (no) try { result = await plan(from, to, mode, hdg, line, no, quick, back); } catch {} // no way without them: the best way there is
-    result ||= await plan(from, to, mode, hdg, line, '', quick, back);
+    if (no) try { result = await plan(from, to, mode, hdg, line, no, quick, back, rig, law); } catch {} // no way without them: the best way there is
+    result ||= await plan(from, to, mode, hdg, line, '', quick, back, rig, law);
     postMessage({ id, ok: true, result });
   } catch (e) { postMessage({ id, ok: false, error: e.message }); }
 }

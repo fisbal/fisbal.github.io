@@ -618,8 +618,8 @@ function select(id, fromMap) {
 async function addStop(it) {
   const d = S.route?.dest, p = S.pos; if (!d || !p) return;
   try {
-    let j = await fetch(`${ROUTER}${p.lng},${p.lat};${it.lng},${it.lat};${d.lng},${d.lat}?overview=full&geometries=geojson&steps=true`, { signal: AbortSignal.timeout(8000) }).then(r => r.json()).catch(() => null);
-    if (j?.code === 'Ok') window.gpsTraffic?.openRoad(j.routes[0]); else j = await window.gpsPlaces.planAvoid(p, d, it); // the second server
+    let j = window.gpsTruck?.rig() ? await gpsTruck.plan(p, d, { stop: it, quick: true }) : await fetch(`${ROUTER}${p.lng},${p.lat};${it.lng},${it.lat};${d.lng},${d.lat}?overview=full&geometries=geojson&steps=true`, { signal: AbortSignal.timeout(8000) }).then(r => r.json()).catch(() => null);
+    if (j?.code === 'Ok') { if (!j.rig) window.gpsTraffic?.openRoad(j.routes[0]); } else j = await window.gpsPlaces.planAvoid(p, d, it); // the second server
     window.gpsMarkStop?.(j.routes[0], { lng: it.lng, lat: it.lat, name: it.name }); S.backup = null; window.gpsTraffic?.show(null); // kept when the route is made again (app.js)
     window.gpsUseRoute?.(j.routes[0], true); close();
     const extra = Math.max(0, Math.round((j.routes[0].duration - (S.route?.duration || 0)) / 60));

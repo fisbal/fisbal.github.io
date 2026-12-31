@@ -703,7 +703,7 @@ setInterval(async () => {
     if (v > 3 && h != null) { const a = h * Math.PI / 180; me.lng += Math.sin(a) * v * 3 / (Math.cos(me.lat * Math.PI / 180) * 111320); me.lat += Math.cos(a) * v * 3 / 110540; }
     window.gpsSetStart?.();
     const j = await gpsTraffic.plan(me, r.dest), n = j?.code === 'Ok' && j.routes?.[0];
-    if (!n || S.route !== r || !S.nav || (S.toStep && S.toStep.d < 400)) return;
+    if (!n || n.offline || S.route !== r || !S.nav || (S.toStep && S.toStep.d < 400)) return;
     const at = [S.pos.lng, S.pos.lat]; if (distToLine(at, n.geometry.coordinates) > 60) return; // the car has gone another way meanwhile
     useRoute(n, null, r.dest); renderRoute(gpsL('From your location', 'Depuis votre position')); window.gpsTraffic.show(j.traffic ? j : null);
     S.backup = { list: j.routes.slice(1).filter(x => x?.geometry?.coordinates?.length > 1 && x.legs).map(x => ({ r: x, why: 'alt' })) };
@@ -1638,13 +1638,13 @@ function setMode(m, replan) {
   for (const x of modeBtns()) x.setAttribute('aria-pressed', String(x.dataset.mode === m));
   document.body.dataset.mode = m;
   colorRoute(); drawMe(); updateHeadingMarker(); applyTerrain();
-  window.gpsModes?.modeChanged(m);
+  window.gpsModes?.modeChanged(m); window.gpsTruck?.changed();
   if (replan && S.route?.dest) routeTo(S.route.dest);
 }
 document.body.dataset.mode = S.mode;
 for (const b of modeBtns()) {
   b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode));
-  b.addEventListener('click', () => setMode(b.dataset.mode, !!b.closest('#routeCard')));
+  b.addEventListener('click', () => { window.gpsTruck?.off(); setMode(b.dataset.mode, !!b.closest('#routeCard')); });
 }
 window.gpsSetMode = setMode;
 /* Walk and Bike stay on from one day to the next, so 329 km to home once read "73 h" (2026-12-27). A far place is a drive,
@@ -1675,7 +1675,7 @@ async function routeTo(dest, quiet, via) {
     setMode('car'); toast(gpsL('Far away: showing the driving time. Tap the walk or bike button to change.', 'C’est loin : voici le temps en auto. Touchez le bouton marche ou vélo pour changer.'), 5000);
   }
   if (!quiet && !S.nav && S.pos && S.mode === 'car' && gDist([S.pos.lng, S.pos.lat], [dest.lng, dest.lat]) > 2500e3) toast(gpsL('Very far by road. Tap Plane for the flight.', 'Très loin par la route. Touchez Avion pour le vol.'), 6000);
-  const how = S.mode;
+  const how = S.mode, big = S.mode === 'car' && !!window.gpsTruck?.rig();
   const stop = via === false || !quiet || bySched() || S.mode === 'plane' ? null : via || (S.nav && S.route?.stop) || null;
   let from = S.pos ? { lng: S.pos.lng, lat: S.pos.lat } : null, fromLabel = gpsL('From your location', 'Depuis votre position');
   // a new route while driving starts where the car will be when it arrives (~3 s ahead), facing the way it drives
@@ -1691,7 +1691,7 @@ async function routeTo(dest, quiet, via) {
     const saved = !!window.gpsOffline && !!(gpsOffline.areas().length || window.gpsWorld?.hasStreets?.());
     if (navigator.onLine) {
       const t0 = Date.now(), main = (async () => {
-        let j = null;
+        let j = null; if (big) return gpsTruck.plan(from, dest, { stop, quick: S.nav && quiet }); // a truck or a bus: only ways checked for its size (truck.js)
         // cars: up to 3 routes timed with live traffic, closures and road works; the fastest wins (traffic.js)
         // your preferences (My places → Preferences): avoid tolls, highways or ferries (places.js, Valhalla)
         if (window.gpsPlaces?.avoiding()) try { j = stop ? await avoidVia(from, stop, dest) : await gpsPlaces.planAvoid(from, dest); tag = ' · ' + gpsPlaces.avoidText(); } catch {}
@@ -1699,10 +1699,11 @@ async function routeTo(dest, quiet, via) {
         if (!j || j.code !== 'Ok') try { j = await (await fetch(url, { signal: AbortSignal.timeout(10000) })).json(); const m = j.code === 'Ok' && await stayOnMain(j.routes[0]); if (m) j.routes[0] = m; if (j.code === 'Ok' && S.mode === 'car') j.routes.forEach(r => window.gpsTraffic?.openRoad(r)); } catch {}
         return j;
       })();
+      if (big) asked = main; else // the car's servers know nothing of low bridges
       // the first server says no, or nothing for 5 s (2.5 s while driving): ask the second one too, the first good answer wins
       asked = firstGood(main, S.nav && quiet ? 2500 : 5000, () => (window.gpsTraffic?.heard || 0) < t0, async () => { const k = await gpsPlaces.planAvoid(from, dest, stop, S.mode); return S.mode === 'car' && !stop && window.gpsTraffic ? gpsTraffic.dress(k) : k; });
       // bars on the phone but nothing coming through: with saved streets, stop waiting after 9 s (3 s while driving) and plan on the device
-      j = await (saved ? Promise.race([asked, new Promise(r => setTimeout(r, S.nav && quiet ? 3000 : 9000))]) : asked) || null;
+      j = await (saved ? Promise.race([asked, new Promise(r => setTimeout(r, big ? (S.nav && quiet ? 8000 : 25000) : S.nav && quiet ? 3000 : 9000))]) : asked) || null;
       if (j) fromLabel += tag;
     }
     if (!j || j.code !== 'Ok') {
@@ -1845,6 +1846,7 @@ function useRoute(r, from, dest) {
   if (!r.trip && !r.geometry.smooth) { r.geometry = { type: 'LineString', coordinates: smoothRoute(r.geometry.coordinates), smooth: true }; }
   S.route = { geometry: r.geometry, distance: r.distance, duration: r.duration, steps: enrichSteps(r.legs.flatMap(l => l.steps)), dest, traffic: r.traffic, stop: r.stop || null, src: r };
   if (S.nav) keepRoute(r, dest);
+  window.gpsTruck?.shown(S.route); // every way is looked at again for a truck or a bus, wherever it comes from
   laneGeom();
   setRouteData(r.trip ? { type: 'LineString', coordinates: [] } : { type: 'LineString', coordinates: S.route.lane }); colorRoute();
   setTimeout(() => laneUpdate(), 600); // trips draw their own coloured legs
@@ -1905,14 +1907,14 @@ function dirWord(b) { return ['north', 'northeast', 'east', 'southeast', 'south'
 function renderRoute(fromLabel) {
   const r = S.route;
   $('rTime').textContent = fmtTime(r.duration);
-  $('rDist').textContent = fmtDist(r.distance) + ' · ' + ({ car: gpsL('by car', 'en auto'), bike: gpsL('by bike', 'à vélo'), foot: gpsL('on foot', 'à pied'), transit: gpsL('by transit', 'en transport en commun'), train: gpsL('by train', 'en train'), plane: gpsL('by plane', 'en avion') }[S.mode] || '') + (r.trip ? '' : ' · ' + gpsL('arrive ', 'arrivée ') + clockIn(r.duration));
+  $('rDist').textContent = fmtDist(r.distance) + ' · ' + ({ car: window.gpsTruck?.by || gpsL('by car', 'en auto'), bike: gpsL('by bike', 'à vélo'), foot: gpsL('on foot', 'à pied'), transit: gpsL('by transit', 'en transport en commun'), train: gpsL('by train', 'en train'), plane: gpsL('by plane', 'en avion') }[S.mode] || '') + (r.trip ? '' : ' · ' + gpsL('arrive ', 'arrivée ') + clockIn(r.duration));
   $('rFrom').textContent = fromLabel;
   $('steps').innerHTML = r.steps.map((s, i) => `<li data-i="${i}"><i>${stepIcon(s)}</i><div>${esc(stepText(s))}<small>${s.distance ? fmtDist(s.distance) : ''}</small></div></li>`).join('');
   if ($('routeCard').hidden && !S.nav) $('sheet').classList.remove('min'); // a new route opens the card, even if the last trip left it folded
   $('placeCard').hidden = true; $('routeCard').hidden = false; $('gpsCard').hidden = true; $('wmAsk')?.remove();
   window.gpsModes?.routeShown(r);
   window.gpsWorld?.tripShown?.(r);
-  window.gpsParking?.routeShown(r);
+  window.gpsParking?.routeShown(r); window.gpsTruck?.card();
 }
 $('steps').addEventListener('click', e => {
   const li = e.target.closest('li[data-i]'); if (!li || S.nav) return;
@@ -2032,6 +2034,7 @@ function arrivedCheck(me, r) {
    when a turn comes up, plans the trip as if you drove straight past it. Miss the turn or take another road that
    one of them follows, and the app switches to it at once, without waiting for a new route. */
 async function planMissed() {
+  if (window.gpsTruck?.rig()) return; // those quick guesses are for cars: a truck or a bus gets a new checked way
   const r = S.route, B = S.backup; if (!S.nav || !r || r.trip || r.stop || !B || B.busy || S.mode === 'plane' || bySched()) return;
   B.done = B.done || new Set();
   const me = [S.pos.lng, S.pos.lat];

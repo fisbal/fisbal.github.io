@@ -377,7 +377,7 @@ function arrived(d) {
 const Q = { key: '', no: '' };
 function routeShown(r) {
   const d = r?.dest, card = $('routeCard'); if (S.nav) return; let el = $('pkAsk');
-  if (!d || S.mode !== 'car' || r.trip) { el?.remove(); Q.key = ''; return; }
+  if (!d || S.mode !== 'car' || r.trip || window.gpsTruck?.kind) { el?.remove(); Q.key = ''; return; }
   const key = d.lng.toFixed(5) + d.lat.toFixed(5); if (key === Q.key && el) return; el?.remove(); Q.key = key;
   const home = store.get('home', null); if (key === Q.no || home && dist(home, [d.lng, d.lat]) < 90 || dist(here(), [d.lng, d.lat]) < 250) return;
   el = document.createElement('div'); el.id = 'pkAsk'; card.querySelector('.btnrow').after(el);
