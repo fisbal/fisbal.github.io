@@ -113,6 +113,11 @@ public class MainActivity extends Activity {
     private TextView updateText, updateGo;
     private boolean updateShown = false;
     private boolean updateSilent;
+    private Runnable updateWords; // writes the update bar again when the language changes
+    private ImageButton minButton, closeButton;
+    private WatchBridge watchBridge;
+    // The words around the page follow the page's language (<html lang>), or the phone's when the page names none.
+    private volatile boolean french = "fr".equals(java.util.Locale.getDefault().getLanguage());
 
     @Override
     protected void onCreate(Bundle state) {
@@ -184,6 +189,43 @@ public class MainActivity extends Activity {
         updater.checkIfDue(true);
     }
 
+    // ---------- Language ----------
+
+    /** Every word this shell shows goes through here: never a text in one language only. */
+    private String say(String en, String fr) { return french ? fr : en; }
+
+    /** Answers the page's language, and tells MBNative.lang() each time the page changes it (apps with their own language button). */
+    private static final String LANG_WATCH =
+            "(function(){var d=document.documentElement;if(!window.__mbLang&&window.MBNative&&MBNative.lang){window.__mbLang=1;" +
+            "new MutationObserver(function(){MBNative.lang(d.lang||'')}).observe(d,{attributes:true,attributeFilter:['lang']})}" +
+            "return d.lang||''})()";
+
+    private void askLanguage() {
+        if (web != null) web.evaluateJavascript(LANG_WATCH, r -> pageLanguage(r == null || r.equals("null") ? "" : r.replace("\"", "")));
+    }
+
+    private void pageLanguage(String tag) {
+        String l = tag.trim().isEmpty() ? java.util.Locale.getDefault().getLanguage() : tag.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean fr = l.equals("fr") || l.startsWith("fr-");
+        if (fr == french) return;
+        french = fr;
+        barWords();
+        if (updateWords != null) updateWords.run();
+        if (watchBridge != null) watchBridge.name(french);
+    }
+
+    /** What the screen reader says for the buttons of the gold bar, and the update button's own word. */
+    private void barWords() {
+        minButton.setContentDescription(say("Minimize", "Réduire"));
+        maxButton.setContentDescription(say("Full screen", "Plein écran"));
+        closeButton.setContentDescription(say("Close", "Fermer"));
+        updateGo.setText(say("Update", "Mettre à jour"));
+        updateGo.setContentDescription(say("Update now", "Mettre à jour maintenant"));
+    }
+
+    /** The text of the update bar, kept as a recipe so that it can be written again in the other language. */
+    private void updateSays(Runnable words) { updateWords = words; words.run(); }
+
     // ---------- Self-update ----------
 
     private View buildUpdateStrip() {
@@ -200,17 +242,16 @@ public class MainActivity extends Activity {
         updateStrip.addView(updateText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView go = new TextView(this);
-        go.setText("Mettre à jour");
         go.setTextColor(BAR);
         go.setTypeface(Typeface.DEFAULT_BOLD);
         go.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         go.setBackgroundColor(GOLD);
         go.setPadding(dp(14), dp(7), dp(14), dp(7));
-        go.setContentDescription("Mettre à jour maintenant");
         // no button while Android is installing: it comes back if the install stops (showUpdateStopped)
-        go.setOnClickListener(v -> { updateText.setText("Installation… L'app va se fermer. Rouvre-la après."); go.setVisibility(View.GONE); updater.install(); });
+        go.setOnClickListener(v -> { updateSays(() -> updateText.setText(say("Installing… The app will close. Open it again after.", "Installation… L'app va se fermer. Rouvre-la après."))); go.setVisibility(View.GONE); updater.install(); });
         updateStrip.addView(go);
         updateGo = go;
+        barWords();
         return updateStrip;
     }
 
@@ -220,9 +261,9 @@ public class MainActivity extends Activity {
 
     private void showUpdateReady(String version, boolean silent) {
         updateSilent = silent;
-        updateText.setText(silent
-                ? "Version " + version + " prête. Elle s'installe toute seule quand tu quittes l'app."
-                : "Version " + version + " prête. Une touche suffit, tes données sont gardées.");
+        updateSays(() -> updateText.setText(silent
+                ? say("Version " + version + " is ready. It installs by itself when you leave the app.", "Version " + version + " prête. Elle s'installe toute seule quand tu quittes l'app.")
+                : say("Version " + version + " is ready. One tap is enough, your data is kept.", "Version " + version + " prête. Une touche suffit, tes données sont gardées.")));
         updateGo.setVisibility(View.VISIBLE);
         updateShown = true;
         placeUpdateStrip();
@@ -230,15 +271,17 @@ public class MainActivity extends Activity {
 
     private void showUpdateStopped(int why) {
         // Samsung's Auto Blocker stops updates of every app that does not come from a store, without telling the app
-        String samsung = "samsung".equalsIgnoreCase(Build.MANUFACTURER)
-                ? " Si ça bloque encore : Paramètres › Sécurité et confidentialité › Blocage automatique, désactive-le." : "";
-        updateText.setText(why == PackageInstaller.STATUS_FAILURE_BLOCKED
-                ? "Android a bloqué l'installation." + samsung
-                : why == PackageInstaller.STATUS_FAILURE_STORAGE
-                ? "Pas assez de place sur le téléphone pour la mise à jour."
-                : why == PackageInstaller.STATUS_FAILURE_ABORTED || why == Updater.NO_ANSWER
-                ? "Mise à jour pas terminée. Touche le bouton, puis accepte la question d'Android." + samsung
-                : "Mise à jour impossible pour l'instant. Réessaie dans un moment.");
+        updateSays(() -> {
+            String samsung = "samsung".equalsIgnoreCase(Build.MANUFACTURER)
+                    ? say(" If it is still blocked: Settings › Security and privacy › Auto Blocker, turn it off.", " Si ça bloque encore : Paramètres › Sécurité et confidentialité › Blocage automatique, désactive-le.") : "";
+            updateText.setText(why == PackageInstaller.STATUS_FAILURE_BLOCKED
+                    ? say("Android blocked the install.", "Android a bloqué l'installation.") + samsung
+                    : why == PackageInstaller.STATUS_FAILURE_STORAGE
+                    ? say("Not enough space on the phone for the update.", "Pas assez de place sur le téléphone pour la mise à jour.")
+                    : why == PackageInstaller.STATUS_FAILURE_ABORTED || why == Updater.NO_ANSWER
+                    ? say("Update not finished. Tap the button, then accept Android's question.", "Mise à jour pas terminée. Touche le bouton, puis accepte la question d'Android.") + samsung
+                    : say("Can't update right now. Try again in a moment.", "Mise à jour impossible pour l'instant. Réessaie dans un moment."));
+        });
         updateGo.setVisibility(View.VISIBLE);
     }
 
@@ -284,20 +327,21 @@ public class MainActivity extends Activity {
         title.setEllipsize(TextUtils.TruncateAt.END);
         bar.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        bar.addView(barButton(R.drawable.mb_min, "Réduire", v -> moveTaskToBack(true)));
-        maxButton = barButton(immersive ? R.drawable.mb_restore : R.drawable.mb_max, "Plein écran", v -> {
+        minButton = barButton(R.drawable.mb_min, v -> moveTaskToBack(true)); // named in barWords()
+        bar.addView(minButton);
+        maxButton = barButton(immersive ? R.drawable.mb_restore : R.drawable.mb_max, v -> {
             immersive = !immersive;
             applyImmersive();
         });
         bar.addView(maxButton);
-        bar.addView(barButton(R.drawable.mb_close, "Fermer", v -> finishAndRemoveTask()));
+        closeButton = barButton(R.drawable.mb_close, v -> finishAndRemoveTask());
+        bar.addView(closeButton);
         return bar;
     }
 
-    private ImageButton barButton(int drawable, String label, View.OnClickListener onClick) {
+    private ImageButton barButton(int drawable, View.OnClickListener onClick) {
         ImageButton b = new ImageButton(this);
         b.setImageResource(drawable);
-        b.setContentDescription(label);
         b.setScaleType(ImageView.ScaleType.CENTER);
         TypedValue tv = new TypedValue();
         if (getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true)) b.setBackgroundResource(tv.resourceId);
@@ -376,7 +420,7 @@ public class MainActivity extends Activity {
             web.addJavascriptInterface(voiceBridge, "MBVoice");
         }
         // Apps that talk to a smartwatch only (mb-config.json watch:true): a live card the watch copies (WatchBridge.java).
-        if (local && watch) web.addJavascriptInterface(new WatchBridge(this), "MBWatch");
+        if (local && watch) { watchBridge = new WatchBridge(this, french); web.addJavascriptInterface(watchBridge, "MBWatch"); }
         if (local && location) {
             gps = new GpsBridge(this, web);
             web.addJavascriptInterface(gps, "MBGps");
@@ -429,6 +473,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (local) view.evaluateJavascript(SAVE_PATCH, null);
+                askLanguage();
             }
         });
 
@@ -582,7 +627,7 @@ public class MainActivity extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, u));
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "Aucune app ne peut ouvrir ce lien.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, say("No app can open this link.", "Aucune app ne peut ouvrir ce lien."), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -590,7 +635,7 @@ public class MainActivity extends Activity {
     private static final String SAVE_PATCH =
             "(function(){if(window.__mbSave)return;" +
             "window.__mbSave=function(href,name){fetch(href).then(function(r){return r.blob()}).then(function(b){" +
-            "var fr=new FileReader();fr.onload=function(){MBNative.save(name||'fichier',b.type||'application/octet-stream',String(fr.result).split(',')[1]||'')};fr.readAsDataURL(b)})" +
+            "var fr=new FileReader();fr.onload=function(){MBNative.save(name||'',b.type||'application/octet-stream',String(fr.result).split(',')[1]||'')};fr.readAsDataURL(b)})" +
             ".catch(function(){MBNative.fail()})};" +
             "var orig=HTMLAnchorElement.prototype.click;" +
             "HTMLAnchorElement.prototype.click=function(){var h=this.href||'';" +
@@ -639,9 +684,13 @@ public class MainActivity extends Activity {
     }
 
     private final class Bridge {
+        /** The page changed its language (LANG_WATCH). */
+        @JavascriptInterface
+        public void lang(String tag) { runOnUiThread(() -> pageLanguage(tag == null ? "" : tag)); }
+
         @JavascriptInterface
         public void save(String name, String mime, String base64) {
-            String clean = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+            String clean = (name.isEmpty() ? say("file", "fichier") : name).replaceAll("[\\\\/:*?\"<>|]", "_");
             try {
                 byte[] data = Base64.decode(base64, Base64.DEFAULT);
                 String where;
@@ -656,14 +705,14 @@ public class MainActivity extends Activity {
                         if (out == null) throw new IllegalStateException("no stream");
                         out.write(data);
                     }
-                    where = "Téléchargements/" + appName;
+                    where = say("Downloads/", "Téléchargements/") + appName;
                 } else {
                     File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
                     if (dir == null) throw new IllegalStateException("no dir");
                     try (FileOutputStream out = new FileOutputStream(new File(dir, clean))) { out.write(data); }
                     where = dir.getAbsolutePath();
                 }
-                final String msg = "Enregistré : " + clean + " (" + where + ")";
+                final String msg = say("Saved: ", "Enregistré : ") + clean + " (" + where + ")";
                 runOnUiThread(() -> Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show());
             } catch (Exception e) {
                 fail();
@@ -685,7 +734,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void fail() {
-            runOnUiThread(() -> Toast.makeText(MainActivity.this, "Impossible d'enregistrer ce fichier.", Toast.LENGTH_LONG).show());
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, say("Could not save this file.", "Impossible d'enregistrer ce fichier."), Toast.LENGTH_LONG).show());
         }
     }
 
@@ -830,6 +879,7 @@ public class MainActivity extends Activity {
         else if (background) KeepAliveService.stop(this);
         if (web != null) { web.resumeTimers(); web.onResume(); relayoutWeb(); }
         if (gps != null) gps.front(true);
+        askLanguage();
         // set again on every return to the app, on the window and on the page view itself, so nothing can drop it
         if (keepOn) { getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); if (web != null) web.setKeepScreenOn(true); }
         if (immersive) applyImmersive();

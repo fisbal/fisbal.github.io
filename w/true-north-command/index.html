@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" translate="no" class="notranslate">
+<html lang="en" translate="no" class="notranslate">
 <head>
 <meta charset="utf-8">
 <!-- Rule 15: app and brand names never change in any language; stops Edge/Chrome page auto-translate. --><meta name="google" content="notranslate">
@@ -33,15 +33,15 @@ iframe{flex:1 1 auto;width:100%;border:0;display:block;background:#0b0a08}
 <body>
 <header class="bar">
   <div class="row">
-    <a class="btn" href="/" title="Toutes les apps (hub)" aria-label="Toutes les apps">
+    <a class="btn" href="/" id="hub" title="All apps (hub)" aria-label="All apps (hub)">
       <svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.2"/><rect x="14" y="4" width="6" height="6" rx="1.2"/><rect x="4" y="14" width="6" height="6" rx="1.2"/><rect x="14" y="14" width="6" height="6" rx="1.2"/></svg>
     </a>
     <img class="logo" src="../../icons/true-north-command.png" alt="">
     <span class="name" id="name">True North Command</span>
-    <button id="max" title="Plein écran" aria-label="Plein écran">
+    <button id="max" title="Full screen" aria-label="Full screen">
       <svg viewBox="0 0 24 24" id="maxIcon"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
     </button>
-    <button id="close" title="Fermer" aria-label="Fermer">
+    <button id="close" title="Close" aria-label="Close">
       <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
   </div>
@@ -65,8 +65,27 @@ maxBtn.addEventListener("click", () => {
 function syncFull() {
   const f = isFull();
   document.getElementById("maxIcon").innerHTML = f ? IN : OUT;
-  maxBtn.title = maxBtn.ariaLabel = f ? "Quitter le plein écran" : "Plein écran";
+  words();
 }
+// The bar speaks the app's language (its <html lang>), or the browser's when the app names none.
+let fr = /^fr/i.test(navigator.language);
+function words() {
+  const label = (id, en, f) => { const b = document.getElementById(id); b.title = fr ? f : en; b.setAttribute("aria-label", b.title); };
+  document.documentElement.lang = fr ? "fr" : "en";
+  label("hub", "All apps (hub)", "Toutes les apps (hub)");
+  if (isFull()) label("max", "Exit full screen", "Quitter le plein écran"); else label("max", "Full screen", "Plein écran");
+  label("close", "Close", "Fermer");
+}
+words();
+function followLang() {
+  try {
+    const d = frame.contentDocument.documentElement;
+    const read = () => { fr = /^fr/i.test(d.lang || navigator.language); words(); };
+    new MutationObserver(read).observe(d, { attributes: true, attributeFilter: ["lang"] });
+    read();
+  } catch (e) {}
+}
+followLang();
 document.addEventListener("fullscreenchange", syncFull);
 document.addEventListener("webkitfullscreenchange", syncFull);
 // Browsers only let a page close a window it opened itself; otherwise go back to the hub.
@@ -74,7 +93,7 @@ document.getElementById("close").addEventListener("click", () => {
   window.close();
   setTimeout(() => { location.href = "/"; }, 150);
 });
-frame.addEventListener("load", () => { try { frame.contentWindow.focus(); } catch (e) {} });
+frame.addEventListener("load", () => { followLang(); try { frame.contentWindow.focus(); } catch (e) {} });
 </script>
 </body>
 </html>

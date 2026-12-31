@@ -33,15 +33,20 @@ final class WatchBridge {
     private static final int ID = 7101;
     private final Activity act;
 
-    WatchBridge(Activity act) {
+    WatchBridge(Activity act, boolean fr) {
         this.act = act;
+        name(fr);
+    }
+
+    /** The two kinds of notifications as Android's settings list them. Made again under the same id, Android only changes the words. */
+    void name(boolean fr) {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager nm = act.getSystemService(NotificationManager.class);
             if (nm != null) {
-                NotificationChannel q = new NotificationChannel(QUIET, "Live card (watch)", NotificationManager.IMPORTANCE_LOW);
-                q.setDescription("Next step and distance, also shown on your watch");
-                NotificationChannel l = new NotificationChannel(LOUD, "Alerts (watch)", NotificationManager.IMPORTANCE_HIGH);
-                l.setDescription("Turns, arrival and SOS: the phone and watch buzz");
+                NotificationChannel q = new NotificationChannel(QUIET, fr ? "Carte en direct (montre)" : "Live card (watch)", NotificationManager.IMPORTANCE_LOW);
+                q.setDescription(fr ? "Prochaine étape et distance, aussi sur votre montre" : "Next step and distance, also shown on your watch");
+                NotificationChannel l = new NotificationChannel(LOUD, fr ? "Alertes (montre)" : "Alerts (watch)", NotificationManager.IMPORTANCE_HIGH);
+                l.setDescription(fr ? "Virages, arrivée et SOS : le téléphone et la montre vibrent" : "Turns, arrival and SOS: the phone and watch buzz");
                 l.enableVibration(true);
                 l.setVibrationPattern(new long[]{0, 220, 120, 220});
                 nm.createNotificationChannel(q);
