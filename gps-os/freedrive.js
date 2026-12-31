@@ -176,18 +176,21 @@ function tick(force) {
   const raw = S.raw ? [S.raw.lng, S.raw.lat] : [S.pos.lng, S.pos.lat], me = [S.pos.lng, S.pos.lat];
   // distance of this outing: only while really moving, so a parked phone adds nothing
   if (F.prev) { const d = dist(F.prev, raw); if (d > 400) F.prev = raw; else if ((S.pos.spd ?? 1) > 0.5 && d > Math.min(25, Math.max(10, (S.pos.acc || 5) * 1.6))) { F.km += d; F.prev = raw; } } else F.prev = raw;
-  if (S.mode !== 'car' || !IX.at) index(raw);
+  if (S.mode !== 'train' && (S.mode !== 'car' || !IX.at)) index(raw);
+  const head = () => { const h = S.heading;
+    town(raw); set('freeTown', F.city || ''); $('freeTown').hidden = !F.city;
+    set('freeDir', h == null ? '' : L('Heading ', 'Vers ') + (h == null ? '' : L('', /^(est|ouest)/.test(DIRS()[Math.round(h / 45) % 8]) ? 'l’' : 'le ') + DIRS()[Math.round(h / 45) % 8]));
+    $('freeArrow').firstElementChild.style.transform = `rotate(${Math.round((h || 0) - map.getBearing())}deg)`;
+    set('freeKm', F.km < 1000 ? Math.round(F.km / 10) * 10 + ' m' : gpsDec((F.km / 1000).toFixed(1)) + ' km'); set('freeMin', mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + String(mins % 60).padStart(2, '0')); };
+  if (S.mode === 'train' && window.gpsTrain) { gpsTrain.card(raw); head(); box.hidden = true; window.gpsHud.drawSpeed(); size(); return; } // the next stations (train.js)
   // a new street has to be seen twice in a row, so crossing one does not flash its name
   const n = street(raw), key = n ? n.name + '|' + n.ref : '', cur = F.road ? F.road.name + '|' + F.road.ref : null;
   if (key !== cur && (F.cand === key || cur == null)) F.road = n; F.cand = key;
-  const r = F.road, h = S.heading;
+  const r = F.road;
   set('freeRoad', r?.name || r?.ref || (!IX.names.length ? L('Loading the streets…', 'Chargement des rues…') : S.freeLn ? L('Unnamed road', 'Route sans nom') : L('Off the street', 'Hors de la rue')));
   const ref = r?.name && r.ref ? r.ref : ''; set('freeRef', ref); $('freeRef').hidden = !ref;
-  town(raw); set('freeTown', F.city || ''); $('freeTown').hidden = !F.city;
-  set('freeDir', h == null ? '' : L('Heading ', 'Vers ') + (h == null ? '' : L('', /^(est|ouest)/.test(DIRS()[Math.round(h / 45) % 8]) ? 'l’' : 'le ') + DIRS()[Math.round(h / 45) % 8]));
-  $('freeArrow').firstElementChild.style.transform = `rotate(${Math.round((h || 0) - map.getBearing())}deg)`;
+  head();
   const x = crossing(r); set('freeNext', x ? L('Next: ', 'Prochaine : ') + x.name + ' · ' + fmt(x.d) : ''); $('freeNext').hidden = !x;
-  set('freeKm', F.km < 1000 ? Math.round(F.km / 10) * 10 + ' m' : gpsDec((F.km / 1000).toFixed(1)) + ' km'); set('freeMin', mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + String(mins % 60).padStart(2, '0'));
   drawNear(me);
   if (navigator.onLine || window.gpsHud.SPD.limit) window.gpsHud.lookupLimit(raw[1], raw[0]); window.gpsHud.drawSpeed();
   size();
@@ -202,17 +205,17 @@ function start(mode, auto) {
   window.gpsHud?.stop();
   if (S.mode !== mode) window.gpsSetMode(mode);
   document.activeElement?.blur?.();
-  Object.assign(F, { road: null, cand: null, sig: '', resume: false }); if (!auto || !F.from) Object.assign(F, { km: 0, from: Date.now(), prev: null }); shown = []; box.textContent = ''; box.hidden = true; match.on = null; size.v = null;
+  Object.assign(F, { road: null, cand: null, sig: '', resume: false }); if (!auto || !F.from) Object.assign(F, { km: 0, from: Date.now(), prev: null }); shown = []; box.textContent = ''; box.hidden = true; match.on = null; window.gpsTrain?.hide(); window.gpsTrain?.reset(); size.v = null;
   $('wmAsk')?.remove(); window.gpsFreeCam(true); tick(true);
-  if (auto !== 'back') window.gpsToast(auto ? L('Free drive: the map follows you. End stops it.', 'Conduite libre : la carte vous suit. Fin pour arrêter.')
+  if (auto !== 'back') window.gpsToast(mode === 'train' ? L('Train mode: tap your station to be woken up before it', 'Mode train : touchez votre gare pour être réveillé avant') : auto ? L('Free drive: the map follows you. End stops it.', 'Conduite libre : la carte vous suit. Fin pour arrêter.')
     : mode === 'car' ? L('Free drive: the map follows you', 'Conduite libre : la carte vous suit') : L('Free walk: the map follows you', 'Marche libre : la carte vous suit'), 2600);
 }
 let quietTill = 0, fast = 0; // "End" is respected: no automatic start again until the car has been parked 2 minutes
 function stop(byHand) { F.resume = false; if (byHand) { quietTill = Infinity; F.from = 0; } if (S.free) window.gpsFreeCam(false); }
 const pause = () => { if (S.free) { stop(); F.resume = true; } };
-const resume = () => { if (F.resume && !S.route && !S.nav && !S.place && !window.gpsScout?.state.on) start(S.mode === 'foot' ? 'foot' : 'car', 'back'); };
+const resume = () => { if (F.resume && !S.route && !S.nav && !S.place && !window.gpsScout?.state.on) start(S.mode === 'foot' || S.mode === 'train' ? S.mode : 'car', 'back'); };
 for (const b of document.querySelectorAll('#freeRow [data-free]')) b.addEventListener('click', () => start(b.dataset.free));
-for (const b of $('freeMode').children) b.addEventListener('click', () => { if (S.mode === b.dataset.free) return; window.gpsSetMode(b.dataset.free); match.on = null; S.freeLn = null; F.road = null; window.gpsFollow(true); tick(true); });
+for (const b of $('freeMode').children) b.addEventListener('click', () => { if (S.mode === b.dataset.free) return; if (S.mode === 'train') { shown = []; F.sig = ''; box.textContent = ''; } window.gpsSetMode(b.dataset.free); window.gpsTrain?.hide(); window.gpsTrain?.reset(); match.on = null; S.freeLn = null; F.road = null; window.gpsFollow(true); tick(true); });
 $('freeFind').addEventListener('click', () => { stop(); F.resume = true; setTimeout(() => $('q').focus(), 60); });
 // the search was opened from free mode and left empty: back to following
 $('q').addEventListener('blur', () => setTimeout(() => { if (F.resume && !$('q').value.trim() && document.activeElement !== $('q')) resume(); }, 1200));

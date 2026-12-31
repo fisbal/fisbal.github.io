@@ -475,7 +475,7 @@ async function suggest() {
   let eta = '', how = 'car';
   try {
     const from = { lng: m[0], lat: m[1] }, r = await tripTime(from, t, how = window.gpsTripMode?.(from, t) || 'car');
-    if (how === 'transit' || how === 'plane') how = 'car'; // the card gives the drive
+    if (how === 'transit' || how === 'train' || how === 'plane') how = 'car'; // the card gives the drive
     if (r) eta = `${fmtT(r.duration)} ${{ car: L('by car', 'en auto'), foot: L('on foot', 'à pied'), bike: L('by bike', 'à vélo') }[how]} · ${L('arrive ', 'arrivée ')}${window.gpsClockIn(r.duration)} · ${fmtD(r.distance)}`;
   } catch {}
   if (!parked()) { smartDone = false; return; }

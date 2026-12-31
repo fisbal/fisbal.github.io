@@ -97,7 +97,7 @@ function test() {
 const wins = [], hand = []; let handSum = 0, view = ''; let last = 0, sum = 0, n = 0, slowRun = 0, lastDrop = 0;
 function frame() {
   const now = performance.now(), dt = now - last; last = now;
-  const trip = (S.nav || S.free) && S.follow && S.mode === 'car';
+  const trip = (S.nav || S.free) && S.follow && window.gpsSmooth?.();
   if (!trip) { // by hand: only pictures where the map really moved (a finger resting on the glass is not a slow phone)
     const c = map.getCenter(), v = [c.lng, c.lat, map.getZoom(), map.getBearing(), map.getPitch()].join(), same = v === view; view = v; sum = n = 0;
     if (same || !map.isMoving() || document.hidden || dt > 1500 || now < 15000) return;
@@ -105,7 +105,7 @@ function frame() {
     const fps = 1000 / hand.sort((a, b) => a - b)[hand.length >> 1]; hand.length = handSum = 0; // the middle one: a single hitch does not count
     return judge(fps, LEVELS[level].hand, now);
   }
-  const moving = map.isMoving() || ((S.nav || S.free) && S.follow && S.mode === 'car' && (S.pos?.spd || 0) > 2);
+  const moving = map.isMoving() || ((S.nav || S.free) && S.follow && window.gpsSmooth?.() && (S.pos?.spd || 0) > 2);
   if (!moving || document.hidden || dt > 1500 || now < 15000) { if (!moving) sum = n = 0; return; } // a pause, or still starting
   sum += dt; n++;
   if (sum < 4000) return;
@@ -128,7 +128,7 @@ function limit() {
   map.on('render', () => { drawnAt = performance.now(); });
   map.triggerRepaint = () => {
     const now = performance.now(), wait = drawnAt + LEVELS[level].gap + 12 - now;
-    if (now < pass || wait <= 0 || !((S.nav || S.free) && S.follow && S.mode === 'car') || window.LOOK?.held) { clearTimeout(later); later = 0; return real(); }
+    if (now < pass || wait <= 0 || !((S.nav || S.free) && S.follow && window.gpsSmooth?.()) || window.LOOK?.held) { clearTimeout(later); later = 0; return real(); }
     if (!later) later = setTimeout(() => { later = 0; real(); }, wait);
   };
 }
