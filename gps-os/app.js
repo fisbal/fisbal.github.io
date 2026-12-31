@@ -547,11 +547,15 @@ function drawPicker() {
 drawPicker();
 $('vehGrid').addEventListener('click', e => {
   const b = e.target.closest('button[data-v]'); if (!b) return;
-  S.vehicle = b.dataset.v; store.set('vehicle', S.vehicle);
+  store.set('vehicle', b.dataset.v); window.gpsSetVehicle(b.dataset.v);
+});
+/* Show another vehicle for a while (the truck and bus modes) without forgetting the person's own; with no id, back to their own. */
+window.gpsSetVehicle = id => {
+  S.vehicle = PICK.some(([k]) => k === id) ? id : store.get('vehicle', 'sport');
   if (use3d()) car3d.setKind(kind3d());
   drawMe(); updateHeadingMarker();
-  for (const x of $('vehGrid').children) x.setAttribute('aria-pressed', String(x === b));
-});
+  for (const x of $('vehGrid').children) x.setAttribute('aria-pressed', String(x.dataset.v === S.vehicle));
+};
 /* Headlights: on after sunset, or whenever the night map is showing. */
 function carLights() { car3d?.setDark?.(S.style === 'neon' || window.gpsWeather?.isDay?.() === false); }
 setInterval(carLights, 30e3);
