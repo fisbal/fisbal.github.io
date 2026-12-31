@@ -35,6 +35,8 @@ async function page() {
 const launch = () => adb('shell', 'am', 'start', '-n', `${PKG}/com.martinb.shell.MainActivity`);
 const other = () => adb('shell', 'am', 'start', '-a', 'android.settings.SETTINGS'); // stands for Spotify: any app in front
 const service = () => { const d = adb('shell', 'dumpsys', 'activity', 'services', PKG); return /KeepAliveService/.test(d) && (d.match(/isForeground=true.*/) || [''])[0]; };
+// the satellite receiver is asked for by the app right now, as Android itself sees it
+const sats = () => { const d = adb('shell', 'dumpsys', 'location'), i = d.indexOf('gps provider'); return (i < 0 ? '' : d.slice(i, i + 6000).split(/\n\s*\w+ provider/)[0]).split('\n').filter((l) => /Request\[|registrations/.test(l) && l.includes(PKG)).length > 0; };
 const sound = () => adb('shell', 'dumpsys', 'audio').split('\n').filter((l) => /requestAudioFocus\(\)/.test(l) && l.includes(PKG));
 
 // the emulated receiver drives along the route, 12 m each second
@@ -42,11 +44,13 @@ let at = [-72.4843, 45.8830], line = null, i = 0, moving = false;
 (async () => { for (;;) { if (line && moving && i < line.length - 1) at = line[++i]; try { adb('emu', 'geo', 'fix', at[0].toFixed(6), at[1].toFixed(6), '90', '9', moving ? '23' : '0'); } catch {} await wait(1000); } })();
 const steps = (c, g) => { const o = [c[0]]; let acc = 0; for (let k = 1; k < c.length; k++) { const a = c[k - 1], b = c[k], d = Math.hypot((b[0] - a[0]) * 77500, (b[1] - a[1]) * 111000); let p = 0; while (acc + d - p >= g) { p += g - acc; acc = 0; o.push([a[0] + (b[0] - a[0]) * p / d, a[1] + (b[1] - a[1]) * p / d]); } acc += d - p; } return o; };
 const state = (p) => p.run(`(()=>({t:gpsS.pos&&gpsS.pos.t,ll:gpsS.pos&&[gpsS.pos.lng,gpsS.pos.lat],hdg:gpsS.pos&&gpsS.pos.hdg,spd:gpsS.pos&&gpsS.pos.spd,nav:gpsS.nav,hidden:document.hidden,step:gpsS.stepIdx,left:document.getElementById('hudKm')?.textContent,said:(window.__v||[]).length}))()`);
-const listen = (p) => p.run(`window.__v=[];window.__w=[];(()=>{const g=gpsVoice.say;gpsVoice.say=(t,h)=>g(typeof t==='function'?()=>{const x=t();if(x)__w.push(x);return x}:t,h);const f=window.__mbVoice;window.__mbVoice=w=>{if(w==='start')__v.push(Date.now());f(w)}})();window.__same=1;0`);
+const listen = (p) => p.run(`window.__v=[];window.__w=[];(()=>{const g=gpsVoice.say;gpsVoice.say=(t,h)=>g(typeof t==='function'?()=>{const x=t();if(x)__w.push(x);return x}:t,h);const f=window.__mbVoice;window.__mbVoice=w=>{if(w==='start')__v.push(Date.now());f(w)}})();window.__same=1;window.__gap=0;window.__tk=Date.now();setInterval(()=>{const t=Date.now();__gap=Math.max(__gap,t-__tk);__tk=t},1000);0`);
 
 try {
   try { adb('root'); } catch {}
   await wait(3000); adb('wait-for-device');
+  // newer web views stop a page's timers after 1 minute out of sight and in silence, the one of this emulator later: same rule here
+  adb('shell', 'echo "webview --enable-features=stop-in-background:DelayForBackgroundTabFreezingMills/60000" > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line');
   adb('install', '-r', 'app.apk');
   for (const x of ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'POST_NOTIFICATIONS']) try { adb('shell', 'pm', 'grant', PKG, 'android.permission.' + x); } catch {}
   launch(); let p = await page();
@@ -73,6 +77,9 @@ try {
   const late = await p.run(`new Promise(r=>{const t=performance.now();let n=0;const f=()=>++n<5?setTimeout(f,150):r(Math.round(performance.now()-t));setTimeout(f,150)})`);
   await wait(20000); b = await state(p); say('   ' + JSON.stringify(a)); say('   ' + JSON.stringify(b));
   check(b.t > a.t + 12000 && b.nav, `still guiding after ${LONG} s`);
+  const gap = await p.run('Math.max(__gap,Date.now()-__tk)');
+  check(gap < 15000, `the page never stood still out of sight: longest pause ${gap} ms`);
+  say('   receiver asked for by the app: ' + sats() + ' ' + (await p.run('MBGps.state()')));
   check(late < 8000, `sentences still come in time out of sight: five short waits took ${late} ms`);
   check(b.step > 1 || b.said > 0, `turns passed: step ${b.step}, sentences really spoken: ${b.said}`);
   say('   last words: ' + (await p.run('JSON.stringify(__w.slice(-8))')));
@@ -102,10 +109,20 @@ try {
     photo('4-after-kill'); await until('the service again', () => service(), 20);
   } else say('   the page has no process of its own here: not tested');
 
+  // parked with the trip still open, another app in front: the satellites must rest (after 90 s here, 30 min in the app)
+  const on = async () => JSON.parse(await p.run('MBGps.state()')).on;
+  moving = false; await wait(6000); await p.run('gpsAway.rest=90000;0');
+  other(); await wait(20000); check(await on(), 'just parked, another app in front: the receiver is still on');
+  await until('the receiver at rest', async () => !(await on()), 150).then(() => say('ok: parked: the satellites rest'), (e) => check(false, 'parked: ' + e.message));
+  check(!service() && !sats(), 'parked: no service, Android sees no satellite request from the app');
+  launch(); await wait(3000); moving = true; const t1 = (await state(p)).t; await wait(12000); a = await state(p);
+  check(a.nav && !a.hidden && a.t > t1 + 5000 && service(), 'back in front: the trip is still on, with its position');
+
   other(); await wait(3000); await p.run(`gpsHud&&document.getElementById('hudEnd')?.click();0`).catch(() => {});
   if (await p.run('gpsS.nav')) await p.run(`document.getElementById('btnGo').click();0`);
   check(!(await p.run('gpsS.nav')), 'the trip is ended out of sight'); await wait(4000);
   check(!service(), 'the trip is over: the service is gone');
+  await wait(24000); check(!(await on()) && !sats(), 'the trip is over: the satellites rest');
   check(!/FATAL|ANR in/.test(adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'ActivityManager:E').split('\n').filter((l) => l.includes(PKG)).join('\n')), 'no crash');
   if (bad) throw new Error(bad + ' checks failed');
   say('AWAY TEST PASSED');
