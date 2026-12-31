@@ -41,6 +41,7 @@
 
   // one satellite fix from Android
   window.__mbGps = f => {
+    if (window.gpsAway) window.gpsAway.look(); // out of sight a fix may come while every timer of the page stands still
     if (!watch || !asked || (f.acc > ROUGH && f.acc >= webAcc)) return;
     satAt = now();
     const n = v => v == null ? null : v, spd = n(f.spd);
