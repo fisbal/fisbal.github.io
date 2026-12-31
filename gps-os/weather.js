@@ -718,10 +718,10 @@ function roadWatch() {
   card.hidden = RC.dismissed === h.id && !fast;
   document.body.classList.toggle('wxAlertOn', !card.hidden);
   const now = Date.now();
-  if (!RC.said[h.id] || now - RC.said[h.id] > 15 * 60e3) {
+  if (!RC.said[h.id] || now - RC.said[h.id] > 45 * 60e3) {
     RC.said[h.id] = now; RC.lastSlow = now;
     say(L(`${h.what}. Be prudent and slow down to about ${safeShow} ${mph ? 'miles' : 'kilometres'} an hour.`, `${h.what}. Soyez prudent et ralentissez à environ ${safeShow} kilomètres à l\u2019heure.`), { far: 2000 }); // not again while stuck in the same place
-  } else if (fast && now - RC.lastSlow > 2 * 60e3) {
+  } else if (fast && now - RC.lastSlow > 10 * 60e3) {
     RC.lastSlow = now; say(L(`Slow down, ${h.what.toLowerCase()}.`, `Ralentissez, ${h.what.toLowerCase()}.`));
   }
 }

@@ -535,7 +535,8 @@ function checkAlerts() {
   el.hidden = false; el.className = a.k;
   const LB = window.gpsI18n ? gpsI18n.alert(a.k) : [K.label, K.say];
   el.innerHTML = `<i style="background:${K.bg}">${K.svg}</i><span><b>${esc(LB[0])}</b>${a.maxspeed ? ' · ' + esc(a.maxspeed) : ''}</span><em>${fmtDist(d)}</em>`;
-  if (!AL.said[a.id]) { AL.said[a.id] = 1; beep(a.k === 'camera' || a.k === 'redlight'); if (S.voice) window.gpsSay?.(`${LB[1]}, ${fmtDist(Math.round(d / 50) * 50 || d)}`); }
+  // cameras and railways: each one. Bumps, schools, hazards: a street full of them is said once, the card shows the others
+  if (!AL.said[a.id]) { AL.said[a.id] = 1; const each = /camera|redlight|rail/.test(a.k), T = AL.kindT || (AL.kindT = {}), now = Date.now(), again = !each && now - (T[a.k] || 0) < 180e3; T[a.k] = now; if (again) return; beep(a.k === 'camera' || a.k === 'redlight'); if (S.voice) window.gpsSay?.(`${LB[1]}, ${fmtDist(Math.round(d / 50) * 50 || d)}`); }
 }
 
 /* ---------- map callout + road chip ---------- */

@@ -6,9 +6,9 @@
    2. Phone speakers, and above all car Bluetooth, sleep between two sentences and take up to a second to wake: the start
       ("In 400 m") was lost. Now a sound too faint to hear wakes them first, and stays on until the sentence is over. */
 (() => {
-  const WAKE = 1000, GAP = 150, REST = 1500; // ms: head start for a sleeping speaker, pause between sentences, awake after one
+  const WAKE = 1000, GAP = 500, REST = 3000; // ms: head start for a sleeping speaker, pause between sentences (car Bluetooth is late: the last word is still on its way), awake after one
   const LIFE = 15000; // news older than this is not worth saying any more
-  let out = null, cur = null, queue = [], upAt = 0, timer = 0, ctx = null, hiss = null, restT = 0; // upAt: since when the speaker is kept awake (0 = asleep)
+  let out = null, cur = null, queue = [], upAt = 0, timer = 0, ctx = null, hiss = null, restT = 0, holdT = 0; // upAt: since when the speaker is kept awake (0 = asleep)
 
   /* the faint sound */
   function wake() {
@@ -29,9 +29,16 @@
   const length = t => 1200 + t.length * 75; // about how long a sentence takes, ms
   const words = m => { try { return (typeof m.text === 'function' ? m.text() : m.text) || ''; } catch { return ''; } };
 
+  /* other news that can't be finished before the turn waits until after it (10 s at most), instead of being cut there */
+  function tooLong(m) {
+    const S = window.gpsS, s = S?.nav && S.toStep?.secs;
+    return !!s && !m.turn && !m.force && Date.now() - m.at < 10000 && s < 25 && length({ length: m.size || 40 }) / 1000 > s - 5;
+  }
   function next() {
     if (cur || !queue.length) return;
-    const i = Math.max(0, queue.findIndex(m => m.turn)), m = queue.splice(i, 1)[0];
+    const i = Math.max(0, queue.findIndex(m => m.turn));
+    if (tooLong(queue[i])) { clearTimeout(holdT); holdT = setTimeout(next, 1000); return; }
+    const m = queue.splice(i, 1)[0];
     if (!m.force && Date.now() - m.at > LIFE) return next();
     cur = m;
     wake().then(() => {
@@ -57,8 +64,8 @@
     use(o) { out = o; },
     /* text: words, or a function giving the words at the moment they are said ('' = no longer true).
        turn: a direction; now: the turn is right here; force: the voice test, said at once even when muted */
-    say(text, { turn = false, now = false, force = false } = {}) {
-      const m = { text, turn, force, at: Date.now() };
+    say(text, { turn = false, now = false, force = false, size = text.length } = {}) {
+      const m = { text, turn, force, size, at: Date.now() };
       if (force) { queue = []; halt(); }
       if (turn) queue = queue.filter(q => !q.turn); // the newest direction is the one that counts
       else if (typeof text === 'string' && queue.some(q => q.text === text)) return;
@@ -67,7 +74,9 @@
       if (now && cur && !cur.force && (!cur.t0 || (!cur.turn && cur.t0 + cur.len - Date.now() > 2500))) halt();
       next();
     },
-    stop() { queue = []; halt(); }
+    stop() { queue = []; halt(); },
+    /* the faint sound alone: keeps the page awake behind another app (away.js) */
+    stir() { if (!cur) { wake(); rest(); } }
   };
 
   /* Android's own voice tells the page when it starts and when it is done */
