@@ -910,3 +910,5 @@ body.nav #cpPill{bottom:auto;top:50%;left:8px;transform:none;max-width:150px;fon
 #flyShow button{position:absolute;right:14px;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:52px;height:52px;border-radius:50%;border:0;background:#0b1220d9;color:#fff;font-size:20px}
 body.flyShow>*:not(#map):not(#flyShow):not(script):not(style){visibility:hidden!important}
 body.flyShow .maplibregl-marker{visibility:hidden!important}
+details.pkNote summary{cursor:pointer;list-style:none;padding:3px 0}details.pkNote summary::-webkit-details-marker{display:none}details.pkNote[open] summary u{display:none}details.pkNote ul{margin:6px 0;padding-left:18px}details.pkNote li{margin:4px 0}
+.pkRules a{color:light-dark(#0a5cff,#7db4ff);font-weight:700}

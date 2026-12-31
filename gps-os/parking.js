@@ -1,10 +1,11 @@
 /* GPS OS · Parking helper (the round P button, and the "Parking" tab of tools.js)
    Answers: where can I leave the car, is it allowed for as long as I stay, until when, what does it cost, how far is the walk.
    - Montréal: world/park-mtl.pack, every parking sign of the city and every paid space with its price (factory/gps-parking/montreal.py).
+   - Vancouver, Calgary, Winnipeg, Ottawa, Edmonton, Sherbrooke, Rimouski: world/park-cities.pack, what each city publishes (cities.py).
    - Canada: world/park-ca.pack, lots, garages and marked street parking, plus hotels, airports and stations to look around (places.py).
    Both work with no signal; a newer copy made every week on the branch "parking" replaces them by itself. Elsewhere: OpenStreetMap, live.
    - A planned trip looks for parking at its end by itself and asks once if it is needed.
-   Rules: nobody publishes which spaces are empty, so that is never claimed. What is not known is said to be not known. A piece of kerb
+   Rules: free spaces are shown only where a city counts them (Edmonton garages), never guessed. What is not known is said to be not known. A piece of kerb
    whose signs were not understood is not shown at all. The sign on the street always wins, and the app says so. */
 (() => {
 const map = window.gpsMap, S = window.gpsS; if (!map || !S) return;
@@ -43,6 +44,30 @@ async function refresh(name, made) { // quietly, once a day at most while the li
   try { const r = await fetch(RAW + `park-${name}.pack`, { cache: 'no-store' }); if (!r.ok) return; const buf = await r.arrayBuffer(), j = await read(buf); if (j.made > made) await (await caches.open('gpsos-park')).put(RAW + `park-${name}.pack`, new Response(buf)); } catch {}
 }
 const inMtl = p => p[0] > -73.99 && p[0] < -73.46 && p[1] > 45.39 && p[1] < 45.71;
+/* the other cities that publish their paid parking openly, all in one list (factory/gps-parking/cities.py): which box, and does it hold this place */
+const TOWNS = [[-123.25, 49.17, -123, 49.34, 'Vancouver'], [-114.4, 50.83, -113.85, 51.22, 'Edmonton'], [-97.3, 49.78, -97, 50, 'Winnipeg'], [-76.1, 45.1, -75.35, 45.56, 'Toronto'], [-113.72, 53.4, -113.3, 53.68, 'Edmonton'], [-72.1, 45.28, -71.7, 45.5, 'Toronto'], [-68.8, 48.3, -68.4, 48.56, 'Toronto']];
+const inBox = (b, p) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3], inTown = p => TOWNS.some(b => inBox(b, p));
+/* the signs of a city count by the clock of that city: how much later its clock is than this phone's */
+const ahead = p => { const z = (inMtl(p) ? 'Toronto' : TOWNS.find(b => inBox(b, p))?.[4]); if (!z) return 0; const n = new Date(); return Math.round((new Date(n.toLocaleString('en-US', { timeZone: 'America/' + z })) - new Date(n.toLocaleString('en-US'))) / 9e5) * 9e5; };
+/* Cities that publish no list of their streets, lots or signs, but do publish their general rules: read on the city's own pages, with the day
+   it was read. poly = roughly the city. Only what the page says; what it does not say is not here. */
+const RULES = [
+  { name: 'Drummondville', poly: [[-72.6, 45.8], [-72.38, 45.8], [-72.38, 45.95], [-72.6, 45.95]], read: '2026-12-31', web: 'https://www.drummondville.ca/mobilite/stationnements/', say: () => [
+    L('Parking meters: $0.25 for 30 min, Monday to Friday 8:30–17:30. Free in the evening, on weekends and public holidays.', 'Parcomètres : 0,25 $ pour 30 min, du lundi au vendredi de 8:30 à 17:30. Gratuit le soir, la fin de semaine et les jours fériés.'),
+    L('At most 2 h at street meters and 9 h in the city lots, unless the meter says otherwise.', 'Au plus 2 h aux parcomètres de rue et 9 h dans les stationnements de la Ville, sauf si le parcomètre dit autre chose.'),
+    L('Nov 15 to Apr 15: no parking from midnight to 7:00 in the streets and city lots while snow is being cleared.', 'Du 15 nov. au 15 avril : interdit de minuit à 7:00 dans les rues et les stationnements de la Ville pendant le déneigement.')] },
+  { name: 'Québec', poly: [[-71.42, 46.72], [-71.3, 46.735], [-71.25, 46.76], [-71.215, 46.795], [-71.194, 46.81], [-71.16, 46.84], [-71.1, 46.87], [-71.15, 46.95], [-71.42, 46.95]], read: '2026-12-31', web: 'https://www.ville.quebec.qc.ca/citoyens/mobilite/stationnement/copilote-plus/index.aspx', web2: ['https://www.ville.quebec.qc.ca/citoyens/deneigement/operations_deneigement.aspx', 'Snow clearing today', 'Déneigement aujourd’hui'], say: () => [
+    L('Paid streets: $3.50 an hour, every day 9:00–21:00, unless the sign says otherwise. No longest stay.', 'Rues payantes : 3,50 $ l’heure, tous les jours de 9:00 à 21:00, sauf indication contraire. Pas de durée maximale.'),
+    L('City lots are paid day and night. Free on Dec 25, Jan 1, Easter Sunday and Monday, Patriots’ Day, June 24, July 1, Labour Day and Thanksgiving.', 'Stationnements de la Ville payants jour et nuit. Gratuit le 25 déc., le 1er janv., à Pâques (dimanche et lundi), à la fête des Patriotes, le 24 juin, le 1er juillet, à la fête du Travail et à l’Action de grâce.'),
+    L('Snow: when the orange lights flash, street parking is forbidden.', 'Neige : quand les feux orange clignotent, le stationnement dans la rue est interdit.')] },
+  { name: 'Trois-Rivières', poly: [[-72.72, 46.28], [-72.6, 46.27], [-72.53, 46.335], [-72.46, 46.38], [-72.46, 46.47], [-72.72, 46.47]], read: '2026-12-31', web: 'https://www.v3r.net/services-a-la-population/reseau-routier-et-transport/stationnement/stationnement-horodateurs-sur-rues', web2: ['https://www.v3r.net/stationnementdenuit', 'Night parking today', 'Stationnement de nuit aujourd’hui'], say: () => [
+    L('Street pay machines: $1 the first hour, $2 the second, $3 each hour after, Monday to Friday 9:00–18:00 (city page of June 2023). Free in the evening and on weekends.', 'Horodateurs : 1 $ la première heure, 2 $ la deuxième, 3 $ les suivantes, du lundi au vendredi de 9:00 à 18:00 (page de la Ville de juin 2023). Gratuit le soir et la fin de semaine.'),
+    L('Nov 15 to Apr 15, 1:00–7:00: no street parking on nights when the city clears snow or ice. Check before you leave the car.', 'Du 15 nov. au 15 avril, de 1:00 à 7:00 : interdit dans la rue les nuits où la Ville déneige ou déglace. Vérifiez avant de laisser l’auto.')] }
+];
+const inside = (g, p) => { let r = false; for (let i = 0, j = g.length - 1; i < g.length; j = i++) if ((g[i][1] > p[1]) !== (g[j][1] > p[1]) && p[0] < (g[j][0] - g[i][0]) * (p[1] - g[i][1]) / (g[j][1] - g[i][1]) + g[i][0]) r = !r; return r; };
+function general(o) { const c = o && RULES.find(c => inside(c.poly, o)); if (!c) return ''; const [a, ...more] = c.say();
+  return `<details class="pkNote small"${P.rulesOpen ? ' open' : ''}><summary><b>${esc(c.name)}</b>${L(': ', ' : ')}${a} <u>${L('More', 'Plus')}</u></summary><ul>${more.map(x => `<li>${x}</li>`).join('')}</ul><span class="muted">${L('General rules of the city, read on ', 'Règles générales de la Ville, lues le ')}${c.read}. ${L('The city publishes no open list of its lots and signs, so the sign on site decides.', 'La Ville ne publie pas de liste ouverte de ses stationnements et panneaux : le panneau sur place a raison.')} <a href="${c.web}" target="_blank" rel="noopener">${L('City page', 'Page de la Ville')}</a>${c.web2 ? ` · <a href="${c.web2[0]}" target="_blank" rel="noopener">${L(c.web2[1], c.web2[2])}</a>` : ''}</span></details>`; }
+const cityAt = (M, p) => M?.cities?.find(c => inBox(c.box, p));
 const inCa = p => p[0] > -142 && p[0] < -52 && p[1] > 41.6;
 const low = (a, v) => { let l = 0, h = a.length; while (l < h) { const m = (l + h) >> 1; if (a[m] < v) l = m + 1; else h = m; } return l; };
 
@@ -68,13 +93,14 @@ function stay(rules, at, mins, cents = 0, most = 0) {
   const act = t => { const day = new Date(t); day.setHours(0, 0, 0, 0); const D = new Date(t), m = D.getHours() * 60 + D.getMinutes(); return rules.filter(r => on(r, day, m)); };
   let lim = null; // the time limit that is running: { t0, r }
   for (let i = 0; i < c.length; i++) {
-    const t = c[i], n = c[i + 1] ?? end, A = act(t), ban = A.find(r => r[0] === 'A') || A.find(r => r[0] === 'P');
-    if (ban) { if (t === at) { let o = null; for (let q = i + 1; q < c.length; q++) if (!act(c[q]).some(r => r[0] === 'A' || r[0] === 'P')) { o = c[q]; break; } return { no: true, why: ban, opens: o }; } until = t; why = ban; break; }
-    const pay = A.find(r => r[0] === 'U') && !A.some(r => r[0] === 'G') && cents, over = A.filter(r => r[0] === 'M'), l = A.filter(r => r[0] === 'L' && r[1]);
+    const t = c[i], n = c[i + 1] ?? end, A = act(t), ban = A.find(r => r[0] === 'A') || A.find(r => r[0] === 'P') || A.find(r => r[0] === 'N');
+    if (ban) { if (t === at) { let o = null; for (let q = i + 1; q < c.length; q++) if (!act(c[q]).some(r => 'APN'.includes(r[0]))) { o = c[q]; break; } return { no: true, why: ban, opens: o }; } until = t; why = ban; break; }
+    const u0 = A.find(r => r[0] === 'U'), pay = u0 && !A.some(r => r[0] === 'G') && (u0[7] ?? cents), // the price of this hour, where it changes in the day
+      over = A.filter(r => r[0] === 'M'), l = A.filter(r => r[0] === 'L' && r[1]);
     let max = l.length ? Math.min(...l.map(r => r[1])) : 0, lr = l.find(r => r[1] === max); // the shortest limit posted
     if (pay) { const u = over.length ? over.reduce((a, r) => r[1] > a[1] ? r : a) : A.find(r => r[0] === 'U'); if (u[1] && (!max || u[1] < max)) { max = u[1]; lr = u; } }
-    if (max) { if (!lim || lim.max !== max) lim = { t0: lim ? Math.min(lim.t0, t) : t, max, r: lr }; const e = Math.max(t, lim.t0 + max * MIN); if (e < n) { if (pay && t < want) { paid = true; cost += Math.max(0, Math.min(e, want) - t) / 36e5 * cents; } until = e; why = lr; break; } } else lim = null;
-    if (pay) { if (t < want) { paid = true; cost += (Math.min(n, want) - t) / 36e5 * cents; } else more = true; }
+    if (max) { if (!lim || lim.max !== max) lim = { t0: lim ? Math.min(lim.t0, t) : t, max, r: lr }; const e = Math.max(t, lim.t0 + max * MIN); if (e < n) { if (pay && t < want) { paid = true; cost += Math.max(0, Math.min(e, want) - t) / 36e5 * pay; } until = e; why = lr; break; } } else lim = null;
+    if (pay) { if (t < want) { paid = true; cost += (Math.min(n, want) - t) / 36e5 * pay; } else more = true; }
   }
   if (most && cost > most) cost = Math.min(cost, most * Math.ceil(Math.max(1, mins) / 1440));
   return { until, why, cost: Math.round(cost) / 100, paid, more };
@@ -90,9 +116,10 @@ function days(b) { if (b === 127) return ''; const n = D7(); if (b === 31) retur
 const date = k => new Date(2024, Math.floor(k / 100) - 1, k % 100).toLocaleDateString(L('en-CA', 'fr-CA'), { month: 'short', day: 'numeric' });
 const EXC = { S: ['except cars with the area sticker', 'sauf les autos avec la vignette du secteur'], H: ['except disabled permits', 'sauf vignettes de personnes handicapées'], E: ['except electric cars charging', 'sauf autos électriques en recharge'], D: ['except deliveries', 'sauf livraisons'], O: ['reserved for others', 'réservé à d’autres'] };
 function said(r) {
+  if (r[0] === 'N') return r[2][0] === 60 ? L('Night rules not known here, read the signs', 'Règles de nuit inconnues ici, lisez les panneaux') : `${L('Rules not known at these hours, read the signs: ', 'Règles inconnues à ces heures, lisez les panneaux : ')}${days(r[3]) ? days(r[3]) + ' ' : ''}${hm(r[2][0])}–${hm(r[2][1])}`;
   const all = r[2].length === 2 && r[2][0] === 0 && r[2][1] === 1440, h = all ? '' : r[2].reduce((a, _, i) => i % 2 ? a : [...a, `${hm(r[2][i])}–${hm(r[2][i + 1])}`], []).join(L(' and ', ' et '));
   const w = [days(r[3]), h, r[4] === 101 && r[5] === 1231 ? '' : `${date(r[4])} – ${date(r[5])}`].filter(Boolean).join(', ');
-  const k = r[0] === 'A' ? L('No stopping', 'Arrêt interdit') : r[0] === 'P' ? L('No parking', 'Stationnement interdit') : r[0] === 'L' ? dur(r[1]) + L(' at most', ' au plus') : r[0] === 'U' ? L('Paid', 'Payant') + (r[1] ? ` (${dur(r[1])}${L(' at most', ' au plus')})` : '') : r[0] === 'M' ? dur(r[1]) + L(' at most', ' au plus') : L('No charge', 'Gratuit');
+  const k = r[0] === 'A' ? L('No stopping', 'Arrêt interdit') : r[0] === 'P' ? L('No parking', 'Stationnement interdit') : r[0] === 'L' ? dur(r[1]) + L(' at most', ' au plus') : r[0] === 'U' ? L('Paid', 'Payant') + (r[7] ? ` ${money(r[7] / 100)}/h` : '') + (r[1] ? ` (${dur(r[1])}${L(' at most', ' au plus')})` : '') : r[0] === 'M' ? dur(r[1]) + L(' at most', ' au plus') : L('No charge', 'Gratuit');
   return `${k}${w ? ' ' + w : r[0] === 'U' ? '' : L(' at all times', ' en tout temps')}${r[6] ? ', ' + L(...EXC[r[6]]) : ''}`;
 }
 
@@ -117,9 +144,23 @@ const LOT = { s: ['Parking lot', 'Terrain de stationnement'], g: ['Parking garag
 function maxMin(t) { const m = /^(?:PT)?(\d+(?:\.\d+)?)\s*(m|h|d)?[a-z]*$/i.exec(String(t || '').trim()); if (!m || /month|mois/i.test(t) || !m[2] && +m[1] < 15) return 0; return +m[1] * ({ h: 60, d: 1440 }[(m[2] || 'm').toLowerCase()] || 1); }
 const ONLY = /d[ée]barcad[èe]re|d[ée]pose-minute|(drop|pick)[ -]?(off|up)|kiss\s*(&|and|n)|cell\s*(phone|parc)|\b(staff|employees?|employ[ée]s|permit|loading|taxi)\b/i; // its own name says it is not for leaving a car
 /* everything around a point for a stay: { items: best first, lines: the kerbs to paint, src } */
+const price = rs => { const p = rs.filter(r => r[7]).map(r => r[7]); return p.length ? [Math.min(...p), Math.max(...p)] : 0; };
+const rate = c => Array.isArray(c) ? money(c[0] / 100) + (c[1] > c[0] ? ` – ${money(c[1] / 100)}` : '') : money(c / 100);
+const paidAt = (M, p) => { const X = p[0] * 1e5, Y = p[1] * 1e5, a = Math.floor(X / 300), b = Math.floor(Y / 200); // the city has its own paid spaces here: its word counts, not the map's
+  for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) if ((M.grid.get(i * 1e5 + j) || []).some(n => n < 0 && dist([M.paid[-1 - n][1] / 1e5, M.paid[-1 - n][2] / 1e5], p) < 60)) return true; return false; };
+async function cityLots(M, o, R, mins, items, taken) { // the lots a city lists itself; Edmonton also tells how many spaces are free now
+  const l = M.lots, dy = R / KY * 1e5; let live = null;
+  for (let i = low(l.y, o[1] * 1e5 - dy), e = low(l.y, o[1] * 1e5 + dy); i < e; i++) { const p = [l.x[i] / 1e5, l.y[i] / 1e5], d = dist(o, p); if (d > R) continue; taken.push(p);
+    const most = l.i[i]?.[0], c = M.cities[l.s[i]], it = { id: 'm' + i, type: 'lot', kind: l.k[i], name: l.n[i] || L(...LOT[l.k[i]]), noName: !l.n[i], lng: p[0], lat: p[1], d, ok: maxMin(most) && maxMin(most) < mins ? false : null, free: l.f[i] === '1', pay: l.f[i] === '2', n: l.c[i], max: most, osm: true, by: c };
+    if (c.id === 'edm') { live ??= await spaces(); const q = live.find(q => q.n === it.name); if (q) it.left = q.free; } items.push(it); }
+}
+async function spaces() { // free spaces now in the Edmonton city garages: only a count less than 30 minutes old
+  try { const r = await fetch('https://data.edmonton.ca/resource/5n7q-vvzu.json', { signal: AbortSignal.timeout(5000), credentials: 'omit' }), now = Date.parse(new Date().toLocaleString('sv-SE', { timeZone: 'America/Edmonton' }).replace(' ', 'T') + 'Z');
+    return (await r.json()).filter(q => Math.abs(now - Date.parse(q.request_timestamp.slice(0, 19) + 'Z')) < 30 * MIN && +q.free_spaces >= 0).map(q => ({ n: q.location_name, free: +q.free_spaces })); } catch { return []; }
+}
 async function find(o, at, mins, R) {
-  const items = [], lines = [], src = []; let lots = [];
-  if (inMtl(o)) { const M = await load('mtl'); if (M) {
+  const items = [], lines = [], src = []; let lots = [], own = null;
+  const town = inMtl(o) ? 'mtl' : inTown(o) ? 'cities' : ''; if (town) { const M = own = await load(town); if (M) {
     const X = o[0] * 1e5, Y = o[1] * 1e5, seen = new Set(), k = kx(o[1]) / 1e5, by = new Map(), rr = Math.min(R, 700), res = new Map();
     for (let a = Math.floor((X - rr / k) / 300); a <= (X + rr / k) / 300; a++) for (let b = Math.floor((Y - rr / 1.112) / 200); b <= (Y + rr / 1.112) / 200; b++) for (const i of M.grid.get(a * 1e5 + b) || []) seen.add(i);
     for (const i of seen) if (i >= 0) {
@@ -135,18 +176,18 @@ async function find(o, at, mins, R) {
     } else {
       const q = M.paid[-1 - i], p = [q[1] / 1e5, q[2] / 1e5], d = dist(o, p); if (d > rr) continue;
       const rules = q[5].map(r => M.rules[r]), s = stay(rules, at, mins, q[4], q[6]), ok = !s.no && (s.until == null || s.until >= at + mins * MIN), lot = q[7] & 1;
-      const it = { id: 'p' + (-1 - i), type: lot ? 'lot' : 'paid', name: M.names[q[0]], lng: p[0], lat: p[1], d, st: s, ok, free: !s.no && !s.paid, cents: q[4], most: q[6], n: q[3], ev: q[7] & 2, rules, city: true };
+      const it = { id: 'p' + (-1 - i), type: lot ? 'lot' : 'paid', name: M.names[q[0]], lng: p[0], lat: p[1], d, st: s, ok, free: !s.no && !s.paid, cents: q[4] || price(rules), most: q[6], n: q[3], ev: q[7] & 2, rules, city: true };
       if (lot) lots.push(p); if (s.no) { lines.push({ p, s: 'no', it }); continue; }
       const g = it.name + '|$|' + ok + '|' + s.until + '|' + s.cost + '|' + it.ev, old = by.get(g); if (!old || old.d > it.d) by.set(g, Object.assign(it, { n: it.n + (lot ? 0 : 0) })); lines.push({ p, s: it.free ? ok ? 'ok' : 'short' : 'pay', it });
     }
-    items.push(...by.values()); src.push(['mtl', M]);
+    items.push(...by.values()); src.push([town, M]); if (M.lots) await cityLots(M, o, R, mins, items, lots);
   } }
   let C = null; if (inCa(o)) C = await load('ca');
   if (C) { const l = C.lots, dy = R / KY * 1e5;
-    for (let i = low(l.y, o[1] * 1e5 - dy), e = low(l.y, o[1] * 1e5 + dy); i < e; i++) { const p = [l.x[i] / 1e5, l.y[i] / 1e5], d = dist(o, p); if (d > R || lots.some(q => dist(q, p) < 60)) continue;
-      const m = l.i[i] || [], f = +l.f[i]; items.push({ id: 'c' + i, type: 'lot', kind: l.k[i], name: l.n[i] || L(...LOT[l.k[i]]), lng: p[0], lat: p[1], d, ok: maxMin(m[0]) && maxMin(m[0]) < mins ? false : null, only: ONLY.test(l.n[i]), free: f === 1, pay: f === 2, guest: l.a[i] === '1' || ONLY.test(l.n[i]), n: l.c[i], max: m[0], hours: m[1], price: m[2], cond: m[3], ride: m[4], osm: true }); }
+    for (let i = low(l.y, o[1] * 1e5 - dy), e = low(l.y, o[1] * 1e5 + dy); i < e; i++) { const p = [l.x[i] / 1e5, l.y[i] / 1e5], d = dist(o, p); if (d > R || lots.some(q => dist(q, p) < 60) || own && l.k[i] === 't' && paidAt(own, p)) continue;
+      const m = l.i[i] || [], f = /^yes/.test(m[3]) ? 2 : +l.f[i]; /* "no fee, but yes @ (Mo-Fr 8:00-17:30)" is not free */ items.push({ id: 'c' + i, type: 'lot', kind: l.k[i], name: l.n[i] || L(...LOT[l.k[i]]), lng: p[0], lat: p[1], d, noName: !l.n[i], ok: maxMin(m[0]) && maxMin(m[0]) < mins ? false : null, only: ONLY.test(l.n[i]), free: f === 1, pay: f === 2, guest: l.a[i] === '1' || ONLY.test(l.n[i]), n: l.c[i], max: m[0], hours: m[1], price: m[2], cond: m[3], ride: m[4], osm: true }); }
     src.push(['ca', C]);
-  } else for (const t of await window.gpsNearby?.lots?.(o) || []) items.push({ id: t.id, type: 'lot', kind: t.street ? 't' : 's', name: t.name, lng: t.lng, lat: t.lat, d: dist(o, [t.lng, t.lat]), ok: null, free: t.free, pay: t.paid, guest: t.tags.access === 'customers', n: +t.tags.capacity || 0, max: t.tags.maxstay, hours: t.tags.opening_hours, price: t.tags.charge, osm: true });
+  } else for (const t of await window.gpsNearby?.lots?.(o) || []) items.push({ id: t.id, type: 'lot', kind: t.street ? 't' : 's', name: t.name, noName: !t.tags.name, lng: t.lng, lat: t.lat, d: dist(o, [t.lng, t.lat]), ok: null, free: t.free, pay: t.paid, guest: t.tags.access === 'customers', n: +t.tags.capacity || 0, max: t.tags.maxstay, hours: t.tags.opening_hours, price: t.tags.charge, osm: true });
   return { items, lines, src };
 }
 /* ---------------- how long to get there, the way the person travels ----------------
@@ -195,7 +236,7 @@ function way(it) { // "🚗 3 min · 1.2 km", or to a place: "🚗 24 min, then 
 function score(it, sort) {
   const near = P.ctx === 'here' ? it.go : it.walk, w = near ? near.m : walkMin(it.d); let c = it.st?.paid ? it.st.cost : 0;
   if (it.osm) c = it.free ? 0 : it.pay ? 14 : 18; // no price known: after every place whose price is known
-  const doubt = (it.guest ? 30 : 0) + (it.ok === false ? 40 : 0) + (it.osm && it.free && it.max ? 1 : 0) + (it.ev ? 20 : 0) + (it.osm && !it.free && !it.pay && /^(Parking lot|Terrain de stationnement)$/.test(it.name) ? 2 : 0);
+  const doubt = (it.guest ? 30 : 0) + (it.ok === false ? 40 : 0) + (it.osm && it.free && it.max ? 1 : 0) + (it.ev ? 20 : 0) + (it.osm && !it.free && !it.pay && it.noName && it.kind === 's' ? 2 : 0);
   return sort === 'near' ? w * 80 + it.d / 100 + (it.ok === false ? 400 : 0) + (it.ev ? 1000 : 0) : sort === 'cheap' ? c * 100 + doubt * 100 + w : c + doubt + w * .25;
 }
 const ranked = () => P.items.filter(it => !P.freeOnly || (it.free && !it.guest)).sort((a, b) => score(a, P.sort) - score(b, P.sort)).slice(0, 40);
@@ -205,9 +246,14 @@ function place() { return P.hub || (P.ctx === 'dest' ? target() : null) || { lng
 async function look() {
   const gen = ++P.gen; P.sel = null; P.items = []; P.lines = [];
   if (HUB[P.ctx] && !P.hub) { P.busy = true; paint(); draw(); const t = P.from || target(), o = t && S.route ? [t.lng, t.lat] : here(); const l = await hubsNear(P.ctx, o); if (gen !== P.gen) return; P.hubs = l; P.busy = false; paint(); return; }
-  P.busy = true; paint(); draw(); const t = place(), o = [t.lng, t.lat], at = P.at = arrival(); let r;
+  P.busy = true; paint(); draw(); const t = place(), o = [t.lng, t.lat], off = P.off = ahead(o), at = P.at = arrival() + off; let r;
   try { r = await find(o, at, P.mins, radius(P.hub || await self_(o))); } catch (e) { console.warn('parking', e); r = { items: [], lines: [], src: [] }; }
-  if (gen !== P.gen) return; P.busy = false; P.o = o; Object.assign(P, r); draw(); times(); frame();
+  if (gen !== P.gen) return; P.busy = false; P.o = o; Object.assign(P, r); draw(); times(); frame(); nameLots(gen);
+}
+const OWNER = /^(the )?(city|town|township|village|municipality|district|resort municipality|ville|municipalité) (of|de|d)|municipality$|^p ?\d+$|^(impark|indigo|easypark|calgary parking|toronto parking authority|green p|parks canada)$/i; // who runs it, not which one it is
+async function nameLots(gen) { // most lots have no name on the map: say the street they are on
+  let n = 0; for (const it of [...new Set([...ranked().slice(0, 30), ...P.items.slice().sort((a, b) => a.d - b.d).slice(0, 15)])]) if ((it.noName || OWNER.test(it.name)) && !it.named) { const s = await window.gpsOffline?.street?.([it.lng, it.lat]).catch(() => ''); if (gen !== P.gen) return; it.named = true; if (s) { it.name += ' · ' + s; n++; } }
+  if (n && P.open) { paint(); draw(); }
 }
 // the destination is itself an airport, a hotel or a station: then it is named, and an airport is searched wider
 async function self_(o) { P.near = null; const C = inCa(o) && await load('ca'); if (!C || P.ctx === 'here') return null; let best = null; const dy = 1500 / KY * 1e5;
@@ -225,26 +271,26 @@ function line(it) {
   const s = it.st, b = [];
   if (s) {
     const lim = s.why && 'LUM'.includes(s.why[0]) && s.until - P.at <= s.why[1] * MIN + 1000; // only when the limit runs from the start
-    if (s.paid) b.push(`${money(it.cents / 100)}/h`);
+    if (s.paid) b.push(`${rate(it.cents)}/h`);
     b.push(s.until == null ? L('no end time on the signs', 'aucune heure de fin sur les panneaux') : `<em class="${it.ok ? 'ok' : 'no'}">${L('until ', 'jusqu’à ')}${when(s.until)}</em>` + (lim ? ` (${dur(s.why[1])} ${L('at most', 'au plus')})` : ''));
-    if (it.type === 'lot') b.push(L('City lot', 'Terrain municipal')); else if (it.type === 'paid') b.push(`${it.n} ${L(it.n > 1 ? 'spaces' : 'space', it.n > 1 ? 'places' : 'place')}`);
+    if (it.type === 'lot') b.push(L('City lot', 'Terrain municipal')); else if (it.type === 'paid' && it.n) b.push(`${it.n} ${L(it.n > 1 ? 'spaces' : 'space', it.n > 1 ? 'places' : 'place')}`);
     if (it.ev) b.push(`<em class="no">${L('Electric cars charging only', 'Autos électriques en recharge seulement')}</em>`);
   } else {
     if (it.guest) b.push(`<em class="no">${it.only ? L('Not for leaving a car', 'Pas pour laisser une auto') : L('For customers', 'Réservé aux clients')}</em>`);
     if (!it.free && !it.pay) b.push(L('Price and rules not known, read the sign', 'Prix et règles inconnus, lisez le panneau'));
     if (it.price) b.push(esc(it.price)); else if (it.pay) b.push(L('price not known', 'prix inconnu'));
-    if (it.max) b.push(L('at most ', 'au plus ') + (maxMin(it.max) ? dur(maxMin(it.max)) : esc(it.max))); if (it.n) b.push(`${it.n} ${L('spaces', 'places')}`);
-    if (it.ride) b.push(L('Park and ride', 'Stationnement incitatif')); if (it.name !== L(...LOT[it.kind || 's']) && it.kind !== 's') b.push(L(...LOT[it.kind]));
+    if (it.max) b.push(L('at most ', 'au plus ') + (maxMin(it.max) ? dur(maxMin(it.max)) : esc(it.max))); if (it.left != null) b.push(`<em class="${it.left > 5 ? 'ok' : 'no'}">${it.left} ${L('spaces free now', 'places libres maintenant')}</em>`); if (it.n) b.push(`${it.n} ${L(it.n > 1 ? 'spaces' : 'space', it.n > 1 ? 'places' : 'place')}`);
+    if (it.ride) b.push(L('Park and ride', 'Stationnement incitatif')); if (!it.noName && it.kind !== 's') b.push(L(...LOT[it.kind]));
   }
   return b.join(' · ');
 }
 function detail(it) {
   const m = [];
-  if (it.rules) m.push(...it.rules.slice().sort((a, b) => 'APLUMG'.indexOf(a[0]) - 'APLUMG'.indexOf(b[0])).map(said)); if (it.most) m.push(L('At most ', 'Au plus ') + money(it.most / 100) + L(' a day', ' par jour'));
+  if (it.rules) m.push(...it.rules.slice().sort((a, b) => 'APLUMGN'.indexOf(a[0]) - 'APLUMGN'.indexOf(b[0])).map(said)); if (it.most) m.push(L('At most ', 'Au plus ') + money(it.most / 100) + L(' a day', ' par jour'));
   if (it.hours) m.push(L('Hours: ', 'Heures : ') + (it.hours === '24/7' ? L('day and night', 'jour et nuit') : esc(it.hours))); if (it.cond) m.push(L('Payment: ', 'Paiement : ') + esc(it.cond));
-  const M = P.src?.find(s => s[0] === 'mtl')?.[1];
-  m.push(`<span class="muted">${it.osm ? L('Source: OpenStreetMap, written by volunteers. The sign on site decides.', 'Source : OpenStreetMap, écrit par des bénévoles. Le panneau sur place a raison.') : it.cents ? L('Source: Agence de mobilité durable, ', 'Source : Agence de mobilité durable, ') + esc(M?.prices) + '. ' + L('The price on the machine decides.', 'Le prix sur la borne a raison.') : L('Source: signs of the Ville de Montréal, ', 'Source : panneaux de la Ville de Montréal, ') + esc(M?.made) + '. ' + L('The sign on the street decides.', 'Le panneau dans la rue a raison.')}</span>`);
-  return `<ul class="pkRules">${m.map(x => `<li>${x}</li>`).join('')}</ul><div class="btnrow npAct"><button class="primary" data-pk="go">${by() === 'car' ? L('Park here', 'Me garer ici') : L('Go there', 'Y aller')}</button>${P.at < Date.now() + 6e5 && it.st?.until ? `<button class="ghost" data-pk="bell">🔔 ${L('Remind me', 'Me le rappeler')}</button>` : ''}</div>`;
+  const M = P.src?.find(s => s[0] === 'mtl')?.[1], T = it.by || !M && cityAt(P.src?.find(s => s[0] === 'cities')?.[1], [it.lng, it.lat]);
+  m.push(`<span class="muted">${T && (it.by || !it.osm) ? `${L('Source: ', 'Source : ')}<a href="${esc(T.web)}" target="_blank" rel="noopener">${esc(T.name)}</a>, ${esc(T.date)}. ${L('The sign on the street decides.', 'Le panneau dans la rue a raison.')}` : it.osm ? L('Source: OpenStreetMap, written by volunteers. The sign on site decides.', 'Source : OpenStreetMap, écrit par des bénévoles. Le panneau sur place a raison.') : it.cents ? L('Source: Agence de mobilité durable, ', 'Source : Agence de mobilité durable, ') + esc(M?.prices) + '. ' + L('The price on the machine decides.', 'Le prix sur la borne a raison.') : L('Source: signs of the Ville de Montréal, ', 'Source : panneaux de la Ville de Montréal, ') + esc(M?.made) + '. ' + L('The sign on the street decides.', 'Le panneau dans la rue a raison.')}</span>`);
+  return `<ul class="pkRules">${m.map(x => `<li>${x}</li>`).join('')}</ul><div class="btnrow npAct"><button class="primary" data-pk="go">${by() === 'car' ? L('Park here', 'Me garer ici') : L('Go there', 'Y aller')}</button>${!P.off && P.at < Date.now() + 6e5 && it.st?.until ? `<button class="ghost" data-pk="bell">🔔 ${L('Remind me', 'Me le rappeler')}</button>` : ''}</div>`;
 }
 const winter = () => { const k = mday(new Date()); return (k >= 1101 || k <= 415) && here()[1] > 44; };
 function car() { const c = store.get('parkedCar', null), m = store.get('parkMeter', null);
@@ -256,8 +302,9 @@ function paint() {
   let h = car() + `<div class="pkWhere">${chips.map(([k, i, w]) => `<button data-w="${k}" aria-pressed="${P.ctx === k}"><span>${i}</span>${w}</button>`).join('')}</div>`;
   if (list) h += P.busy ? `<p class="muted small"><span class="spin"></span></p>` : !P.hubs?.length ? `<p class="muted small">${P.hubs ? L('None found near here.', 'Aucun trouvé près d’ici.') : L('This list covers Canada. Elsewhere, search the place, then tap At destination.', 'Cette liste couvre le Canada. Ailleurs, cherchez le lieu, puis touchez À destination.')}</p>` : `<p class="muted small">${L('Choose one to see the parking around it. For another one, search its name on the map first.', 'Choisissez-en un pour voir le stationnement autour. Pour un autre, cherchez d’abord son nom sur la carte.')}</p><ul id="pkHubs">${P.hubs.map((b, i) => `<li data-h="${i}"><div class="npRow"><span class="npBadge" style="--cc:#3b5bdb">${HUB[kindOf(b.k)][0]}</span><div class="npMain"><b>${esc(b.name)}</b><small class="muted">${kindOf(b.k) === 't' ? L(...HN[b.k]) + ' · ' : ''}${fmtD(b.d)}</small></div><span class="pkGo">›</span></div></li>`).join('')}</ul>`;
   else {
-    h += (t?.name ? `<div class="pkAt">${P.hub ? `<button class="npIcon" data-pk="hubs" aria-label="${L('Back to the list', 'Retour à la liste')}">‹</button>` : ''}<div><b>${esc(t.name)}</b>${P.at > Date.now() + 6e4 ? `<small class="muted">${L('Arriving about ', 'Arrivée vers ')}${when(P.at)}</small>` : ''}</div></div>` : '')
+    h += (t?.name ? `<div class="pkAt">${P.hub ? `<button class="npIcon" data-pk="hubs" aria-label="${L('Back to the list', 'Retour à la liste')}">‹</button>` : ''}<div><b>${esc(t.name)}</b>${P.at - P.off > Date.now() + 6e4 ? `<small class="muted">${L('Arriving about ', 'Arrivée vers ')}${when(P.at)}</small>` : ''}</div></div>` : '')
       + (hub?.k === 'a' ? `<p class="small pkNote">✈️ ${L('Airports change their parking prices often and publish no list we can use.', 'Les aéroports changent souvent leurs prix de stationnement et ne publient pas de liste utilisable.')}${/^https?:\/\//.test(hub.web || '') ? ` <a href="${esc(hub.web)}" target="_blank" rel="noopener">${L('See their site', 'Voir leur site')}</a>` : ''}</p>` : hub?.k === 'h' ? `<p class="small pkNote">🏨 ${L('Ask the hotel first: many have their own parking for guests.', 'Demandez d’abord à l’hôtel : plusieurs ont un stationnement pour leurs clients.')}</p>` : '')
+      + general(t ? [t.lng, t.lat] : here()) + (P.off ? `<p class="small pkNote">🕐 ${L('The hours below are the local time of that city.', 'Les heures ci-dessous sont à l’heure locale de cette ville.')}</p>` : '')
       + `<div class="pkStay"><small>${L('I stay', 'Je reste')}</small>${STAY.map(m => `<button data-m="${m}" aria-pressed="${P.mins === m}">${m < 60 ? m + ' min' : m === 1440 ? L('24 h', '24 h') : m / 60 + ' h'}</button>`).join('')}</div>`
       + `<div class="seg pkSort">${[['deal', L('Best deal', 'Meilleur choix')], ['cheap', L('Cheapest', 'Moins cher')], ['near', L('Closest', 'Plus proche')]].map(([k, w]) => `<button data-s="${k}" aria-pressed="${P.sort === k}">${w}</button>`).join('')}</div><div class="pkTwo"><label class="row"><input type="checkbox" id="pkFree" ${P.freeOnly ? 'checked' : ''}> ${L('Free only', 'Gratuits')}</label><div class="pkBy" role="group" aria-label="${L('How I go there', 'Comment j’y vais')}">${Object.keys(BY).filter(k => k !== 'bike' || modeBy() === 'bike').map(k => `<button data-by="${k}" aria-pressed="${by() === k}" title="${L(BY[k][1], BY[k][2])}" aria-label="${L(BY[k][1], BY[k][2])}">${BY[k][0]}</button>`).join('')}</div></div>`;
     if (P.lines.length) h += `<p class="pkKey small"><i style="background:#12a150"></i>${L('Allowed', 'Permis')}<i style="background:#f59f00"></i>${L('Too short', 'Trop court')}<i style="background:#0a5cff"></i>${L('Paid', 'Payant')}<i style="background:#d93025"></i>${L('No', 'Interdit')}</p>`;
@@ -265,11 +312,12 @@ function paint() {
       : `<ul id="pkList">${I.map((it, i) => { const [w, c] = tag(it); return `<li data-id="${it.id}" class="${it.id === P.sel ? 'sel' : ''}"><div class="npRow"><span class="npBadge pkP">P</span><div class="npMain"><b>${esc(it.name)}${i === 0 && P.sort === 'deal' && it.ok !== false && (it.free || it.st) && !it.guest ? ` <i class="tag">${L('Best deal', 'Meilleur choix')}</i>` : ''}</b><small>${line(it)}</small><small class="muted">${way(it)}</small></div><div class="pkTag ${c}">${w}</div></div>${it.id === P.sel ? detail(it) : ''}</li>`; }).join('')}</ul>`;
     if (by() === 'bus' && I.length) h += `<p class="small muted">🚌 ${L('Bus times come from the timetables, wait included, if you leave now.', 'Les temps en bus viennent des horaires, attente comprise, si vous partez maintenant.')}</p>`;
     if (winter()) h += `<p class="small pkNote">❄️ ${L('Snow clearing: temporary signs win over everything shown here.', 'Déneigement : les panneaux temporaires passent avant tout ce qui est affiché ici.')}</p>`;
-    h += `<p class="small muted">${L('Nobody publishes which spaces are empty, so the app can’t know. Keep 5 m from corners and hydrants.', 'Personne ne publie quelles places sont libres : l’appli ne peut pas le savoir. Restez à 5 m des coins de rue et des bornes-fontaines.')}</p>`;
+    h += `<p class="small muted">${P.items?.some(i => i.left != null) ? L('Free spaces are known only where a number is shown.', 'Les places libres ne sont connues que là où un nombre est affiché.') : L('Nobody publishes which spaces are empty here, so the app can’t know.', 'Personne ne publie ici quelles places sont libres : l’appli ne peut pas le savoir.')} ${L('Keep 5 m from corners and hydrants.', 'Restez à 5 m des coins de rue et des bornes-fontaines.')}</p>`;
   }
   el.innerHTML = h; el.querySelector('.pkWhere').scrollLeft = top;
 }
 function bind(el) {
+  el.addEventListener('toggle', e => { if (e.target.matches?.('details.pkNote')) P.rulesOpen = e.target.open; }, true);
   el.addEventListener('change', e => { if (e.target.id === 'pkFree') { P.freeOnly = e.target.checked; paint(); draw(); } });
   el.addEventListener('click', e => { const b = e.target.closest('button,li,a'); if (!b || b.tagName === 'A') return; const d = b.dataset;
     if (d.w) { P.ctx = d.w; P.hub = null; look(); }

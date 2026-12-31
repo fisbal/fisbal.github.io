@@ -120,10 +120,11 @@ function toLine(p, L) { // [metres, metres along the line]
   return best;
 }
 const streetTiles = new Map();
-async function streetTile(x, y) { // { roads: [[name, line]], nums: [[lng, lat, number]] } of one saved street tile
+async function streetTile(x, y, web) { // { roads: [[name, line]], nums: [[lng, lat, number]] } of one saved street tile
   const k = x + '/' + y; if (streetTiles.has(k)) return streetTiles.get(k);
   let b = await self.GPSPK?.tile(14, x, y);
   if (!b) { const r = await caches.match(`https://tiles.openfreemap.org/planet/_/14/${x}/${y}.pbf`); if (r) b = new Uint8Array(await r.arrayBuffer()); }
+  if (!b && web) { const u = map.getSource('openmaptiles')?.tiles?.[0]; if (u) try { b = await window.gpsWorld.load(u.replace('gpsos://', 'https://').replace('{z}', 14).replace('{x}', x).replace('{y}', y)); } catch {} }
   const out = { roads: [], nums: [] }; if (!b?.length) return out;
   const r = pbf(b);
   const pt = (gx, gy, ext) => [(x + gx / ext) / 16384 * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + gy / ext) / 16384))) * 180 / Math.PI];
@@ -142,12 +143,16 @@ async function streetTile(x, y) { // { roads: [[name, line]], nums: [[lng, lat, 
           while (r.pos < e) { const cmd = r.varint(), id = cmd & 7; if (id === 7) continue; for (let i = 0; i < cmd >> 3; i++) { gx += zz(r.varint()); gy += zz(r.varint()); if (id === 1) lines.push([]); lines[lines.length - 1].push(pt(gx, gy, ext)); } } }
       });
       if (name === 'housenumber') { if (tags.housenumber && lines[0]) out.nums.push([...lines[0][0], String(tags.housenumber)]); }
-      else { const n = tags['name:latin'] || tags.name; if (n) for (const L of lines) if (L.length > 1) out.roads.push([flat(n), L]); }
+      else { const n = tags['name:latin'] || tags.name; if (n) for (const L of lines) if (L.length > 1) out.roads.push([flat(n), L, n, tags.class]); }
     }
     r.pos = le;
   });
   streetTiles.set(k, out); if (streetTiles.size > 40) streetTiles.delete(streetTiles.keys().next().value);
   return out;
+}
+async function street(p) { // the name of the street closest to a place, within 120 m; '' when the map has none
+  const g = await streetTile(lon2x(p[0], 14), lat2y(p[1], 14), true); let d = 120, name = '';
+  for (const [, L, n, c] of g.roads) { if (/motorway|path|track|rail|transit|ferry|aerial/.test(c)) continue; const q = toLine(p, L)[0]; if (q < d) { d = q; name = n; } } return name;
 }
 async function address(q, c) {
   const m = String(q).trim().match(/^(\d{1,6}(?: ?[a-df-z](?= ))?)[ ,]+(\S.*)$/i); if (!m) return [];
@@ -435,6 +440,6 @@ async function route(from, to, mode, hdg, opt = {}) {
 
 // new streets were saved: the router reads them on the next trip
 function resetRouter() { if (worker && !Object.keys(waiting).length) { worker.terminate(); worker = null; } }
-window.gpsOffline = { resetRouter, search, nearest, areas, render, canon, route, refreshArea, autoRefresh };
+window.gpsOffline = { resetRouter, search, street, nearest, areas, render, canon, route, refreshArea, autoRefresh };
 window.gpsWorld?.start?.();
 }
