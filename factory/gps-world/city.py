@@ -30,6 +30,8 @@ def fetch(): # what Overture knows, kept in the work folder
     for name, k, f, cols in (('b', 'theme=buildings/type=building/', None, ['id', 'height', 'min_height', 'num_floors', 'has_parts', 'is_underground', 'sources', 'geometry']),
                              ('p', 'theme=buildings/type=building_part/', None, ['building_id', 'height', 'min_height', 'num_floors', 'is_underground', 'geometry']),
                              ('s', 'theme=transportation/type=segment/', F('class').isin(list(HALF)), ['class', 'road_flags', 'geometry']),
+                             ('a', 'theme=addresses/type=address/', None, ['number', 'geometry']),
+                             ('w', 'theme=base/type=water/', F('subtype').isin(['river', 'lake', 'stream', 'canal', 'reservoir', 'ocean', 'pond', 'water', 'human_made']), ['subtype', 'geometry']),
                              ('l', 'theme=base/type=infrastructure/', F('class') == 'parking', ['class', 'geometry']),
                              ('t', 'theme=base/type=land/', F('class').isin(['tree', 'tree_row']), ['class', 'source_tags', 'geometry'])):
         p = f'{OUT}/{NAME}-{name}.parquet'
@@ -128,6 +130,8 @@ def survey(x0, y0, size, k, B, BT, S, C, ST, LT, LTT, M, D, DT, pad=20): # one s
                 if a not in H and e - s >= 6: H[a] = tuple(float(v[s + int((e - s) * f)]) for f in (.15, .5, .85)) + (int(e - s),)
         H = {int(bi[a - 1]): v for a, v in H.items()}; up = {}
         lv = ni.uniform_filter(abs(h - ni.uniform_filter(h, 3)), 3)
+        for n, v in enumerate(ni.median(lv, core, np.arange(1, len(bi) + 1)) if core.any() else []): # tree tops where a house should be: built after the survey
+            if v > .8 and H.get(int(bi[n]), (0,) * 4)[3] > 40: del H[int(bi[n])]
         for n, sl in enumerate(ni.find_objects(ids)):
             i = int(bi[n])
             if sl is None or i not in H or H[i][3] < 120 or H[i][2] < 6: continue
@@ -248,6 +252,12 @@ if __name__ == '__main__':
             for q, z in UP[i]: # the higher parts of the roof
                 if z > h + 2: shape.append((shapely.transform(q, lambda c: np.c_[T.transform(c[:, 0], c[:, 1], direction='INVERSE')]), z, m)); how['higher parts'] += 1
     print(len(shape), 'buildings', dict(how), flush=True)
+    new = np.array([i for i in range(nb) if ar[i] > 45 and (i not in H or H[i][2] < 2.2)], int)
+    if len(new): # the wood that stood where a new house is has gone, and so have the trees right beside it
+        q = proj(G[new]); tt = shapely.STRtree(shapely.points(TR[:, :2])); a = proj(geo(pq.read_table(f'{OUT}/{NAME}-a.parquet', columns=['geometry']))); a = np.delete(a, np.unique(shapely.STRtree(a).query(proj(G[:nb]), predicate='dwithin', distance=28)[1])); print(len(a), 'house numbers with no house drawn') # a street of new houses that no map has drawn yet: their trees went too
+        bad = np.unique(np.r_[tt.query(q, predicate='dwithin', distance=9)[1], tt.query(a, predicate='dwithin', distance=14)[1]]); TR = np.delete(TR, bad, 0); print(len(new), 'houses newer than the survey,', len(bad), 'trees beside them gone', flush=True)
+    w = proj(geo(pq.read_table(f'{OUT}/{NAME}-w.parquet', columns=['geometry']))); w = w[shapely.area(w) > 60]; w = shapely.buffer(shapely.make_valid(w), -2.5); w = w[~shapely.is_empty(w)] # a tree in the water is the side of a bridge, a boat or a crane
+    bad = np.unique(shapely.STRtree(shapely.points(TR[:, :2])).query(w, predicate='intersects')[1]); TR = np.delete(TR, bad, 0); print(len(bad), 'trees in the water gone', flush=True)
     # ---------- trees: the survey's, with the kind OpenStreetMap knows; and the mapped trees the survey did not see (young ones) ----------
     lng, lat = T.transform(TR[:, 0], TR[:, 1], direction='INVERSE'); c = np.c_[lng, lat]; hs = TR[:, 2]; sh = TR[:, 3].astype(int)
     K = np.array([0, 1, 2, 3, 0, 0])[sh]; crown = np.array([0, 0, 0, 0, 1, 2])[sh]

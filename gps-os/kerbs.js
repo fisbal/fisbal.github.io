@@ -48,5 +48,12 @@ function at(p, ux, uy) {
 list();
 // inside a measured city? There a small street whose paint could not be read has no centre line: 97 of 100 have none
 const inside = (lng, lat) => { if (!known) { list(); return false; } const [x, y] = tile(lng, lat); return known.some(([, [a, b, c, d]]) => x >= a && x < c && y >= b && y < d); };
-window.gpsKerbs = { near, at, inside };
+// the round turning spaces at the end of dead-end streets: [lng, lat, radius m, radius of the green island or 0]
+const TURN = new Map();
+function turns(lng, lat, r) {
+  if (!known) { list(); return []; } const [x, y] = tile(lng, lat), id = known.find(([, [a, b, c, d]]) => x >= a && x < c && y >= b && y < d)?.[0]; if (!id) return [];
+  if (!TURN.has(id)) { TURN.set(id, []); fetch(`world/city/${id}.turns.json`).then(q => { if (!q.ok) throw Error('missing'); return q.json(); }).then(l => { TURN.set(id, l); dispatchEvent(new Event('gps-kerbs')); }).catch(e => { console.warn('turns', id, e); setTimeout(() => TURN.delete(id), 60000); }); }
+  const dx = r / (Math.cos(lat * Math.PI / 180) * 111320), dy = r / 110540; return TURN.get(id).filter(t => Math.abs(t[0] - lng) < dx && Math.abs(t[1] - lat) < dy);
+}
+window.gpsKerbs = { near, at, inside, turns };
 })();

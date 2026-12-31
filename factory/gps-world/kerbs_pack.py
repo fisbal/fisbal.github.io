@@ -110,6 +110,34 @@ def share(res, C, LN): # two directions side by side with no median between them
         new[i] = V; n += w.sum()
     for i, v in new.items(): P, L, R, sh, far = res[i]; res[i] = P, ni.gaussian_filter1d(v, 1.2, mode='nearest'), R, sh, far
     print(n, 'places where two directions share the asphalt')
+def neck(res): # a street that gets narrow and wide again within 35 m, or wide and narrow within 20 m, is a car, a driveway or a painted line, not the kerb
+    for i, (P, L, R, sh, far) in res.items():
+        if len(L) < 9: continue
+        f = lambda a: ni.gaussian_filter1d(ni.grey_opening(ni.grey_closing(np.pad(a, 8, mode='edge'), 7), 5)[8:-8], 1, mode='nearest'); res[i] = P, f(L), f(R), sh, far
+def meet(res, G, C): # where a street goes on as another piece, or splits into its two directions, the kerb goes on without a step
+    N = collections.defaultdict(list); n = 0
+    for i in res:
+        c = shapely.get_coordinates(G[i]); P = res[i][0]
+        if len(P) < 6: continue
+        for end in (0, 1): p = c[0] if end == 0 else c[-1]; q = shapely.get_coordinates(shapely.line_interpolate_point(G[i], min(18, G[i].length / 2) if end == 0 else max(G[i].length - 18, G[i].length / 2)))[0]; v = q - p; N[round(p[0], 1), round(p[1], 1)].append((i, end, v / max(np.hypot(*v), 1e-9)))
+    def fix(i, end, right, want): # right: seen by someone walking away from the node
+        r = list(res[i]); k = 2 if right == (end == 0) else 1; a = r[k].copy(); m = min(7, len(a) - 1); w = np.linspace(1, 0, m + 1)[:-1]; e = a[0] if end == 0 else a[-1]
+        if end == 0: a[:m] += (want - e) * w
+        else: a[-m:] += (want - e) * w[::-1]
+        r[k] = a; res[i] = tuple(r)
+    def edge(i, end, right): a = res[i][2 if right == (end == 0) else 1]; return a[0] if end == 0 else a[-1]
+    def far(i, end): return res[i][4][0 if end == 0 else -1]
+    for q in N.values():
+        if len(q) < 2 or len(q) > 3 or len({C[i] for i, _, _ in q}) > 1 or any(far(i, e) for i, e, _ in q): continue
+        for a in q:
+            o = [b for b in q if b is not a]
+            if not all(b[2] @ a[2] < -.9 for b in o) or len(o) == 1 and a[0] > o[0][0]: continue
+            if len(o) == 2: x = o[0][2]; y = o[1][2]; o = o if x[0] * y[1] - x[1] * y[0] > 0 else o[::-1] # seen from the node into them: first the one on the right
+            for right, b in ((True, o[-1]), (False, o[0])): # my right hand walking away is their left hand
+                e, f = edge(a[0], a[1], right), edge(b[0], b[1], not right)
+                if .15 < abs(e - f) < 4.5: m = (e + f) / 2; fix(a[0], a[1], right, m); fix(b[0], b[1], not right, m); n += 1
+            break
+    print(n, 'steps in the kerb gone where a street goes on as another piece')
 def houses(res, FL, out, name, T): # no street goes through a house: where a yard or a lot beside it was taken for street, the edge comes back in front of the wall, and eases out again along the street
     g = shapely.from_wkb(pq.read_table(f'{out}/{name}-b.parquet', columns=['geometry'])['geometry'].to_numpy(zero_copy_only=False)); f = f'{out}/{name}-moves.npy'; m = np.load(f) if os.path.exists(f) else np.zeros((len(g), 2)); ix = np.repeat(np.arange(len(g)), shapely.get_num_coordinates(g))
     c = shapely.get_coordinates(g); g = shapely.make_valid(shapely.set_coordinates(g, np.c_[T.transform(c[:, 0], c[:, 1])] + m[ix])); tr = shapely.STRtree(g); n = 0
@@ -132,7 +160,7 @@ if __name__ == '__main__':
         if r: res[i] = r
     order = sorted(res, key=lambda i: (res[i][0][0, 0] // 1000, res[i][0][0, 1] // 1000)); g = 0
     for i, L, R, far, k in kerbs_lines.grown([(i, *res[i][:3], res[i][4]) for i in order if not res[i][3].any()], f'{out}/{name}-kerbs'): res[i] = res[i][0], L, R, res[i][3], far; g += k
-    print(g, 'places where the usual width was right'); share(res, C, LN); houses(res, FL, out, name, T); J = []
+    print(g, 'places where the usual width was right'); neck(res); share(res, C, LN); neck(res); meet(res, G, C); houses(res, FL, out, name, T); J = []
     for i in sorted(res, key=lambda i: (res[i][0][0, 0] // 1000, res[i][0][0, 1] // 1000)):
         P, L, R, sh, far = res[i]; main = C[i] in CLS; m = [0] * len(P)
         if main: u = head(G[i], shapely.line_locate_point(G[i], shapely.points(P))); m = [(count(LN, P[k], u[k], True) or 2) if k % 4 == 0 else 0 for k in range(len(P))]; m = [m[k // 4 * 4] for k in range(len(P))]
