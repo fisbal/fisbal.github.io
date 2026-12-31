@@ -76,7 +76,7 @@
   // why the position is still rough, in plain words, for the position card
   function note() {
     const k = need();
-    if (k === 'precise') return gpsL('Android only gives Kelali an approximate position. Allow the precise one.', 'Android ne donne à Kelali qu’une position approximative. Autorisez la position précise.');
+    if (k === 'precise') return gpsL('Android only gives Kelali OS an approximate position. Allow the precise one.', 'Android ne donne à Kelali OS qu’une position approximative. Autorisez la position précise.');
     if (k === 'switch') return gpsL('Location is off on this phone. Turn it on.', 'La localisation est désactivée sur ce téléphone. Activez-la.');
     if (!asked) return '';
     return st.seen

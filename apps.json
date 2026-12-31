@@ -272,7 +272,7 @@
     {
       "id": "gps-os",
       "name": "GPS OS",
-      "label": "Kelali",
+      "label": "Kelali OS",
       "_label": "The name people read since 2026-12-31. \"name\", \"file\", \"pkg\", the address and the id stay GPS OS: installed copies keep their updates, maps and places.",
       "os": true,
       "file": "GPSOS",

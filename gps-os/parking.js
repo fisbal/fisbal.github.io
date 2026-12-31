@@ -427,7 +427,7 @@ function endOfDrive(me, v, now) {
   if (!B.stop) { if (v < 1.2) B.stop = { p: good ? me.slice() : xy(l), t: now }; return; }
   const d = dist(me, B.stop.p), walked = d > 35 && d < 400 && v < 2.6 && now - B.stop.t > 25e3;
   if (d <= 35 && now - B.stop.t < 3 * MIN || d > 35 && !walked || S.nav) return;
-  const p = B.stop.p; B.fast = 0; saveCar(p, { auto: true }); const el = savedCard(store.get('parkedCar', null), L('Kelali saved it by itself. Add a note if the place is hard to find.', 'Kelali l’a enregistrée toute seule. Ajoutez une note si l’endroit est difficile à retrouver.'));
+  const p = B.stop.p; B.fast = 0; saveCar(p, { auto: true }); const el = savedCard(store.get('parkedCar', null), L('Kelali OS saved it by itself. Add a note if the place is hard to find.', 'Kelali OS l’a enregistrée toute seule. Ajoutez une note si l’endroit est difficile à retrouver.'));
   setTimeout(() => { if (!el.contains(document.activeElement)) el.remove(); }, 25e3);
 }
 const B = { hid: 0, seen: false, no: store.get('carNo', 0), at: 0, drove: 0, last: null, place: false, el: null, shown: false };
