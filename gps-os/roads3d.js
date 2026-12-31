@@ -1083,6 +1083,15 @@ function ENGINE() {
     M = M.filter(r => Math.abs(C.Clipper.Area(r)) > 4 * SC * SC); // drop slivers
     // a crumb of median alone on the asphalt, where the two directions almost touch: asphalt too
     { const crumb = M.filter(r => Math.abs(C.Clipper.Area(r)) < 30 * SC * SC && C.Clipper.Area(r) > 0 && diff(offClosed([r], 0.3), A.concat([r])).reduce((t, q) => t + C.Clipper.Area(q), 0) < 0.6 * SC * SC); if (crumb.length) { M = M.filter(r => !crumb.includes(r)); A = slim(union(A.concat(crumb))); } }
+    // the opening in a divided road, where the two directions of a divided side street go through: open asphalt between
+    // them too, no small island
+    { const ways = S.filter(s => s.one), isle = M.filter(r => { const ar = C.Clipper.Area(r) / SC / SC; if (ar <= 0 || ar > 150) return false;
+        const c = r.reduce((t, v) => [t[0] + v.X / r.length / SC, t[1] + v.Y / r.length / SC], [0, 0]), pr = pairs.find(p => near(p.bb, [c[0], c[1], c[0], c[1]], 0) && inter(p.f, [r]).reduce((t, q) => t + C.Clipper.Area(q), 0) > 0.8 * ar * SC * SC); if (!pr) return false;
+        const d = course(pr.a, c), side = [0, 0]; for (const s of ways) { if (s === pr.a || s === pr.b || !near(s.bb, [c[0], c[1], c[0], c[1]], 16)) continue;
+          let bd = 16, bp = null; for (const q of s.s) { const w = Math.hypot(q[0] - c[0], q[1] - c[1]); if (w < bd) { bd = w; bp = q; } } if (!bp) continue;
+          const t = course(s, c), x = d[0] * t[1] - d[1] * t[0], along = (bp[0] - c[0]) * d[0] + (bp[1] - c[1]) * d[1]; if (Math.abs(x) > 0.57 && Math.abs(along) > 1.5 && [pr.a, pr.b].every(w => s.s.some(q => w.s.some(v => Math.hypot(v[0] - q[0], v[1] - q[1]) < 3)))) side[along > 0 ? 1 : 0] = Math.sign(x); }
+        return side[0] * side[1] < 0 && diff(offClosed([r], 0.3), A.concat([r])).reduce((t, q) => t + C.Clipper.Area(q), 0) < 0.6 * SC * SC; });
+      if (isle.length) { M = M.filter(r => !isle.includes(r)); A = slim(union(A.concat(isle))); } }
     let SA = slim(inter(union(A.concat(M)), disc)), LOT = [];
     // parking lots (lots.js): one paved surface, so its lanes have no kerbs of their own. A strip of ground stays between a
     // lot and the street, except where a lane goes through and where the stalls lie along the street itself
