@@ -44,7 +44,8 @@ const S = {
 };
 const onRoad = () => S.nav || S.free; // the driving camera is on: a trip, or free mode
 const onTrain = () => !!window.gpsTrain?.aboard(); // on board a train now: Train mode, or the train part of a trip (train.js)
-const smooth = () => S.mode === 'car' || onTrain(); // moved every picture between two GPS fixes: the car, and the train on its track
+const depot = () => window.gpsDepot?.at() || null; // Train and Plane mode before a trip: the train waits at a station, the plane at an airport (depot.js)
+const smooth = () => S.mode === 'car' || onTrain() || !!depot(); // moved every picture between two GPS fixes: the car, and the train on its track
 const bySched = () => S.mode === 'transit' || S.mode === 'train'; // trips made of timetables
 window.gpsSmooth = smooth;
 const view = store.get('view', { center: [-79.3832, 43.6532], zoom: 12, pitch: 50, bearing: 0 });
@@ -518,12 +519,12 @@ let car3d = null;
 // the 3D figure that moves for you: your car, or a walking person on foot and on transit (until you board)
 const riding = () => bySched() && !!window.gpsModes?.riding?.();
 const asTrain = () => !!window.gpsTrain?.isTrain(); // the marker is a train
-const use3d = () => car3d && (S.mode === 'car' ? S.vehicle !== 'dot' : S.mode === 'foot' || S.mode === 'plane' || asTrain() || (bySched() && !riding()));
-const kind3d = () => (S.mode === 'car' ? use3dKind() : S.mode === 'plane' ? 'plane' : asTrain() ? 'train' : 'walker');
+const use3d = () => car3d && (S.mode === 'car' ? S.vehicle !== 'dot' : S.mode === 'foot' || (S.mode === 'plane' && onRoad()) || asTrain() || (bySched() && !riding()));
+const kind3d = () => (S.mode === 'car' ? use3dKind() : S.mode === 'plane' && onRoad() ? 'plane' : asTrain() ? 'train' : 'walker');
 const meEl = document.createElement('div'); meEl.className = 'me';
 function drawMe() {
   // walking and transit: the classic blue dot with a heading cone; bike and plane: their own top-down icon
-  const k = S.mode === 'car' ? S.vehicle : S.mode === 'bike' ? 'bike' : S.mode === 'plane' ? 'plane' : asTrain() ? 'train' : riding() ? window.gpsModes.riding() : 'walker';
+  const k = S.mode === 'car' ? S.vehicle : S.mode === 'bike' ? 'bike' : S.mode === 'plane' && onRoad() ? 'plane' : asTrain() ? 'train' : riding() ? window.gpsModes.riding() : 'walker';
   // (modes.js loads after this file: until then a walker or bus has no drawing yet, so show the dot, never crash)
   const art = k === 'dot' || use3d() ? '' : window.gpsModeIcon?.(k) || (VEH[FLAT[k] || k] ? vehicleSVG(FLAT[k] || k) : '');
   const flat = k === 'dot' || (!art && !use3d()) ? '<b></b><i></i>' : art ? `<u>${art}</u>` : '';
@@ -538,7 +539,7 @@ window.gpsDrawMe = () => { drawMe(); updateHeadingMarker(); };
 function sync3d() {
   if (!car3d) return;
   car3d.setSpeed?.(S.pos?.spd);
-  if (use3d() && S.pos) { if (gliding()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg); else car3d.setPose(S.pos.lng, S.pos.lat, S.heading ?? 0); } else car3d.hide();
+  if (use3d() && S.pos && !depot()?.wait) { if (gliding()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg); else car3d.setPose(S.pos.lng, S.pos.lat, S.heading ?? 0); } else car3d.hide();
 }
 function drawPicker() {
   $('vehGrid').innerHTML = PICK.map(([k, label]) => `<button data-v="${k}" aria-pressed="${k === S.vehicle}" title="${label}">${k === 'dot' ? '<span class="dotprev"></span>' : `<img src="models/thumbs/${k}.png" alt="" loading="lazy">`}<small>${label}</small></button>`).join('');
@@ -802,7 +803,7 @@ function onPos(p) {
   S.pos = { lng: at.lng, lat: at.lat, acc: spot ? SPOT_ACC : c.accuracy, pinned: !!spot, alt: c.altitude, altAcc: c.altitudeAccuracy, spd: c.speed, hdg: c.heading, t: p.timestamp };
   S.fixAt = performance.now(); hereTick();
   if (c.heading != null && !Number.isNaN(c.heading) && (c.speed || 0) > 1) { S.heading = c.heading; S.movedOnce = true; }
-  const seen = [S.pos.lng, S.pos.lat]; snapPos(); if (onTrain()) onRails(seen);
+  const seen = [S.pos.lng, S.pos.lat]; snapPos(); if (window.gpsDepot?.fix(seen)) S.freeLn = null; else if (onTrain()) onRails(seen);
   meMarker.setLngLat(gliding() ? GL.disp : [S.pos.lng, S.pos.lat]).addTo(map);
   updateHeadingMarker();
   if (!gliding()) drawAccuracy(); // on a drive the gliding car draws its own ring
@@ -1245,7 +1246,7 @@ $('gpsHead').addEventListener('click', () => { if (SIDE.matches) document.body.c
 function followCam() {
   if (!S.pos || LOOK.held) return;
   if (onRoad() && smooth() && (S.free || S.heading != null)) {
-    GL.zoom = (onTrain() ? Math.max(16.6, Math.min(18.5, 18.5 - (S.pos.spd || 0) / 22)) : Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16))) - sideZoom();
+    GL.zoom = depot() ? (S.mode === 'plane' ? 17.4 : 17.9) : (onTrain() ? Math.max(16.6, Math.min(18.5, 18.5 - (S.pos.spd || 0) / 22)) : Math.max(17, Math.min(18.8, 18.8 - (S.pos.spd || 0) / 16))) - sideZoom();
     return;
   }
   const opts = { center: [S.pos.lng, S.pos.lat], duration: 900, essential: true };
@@ -1280,6 +1281,7 @@ function predicted(now) {
   const v = S.pos.spd || 0, late = Math.max(0, (now - (S.fixAt || now)) / 1000);
   // a fix that is late: keep rolling up to 6 s, but never near a turn (after that the signal counts as lost, see LOST)
   const dt = Math.min(late > 1.5 && S.nav && S.snapped && S.route && !S.offCount && S.stepIdx < S.route.steps.length && gpsToTurn(S.route, S.stepIdx) > v * 6 + 70 ? 6 : 1.5, late);
+  const wait = depot(); if (wait) return { pt: wait.pt, brg: wait.brg, on: null, park: true, wait: wait.wait };
   if (onTrain()) return window.gpsFree?.ahead(v, Math.min(TRAIN_ROLL, late), pt => pt) || { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: null };
   if (S.free && !S.nav) return window.gpsFree?.ahead(v, dt, (pt, brg, off) => keepRight(pt, brg, off)) || { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: null };
   if (!S.snapped || !S.snapPt || !S.route || v < 0.7) return { pt: [S.pos.lng, S.pos.lat], brg: S.heading, on: S.snapped && S.snapPt ? S.snapPt : null, i: S.routeIdx };
@@ -1313,7 +1315,7 @@ function routeBrg(now) {
 }
 function glide(now) {
   sideLens();
-  if (!(onRoad() && smooth() && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; GL.sent = null; GL.ring = null; car3d?.setSignal?.(''); setTimeout(() => requestAnimationFrame(glide), 150); return; }
+  if (!(onRoad() && smooth() && S.pos)) { GL.disp = null; GL.z = null; GL.p = null; GL.hdgOk = false; GL.rb = null; GL.sent = null; GL.ring = null; meEl.style.visibility = ''; car3d?.setSignal?.(''); setTimeout(() => requestAnimationFrame(glide), 150); return; }
   requestAnimationFrame(glide);
   // slower devices: a steady 30 (or 20) pictures a second leaves room for taps, GPS and the voice
   const gap = window.gpsPerf?.gap || 0; if (gap && now - GL.last < gap - 6) return;
@@ -1326,7 +1328,8 @@ function glide(now) {
   // and never faster than 75°/s. Standing still (or before the first move) they face along the route instead.
   const v = S.pos.spd || 0;
   let want = null;
-  if (v >= 1.5 && pr.brg != null) { want = pr.look ?? pr.brg; GL.hdgOk = true;
+  if (pr.park) want = pr.brg;
+  else if (v >= 1.5 && pr.brg != null) { want = pr.look ?? pr.brg; GL.hdgOk = true;
     // never turned more than 45° away from the way the GPS says you move: driving past a turn must not swing the car into it
     const cs = v > 3 && !S.pos.est ? course() : null, e = cs == null ? 0 : ((want - cs + 540) % 360) - 180; if (Math.abs(e) > 45) want = (cs + Math.sign(e) * 45 + 360) % 360; }
   else if (!GL.hdgOk) want = routeBrg(now); // not moved yet: face the way the route goes
@@ -1344,10 +1347,11 @@ function glide(now) {
     const ln = S.route?.lane, still = v < 0.3 && ln && GL.trimmed === ln && gDist(GL.trimPt, pr.pt) < 0.3; if (!still) { GL.trimmed = ln; GL.trimPt = pr.pt.slice(); } // waiting at a light: nothing to redraw, unless the lanes were worked out just now
     if (pr.on && S.route && !still) setRouteData({ type: 'LineString', coordinates: routeFrom(pr.pt, pr.i) });
     // while driving the accuracy ring only shows when the fix is poor (it hid the road around the car)
-    const src = map.getSource('acc'), ring = (S.pos.acc || 0) > 30; if (src && (ring || GL.ring !== false)) src.setData({ type: 'FeatureCollection', features: ring ? [circle(GL.disp[0], GL.disp[1], S.pos.acc)] : [] });
+    const src = map.getSource('acc'), ring = (S.pos.acc || 0) > 30; if (src && (ring || GL.ring !== false)) src.setData({ type: 'FeatureCollection', features: ring ? [circle(pr.park ? S.pos.lng : GL.disp[0], pr.park ? S.pos.lat : GL.disp[1], S.pos.acc)] : [] });
     GL.ring = ring;
   }
-  if (car3d && use3d()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg, true);
+  meEl.style.visibility = pr.park ? 'hidden' : ''; // waiting at a station: the blue dot is you (depot.js)
+  if (car3d && pr.wait) car3d.hide(); else if (car3d && use3d()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg, true);
   if (S.follow && !LOOK.held) {
     GL.z = GL.z == null ? map.getZoom() : GL.z + (GL.zoom - GL.z) * (1 - Math.exp(-dt / 1.2));
     // chase camera: locked behind the car (heading up), or north up when chosen with the compass button
@@ -1947,12 +1951,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && (o
 setInterval(() => { if (onRoad() || (S.pos?.spd || 0) > 3) keepAwake(); }, 10000);
 /* Free mode (freedrive.js): the same camera and road as a trip, with no route. */
 window.gpsFreeCam = on => {
-  if (on === S.free || (on && S.nav)) return;
+  if (on === S.free || (on && S.nav)) return; const away = !on && depot();
   S.free = on; followCam.q = null; S.freeLn = null; document.body.classList.toggle('free', on); document.body.classList.toggle('hudOn', on);
   applyTerrain(); try { map.setProjection({ type: on ? 'mercator' : 'globe' }); } catch {}
-  $('hud').hidden = !on; $('hud').classList.remove('looking');
+  $('hud').hidden = !on; $('hud').classList.remove('looking'); drawMe(); updateHeadingMarker();
   if (on) { if (!S.pos) startLocation(); keepAwake(); setFollow(true); if (S.pos) followCam(); return; }
   LOOK.free = false; LOOK.back = null; try { S.wake?.release(); } catch {} S.wake = null;
+  if (away && S.pos) map.jumpTo({ center: [S.pos.lng, S.pos.lat], zoom: 16.5 }); // back from the station (depot.js) to you
   map.easeTo({ pitch: 50, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 };
 function stopNav() {
@@ -2012,10 +2017,11 @@ function arrivedCheck(me, r) {
   const still = (now - (S.parkT || now)) / 1000;
   const offRoad = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates) > Math.max(15, Math.min(S.pos.acc || 0, 40));
   const timed = !bySched() && S.mode !== 'plane';
-  const done = dD < 30 || timed && ((dD < 150 && still >= 30 && offRoad) || (dD < 120 && still >= 90) || (dD < 300 && still >= 180));
+  const end = r.dest.hub && r.geometry.coordinates[r.geometry.coordinates.length - 1]; // a station or an airport is big: the end of the road is its door (depot.js)
+  const done = dD < 30 || (end && !(spd > 4) && hav(me, end) < 40) || timed && ((dD < 150 && still >= 30 && offRoad) || (dD < 120 && still >= 90) || (dD < 300 && still >= 180));
   if (!done) return false;
   const door = !r.trip && window.gpsHouses?.arriveText(), t = (window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived') + (door ? '. ' + door : ''); say(door && toldTurn(r.steps.at(-1).maneuver.location)?.now ? t.slice(0, t.length - door.length - 2) : t); toast(t, door ? 8000 : 5000); // the house was named a moment ago
-  S.parkAt = null; endRoute(); window.gpsParking?.arrived(r.dest); return true;
+  S.parkAt = null; endRoute(); window.gpsParking?.arrived(r.dest); window.gpsDepot?.arrived(r.dest); return true;
 }
 /* Always ready before you need it: besides the route, the app keeps the other routes it found (up to 2) and,
    when a turn comes up, plans the trip as if you drove straight past it. Miss the turn or take another road that

@@ -461,7 +461,7 @@ async function tripTime(from, t, how) {
   return await Promise.race([best, new Promise(r => setTimeout(r, 8000))]).catch(() => null) || plain();
 }
 async function suggest() {
-  if (smartDone || !P.prefs.smart || !S.pos || !parked()) return;
+  if (smartDone || !P.prefs.smart || !S.pos || !parked() || window.gpsParking?.back()) return; // the car is parked elsewhere: that way is offered first
   smartDone = true;
   const m = me(), d = new Date(), h = d.getHours(), weekday = d.getDay() % 6 !== 0, far = p => p && hav(m, ll(p)) > 500;
   const H = home(), W = one('work'), Sc = one('school');

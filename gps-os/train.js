@@ -18,7 +18,7 @@ const mins = s => s < 3570 ? Math.max(1, Math.round(s / 60)) + ' min' : Math.flo
 /* ---------- reading one map piece: railway lines and stations only ---------- */
 const Z = 12, N2 = 2 ** Z;
 function read(b, tx, ty) {
-  let p = 0; const lines = [], stops = [], td = new TextDecoder();
+  let p = 0; const lines = [], stops = [], runs = [], td = new TextDecoder();
   const vi = () => { let v = 0, m = 1, c; do { c = b[p++]; v += (c & 127) * m; m *= 128; } while (c >= 128); return v; };
   const fields = (end, fn) => { while (p < end) { const t = vi(), w = t & 7, s = p; fn(t >> 3, w); if (p === s) { if (w === 0) vi(); else if (w === 1) p += 8; else if (w === 2) { const l = vi(); p += l; } else p += 4; } } };
   const span = () => { const l = vi(), s = p; p += l; return [s, p]; }, str = () => { const [s, e] = span(); return td.decode(b.subarray(s, e)); }, zz = n => (n >>> 1) ^ -(n & 1);
@@ -26,24 +26,25 @@ function read(b, tx, ty) {
     if (f !== 3 || w !== 2) return;
     const [ls, le] = span(); p = ls; let name = '', ext = 4096; const keys = [], vals = [], feats = [];
     fields(le, g => {
-      if (g === 1) { name = str(); if (name !== 'transportation' && name !== 'poi') p = le; }
+      if (g === 1) { name = str(); if (!/^(transportation|poi|aeroway)$/.test(name)) p = le; }
       else if (g === 3) keys.push(str()); else if (g === 5) ext = vi(); else if (g === 2) feats.push(span());
       else if (g === 4) { const [s, e] = span(); p = s; let v = null; fields(e, h => { if (h === 1) v = str(); else if (h === 4 || h === 5) v = vi(); else if (h === 6) v = zz(vi()); else if (h === 7) v = vi(); }); vals.push(v); p = e; }
     });
-    p = le; if (name !== 'transportation' && name !== 'poi') return;
+    p = le; if (!/^(transportation|poi|aeroway)$/.test(name)) return;
     const at = (x, y) => [(tx + x / ext) / N2 * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + y / ext) / N2))) * 180 / Math.PI];
     for (const [fs, fe] of feats) {
-      p = fs; const t = {}; let geo = null;
-      fields(fe, g => { if (g === 2) { const [s, e] = span(); p = s; while (p < e) { const k = vi(), v = vi(); t[keys[k]] = vals[v]; } } else if (g === 4) geo = span(); });
-      const rail = name === 'transportation'; if (!geo || (rail ? t.class !== 'rail' : t.class !== 'railway' || !/^(station|halt)$/.test(t.subclass || ''))) { p = fe; continue; }
+      p = fs; const t = {}; let geo = null, type = 0;
+      fields(fe, g => { if (g === 2) { const [s, e] = span(); p = s; while (p < e) { const k = vi(), v = vi(); t[keys[k]] = vals[v]; } } else if (g === 3) type = vi(); else if (g === 4) geo = span(); });
+      const rail = name === 'transportation', air = name === 'aeroway'; if (!geo || (air ? t.class !== 'runway' || type !== 2 : rail ? t.class !== 'rail' : t.class !== 'railway' || !/^(station|halt)$/.test(t.subclass || ''))) { p = fe; continue; }
       p = geo[0]; let x = 0, y = 0, l = null; const parts = [];
       while (p < geo[1]) { const c = vi(), id = c & 7; if (id === 7) continue; for (let i = c >> 3; i > 0; i--) { x += zz(vi()); y += zz(vi()); if (id === 1) parts.push(l = []); l.push(at(x, y)); } }
       p = fe;
+      if (air) { for (const c of parts) if (c.length > 1 && dist(c[0], c[c.length - 1]) > 300) runs.push(c); continue; }
       if (!rail) { const n = L(t.name || t['name:latin'], t['name:fr'] || t.name || t['name:latin']); if (n && parts[0]) stops.push({ n, at: parts[0][0] }); continue; }
       for (const c of parts) if (c.length > 1) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of c) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); } lines.push({ c, b: [x0, y0, x1, y1], pr: t }); }
     }
   });
-  return { lines, stops };
+  return { lines, stops, runs };
 }
 const T = new Map(); // "x/y" -> { lines, stops } | { wait } | { bad, t }
 const tileOf = p => [Math.floor((p[0] + 180) / 360 * N2), Math.floor((1 - Math.asinh(Math.tan(p[1] * Math.PI / 180)) / Math.PI) / 2 * N2)];
@@ -245,9 +246,42 @@ function otherPose(Q, d, cars) {
   try { Q.s = Math.min(Q.cum[Q.cum.length - 1], Q.cum[Q.nb] + d); const h = put(Q.s, Q.nb); Q.i = h.i; const at = pose(h.pt[0], h.pt[1], h.brg, cars); return { pt: h.pt, brg: h.brg, at, low: hidden(h.pt[0], h.pt[1], h.brg, cars, at) }; } finally { P = mine; }
 }
 
+/* ---------- waiting at a station or an airport (depot.js) ---------- */
+const probe = (me, dir) => !!find(me, dir, Math.max(14, Math.min(28, (S.pos.acc || 10) * 1.2))); // narrow: many streets run beside a track
+const bad = at => !!T.get(tileOf(at).join('/'))?.bad;
+let BT = null;
+// the train on the track of a station: 'wait' while the map comes, null when no track is there, else { pt, brg }
+function berth(at) {
+  if (!BT || BT.at !== at || BT.P !== P) {
+    const q = piece(at); if (!q) return bad(at) ? 'bad' : 'wait'; let best = null;
+    for (const l of q.lines) { if (!close(l, at, 260)) continue; const m = near(l.c, at); if (!m || m.d > 260) continue; const s = m.d + (l.pr.service ? 40 : 0); if (!best || s < best.s) best = { s, l, m }; }
+    if (!best) return null; lay(best.l, best.m, 1); BT = { at, P, l: best.l, m: best.m, t: performance.now() };
+  }
+  const a = extend(P.bw, BEHIND), b = extend(P.fw, BEHIND); if (!(a && b) && performance.now() - BT.t < 6000) return 'wait';
+  if (P.fw.len < 180 && P.bw.len > P.fw.len + 100) { lay(BT.l, BT.m, -1); extend(P.bw, BEHIND); extend(P.fw, BEHIND); } // the end of the line: it faces the way out
+  P.s = null; build(); const end = P.cum[P.cum.length - 1]; P.s = Math.max(2, Math.min(end - 4, Math.max(P.cum[P.nb] + 45, Math.min(110, end - 4)))); const r = put(P.s, 0); P.i = r.i; BT.P = P; return r;
+}
+// a station whose tracks run under its own roof or under other buildings: the train comes out into the open, up to 600 m further on
+function outside(len) {
+  if (!P || !P.c.length) return null; const near1 = P.c[P.i], src = Object.keys(map.style?.sourceCaches || map.style?.tileManagers || {}).find(id => /openfreemap\.org\/planet/.test(map.getSource(id)?.tiles?.[0] || '')) || 'openmaptiles', rings = [];
+  for (const f of map.querySourceFeatures(src, { sourceLayer: 'building' })) for (const g of f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : []) {
+    const r = g[0]; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of r) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); } if (dist([Math.max(x0, Math.min(x1, near1[0])), Math.max(y0, Math.min(y1, near1[1]))], near1) < 900) rings.push({ r, x0, y0, x1, y1 }); }
+  const roof = p => rings.some(({ r, x0, y0, x1, y1 }) => { if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) return false; let on = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) on = !on; return on; });
+  const end = P.cum[P.cum.length - 1] - 4, under = new Map(), is = s => { const k = Math.round(s / 6); if (!under.has(k)) under.set(k, roof(put(Math.max(0, k * 6)).pt)); return under.get(k); };
+  for (let s = P.s; s <= Math.min(end, P.s + 600); s += 6) { let hit = false; for (let b = 0; b <= len && !hit; b += 6) hit = is(s - b); if (!hit) { const r = put(s); P.s = s; P.i = r.i; return r; } }
+  return null; // underground, or a hall longer than that: it stays where the station is
+}
+// a plane lined up on the longest runway of an airport
+function runway(at) {
+  const [x, y] = tileOf(at), all = []; let open = 0;
+  for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const p = [(x + dx + 0.5) / N2 * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + dy + 0.5) / N2))) * 180 / Math.PI], q = piece(p); if (!q) { if (!bad(p)) open++; else if (!dx && !dy) return 'bad'; continue; } for (const c of q.runs) if (dist(c[0], at) < 5000) all.push(c); }
+  if (open) return 'wait'; let best = null; for (const c of all) { const len = dist(c[0], c[c.length - 1]); if (!best || len > best.len) best = { len, c }; }
+  if (!best) return null; const a = best.c[0], z = best.c[best.c.length - 1], f = 90 / best.len; return { pt: [a[0] + (z[0] - a[0]) * f, a[1] + (z[1] - a[1]) * f], brg: brgOf(a, z) };
+}
+
 /* ---------- are you on a train now? ---------- */
 const riding = () => S.nav && (S.mode === 'train' || S.mode === 'transit') && window.gpsModes?.riding?.() === 'train';
 const aboard = () => (S.mode === 'train' && S.free && !S.nav) || !!riding();
-const isTrain = () => aboard() || (S.mode === 'train' && !S.nav); // the marker is a train
-window.gpsTrain = { aboard, isTrain, other, otherPose, match, pose, hidden, height, card, next, stations, reset: () => { P = null; avg.v = 0; avg.t = 0; }, hide: () => { box.hidden = true; shown = []; box.textContent = ''; }, get path() { return P; }, get wake() { return wake; }, tiles: T, read };
+const isTrain = () => aboard(); // the marker is a train (before a trip it is you, on foot; depot.js puts the train at its station)
+window.gpsTrain = { aboard, isTrain, other, otherPose, match, probe, berth, outside, runway, pose, hidden, height, card, next, stations, reset: () => { P = null; avg.v = 0; avg.t = 0; }, hide: () => { box.hidden = true; shown = []; box.textContent = ''; }, get path() { return P; }, get wake() { return wake; }, tiles: T, read };
 })();
