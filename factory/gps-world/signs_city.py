@@ -20,6 +20,9 @@ SRC = dict(qc=DQ + 'f4e537c5-0be4-4041-8a4c-8d8c940fa238/resource/79f29915-18df-
            mtl='https://donnees.montreal.ca/api/3/action/datastore_search?resource_id=1f610cd7-c85d-46d8-9c98-86e3f550ee4c&q=ARRET&limit=12000&offset=',
            cal='https://data.calgary.ca/resource/u6ce-yibw.json?blade_type=Stop&$limit=50000',
            ott='https://maps.ottawa.ca/arcgis/rest/services/Intersections/MapServer/0/query?where=CONTROLTYPE+IN+(%274STOP%27,%27TRAFFICSIG%27)&outFields=CONTROLTYPE&outSR=4326&f=geojson&resultRecordCount=1000&resultOffset=')
+# junctions of the Quebec City list that are out of date: every road stops there. Confirmed by a driver who lives with them, and
+# by the slowing down to a stop in both directions in the drive report (Martin, 2026-12-31): Delage / Thibodeau, Delage / Couventines
+ALLWAY = {'108399', '108401'}
 diff = lambda a, b: abs((a - b + 540) % 360 - 180)
 
 def load(url, f):
@@ -154,6 +157,7 @@ def read(city, W):
             t = x['SIGNALISATION']; lots = 'Stationnement' in x['NOM_INTERSECTION']
             # the city's own compass: "est-ouest" streets run at 55 degrees, "sud-nord" at 145 (checked on 5,800 junctions where one road ends, 95 % agree)
             who = 'light' if t.startswith('Signaux') else 'all' if 'toutes les approches' in t else 55 if 'rue est-ouest' in t else 145 if 'rue sud-nord' in t else None
+            if x['ID'] in ALLWAY: who = 'all'
             if who: out.append((float(x['LONGITUDE']), float(x['LATITUDE']), who, lots))
         return by_junction, out
     if city == 'ott':
