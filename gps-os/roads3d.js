@@ -311,10 +311,13 @@ function ENGINE() {
       for (let j = 0; j <= n; j++) { const k = Math.floor((a[0] + (b[0] - a[0]) * j / n) / G) + ':' + Math.floor((a[1] + (b[1] - a[1]) * j / n) / G); if (k !== last) (grid.get(k) || grid.set(k, []).get(k)).push(g); last = k; } } }
     for (const s of S) { if (s.rank >= 5) continue; const l = s.s, n = l.length; if (n < 8) continue;
       const m = new Float64Array(n), h = new Float64Array(n), ok = new Uint8Array(n), pm = new Float64Array(n), pw = new Float64Array(n), kd = new Uint8Array(n), pk = new Float64Array(n); let seen = 0; // pm, pw: the painted middle line (one-way: the middle of the lanes) against the middle of the asphalt, and lane width; pk: how sure it is, 0 to 1; kd: kind of middle line
-      for (let i = 0; i < n; i += 2) { const p = l[i], a = l[Math.max(0, i - 2)], b = l[Math.min(n - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G); let bd = 3, o = null, t = 0, back = false;
-        for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) for (const g of grid.get(x + ':' + y) || []) { if (s.rank < 4 && s.one === g[10] > 0) continue; /* where a street splits into its two directions, each piece takes its own */ const dx = g[1][0] - g[0][0], dy = g[1][1] - g[0][1], cos = (dx * u[0] + dy * u[1]) / (Math.hypot(dx, dy) || 1); if (Math.abs(cos) < 0.9) continue; const pr = proj(p, g[0], g[1]); if (pr.d >= bd) continue; bd = pr.d; o = g; t = Math.max(0, Math.min(1, pr.t)); back = cos < 0; }
+      let turned = 0; // where the two directions of a street come together both lie at the same place: each keeps to the kerbs measured in its own direction
+      for (const pass of s.one ? [0, 1] : [1]) for (let i = 0; i < n; i += pass ? 2 : 6) { const p = l[i], a = l[Math.max(0, i - 2)], b = l[Math.min(n - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G); let bd = 3, o = null, t = 0, back = false;
+        for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) for (const g of grid.get(x + ':' + y) || []) { if (s.rank < 4 && s.one === g[10] > 0) continue; /* where a street splits into its two directions, each piece takes its own */ const dx = g[1][0] - g[0][0], dy = g[1][1] - g[0][1], cos = (dx * u[0] + dy * u[1]) / (Math.hypot(dx, dy) || 1); if (Math.abs(cos) < 0.9 || pass && turned * cos < 0) continue; const pr = proj(p, g[0], g[1]); if (pr.d >= bd) continue; bd = pr.d; o = g; t = Math.max(0, Math.min(1, pr.t)); back = cos < 0; }
+        if (!pass) { if (o && bd < 1.5) turned += back ? -1 : 1; continue; }
         if (!o) continue; let A = o[2] + (o[3] - o[2]) * t, B = o[4] + (o[5] - o[4]) * t; if (back) [A, B] = [B, A]; const e = (o[0][1] + (o[1][1] - o[0][1]) * t - p[1]) * u[0] - (o[0][0] + (o[1][0] - o[0][0]) * t - p[0]) * u[1]; A += e; B -= e; /* the map tile draws the street a little beside the line that was measured from */ const two = o[8] > 2 && o[9] > 2, lw = two ? o[8] + (o[9] - o[8]) * t : o[t < 0.5 ? 8 : 9], mm = (o[8] >= 2 && o[9] >= 2 ? o[6] + (o[7] - o[6]) * t : o[t < 0.5 ? 6 : 7]) * (back ? -1 : 1) + e; for (let j = i; j < Math.min(n, i + 2); j++) { m[j] = (A - B) / 2; h[j] = (A + B) / 2; ok[j] = 1; pw[j] = lw; kd[j] = o[t < 0.5 ? 10 : 11]; pm[j] = lw >= 2 ? mm - (A - B) / 2 : 0; pk[j] = lw >= 2 ? 1 : 0; } seen++; }
       if (seen * 2 < Math.min(20, n * 0.3)) continue;
+      if (n > 40) for (const e of [0, 1]) { const at = j => e ? n - 1 - j : j, r = at(14); if (ok[r]) for (let j = 0; j < 14; j++) { const i = at(j); if (ok[i] && Math.abs(m[i] - m[r]) + Math.abs(h[i] - h[r]) > 1.5) { m[i] = m[r]; h[i] = h[r]; pm[i] = pm[r]; pw[i] = pw[r]; pk[i] = pk[r]; } } } // in the first metres of an exit the kerbs of the road it leaves lie nearer than its own
       // one line, double or dashed, as seen from above: a gap takes the kind of the nearest place, and nothing changes for less than 25 m
       { for (let i = 1; i < n; i++) kd[i] ||= kd[i - 1]; for (let i = n - 2; i >= 0; i--) kd[i] ||= kd[i + 1]; for (let i = 0; i < n;) { let j = i; while (j < n && kd[j] === kd[i]) j++; if (i && j < n && j - i < 25) kd.fill(kd[i - 1], i, j); i = j; } if (kd[0]) s.kind = kd; }
       const base = i => hwAt(s, i), W = Float64Array.from(m, (_, i) => base(i)); // where nothing was measured: as before, reached little by little
@@ -333,12 +336,33 @@ function ENGINE() {
         const v = Array.from(h.slice(r.i0, r.i1 + 1)).sort((a, b) => a - b), w = v[v.length >> 1] * 2 - 0.3; if (w >= q.W) return r;
         const lw = Math.max(q.lw * 0.8, w / q.n), k = lw / q.lw; return { ...r, sp: { ...q, lw, W: q.W * k } }; });
       const low = new Float64Array(n).fill(2.2); if (s.runs) for (const r of s.runs) for (let i = r.i0; i <= r.i1; i++) low[i] = r.sp.unknown ? 2.2 : r.sp.W / 2 + 0.1;
+      for (let i = 1; i < n; i++) low[i] = Math.max(low[i], low[i - 1] - 0.05); for (let i = n - 2; i >= 0; i--) low[i] = Math.max(low[i], low[i + 1] - 0.05); // a new lane opens little by little, some 35 m for each
       const soft = (a, r0) => { const c = [0]; for (let i = 0; i < n; i++) c.push(c[i] + a[i]); return Float64Array.from(a, (_, i) => { const r = Math.min(r0, i, n - 1 - i); return (c[i + r + 1] - c[i - r]) / (2 * r + 1); }); };
       const H = soft(h.map((v, i) => Math.max(v, low[i])), 7), M = soft(m, 9);
       if (s.runs) { const c0 = new Float64Array(n), half = new Float64Array(n); // c0: where the middle line lies among the lanes, half: half of a centre turn lane
         for (const r of s.runs) { const q = r.sp; if (q.odd || q.single || q.one) continue; for (let i = r.i0; i <= r.i1; i++) { half[i] = q.m * q.lw / 2; c0[i] = q.W / 2 - q.b * q.lw - half[i]; } }
         const O = soft(c0.map((v, i) => m[i] + v + (pm[i] - v) * pk[i]), 6).map((v, i) => v - M[i]), /* the line itself is smoothed, not its distance from an edge that jumps */ C = soft(c0, 10), K = soft(half, 10); s.off = O.map((v, i) => v - C[i]); const r0 = s.ramp4 ? s.ramp4(c0) : c0, r1 = s.ramp4 ? soft(s.ramp4(half), 10) : K, Q = s.ramp4 ? soft(r0.map((v, i) => m[i] + v + (pm[i] - v) * pk[i]), 6).map((v, i) => v - M[i]) : O; s.mid = Q.map((v, i) => v + r1[i]); s.mid2 = Q.map((v, i) => v - r1[i]); }
-      s.hw = Math.min(...H); s.w = s.hw * 2; s.ex = Array.from(H, v => v - s.hw); s.away = [l[0], l[n - 1]]; s.s = s.sm = along(l, M); s.bb = bbox(s.s); s.real = true; }
+      s.hw = Math.min(...H); s.w = s.hw * 2; s.ex = Array.from(H, v => v - s.hw); s.away = [l[0], l[n - 1]]; s.s = s.sm = along(l, M, 0, n - 1, 3); s.bb = bbox(s.s); s.real = true; }
+  }
+  /* Where a street goes on as another stretch (another number of lanes, or it splits into its two directions) both kerbs go on
+     without a step: the measured side stays, the other one comes over to it little by little. */
+  function meet(S, bridges) {
+    const N = new Map(), key = p => Math.round(p[0]) + ':' + Math.round(p[1]), todo = new Map();
+    for (const s of S) { const n = s.s.length; if (s.rank >= 5 || s.ramp || n < 12) continue; const o = s.away || [s.s[0], s.s[n - 1]];
+      for (const e of [0, 1]) { const i = e ? n - 1 : 0, p = o[e], q = s.s[e ? Math.max(0, n - 13) : Math.min(n - 1, 12)], r = s.s[i], L = Math.hypot(q[0] - r[0], q[1] - r[1]) || 1, u = [(q[0] - r[0]) / L, (q[1] - r[1]) / L], m = (r[0] - p[0]) * -u[1] + (r[1] - p[1]) * u[0], h = hwAt(s, i); // walking away from the node: kerb on the left, kerb on the right
+        const a = { s, e, u, p, l: m + h, r: m - h, fix: bridges.some(b => Math.hypot(b[0] - p[0], b[1] - p[1]) < 1.5) }; (N.get(key(p)) || N.set(key(p), []).get(key(p))).push(a); } }
+    const add = (a, side, d) => { const t = todo.get(a.s) || todo.set(a.s, []).get(a.s); let v = t.find(v => v.e === a.e); if (!v) t.push(v = { e: a.e, l: 0, r: 0 }); v[side] += d; };
+    // a's left kerb is b's right kerb
+    const one = (a, sa, b, sb) => { const d = -b[sb] - a[sa]; if (Math.abs(d) <= 7 && !(a.fix && b.fix)) for (const [x, y] of [[a.s, b.s], [b.s, a.s]]) (x.met = x.met || new Set()).add(y); if (Math.abs(d) < 0.15 || Math.abs(d) > 7 || a.fix && b.fix) return; const k = a.fix ? 0 : b.fix ? 1 : a.s.real && !b.s.real ? 0 : b.s.real && !a.s.real ? 1 : 0.5; if (k) add(a, sa, d * k); if (k < 1) add(b, sb, d * (k - 1)); };
+    for (const q of N.values()) { if (q.length < 2) continue; const done = new Set(), back = (a, b) => a.u[0] * b.u[0] + a.u[1] * b.u[1];
+      for (const t of q) { if (t.s.one || done.has(t)) continue; const o = q.filter(b => b.s.one && b.s.cls === t.s.cls && back(t, b) < -0.93); if (o.length !== 2) continue; // splits into its two directions
+        const x = o[0].u[0] * o[1].u[1] - o[0].u[1] * o[1].u[0] > 0 ? [o[1], o[0]] : o; done.add(t); o.forEach(b => done.add(b)); one(t, 'l', x[1], 'r'); one(t, 'r', x[0], 'l'); }
+      for (const a of q) { if (done.has(a)) continue; const o = q.filter(b => b !== a && !done.has(b) && b.s !== a.s && b.s.cls === a.s.cls && b.s.one === a.s.one && back(a, b) < -0.95); if (o.length !== 1) continue; const b = o[0]; done.add(a); done.add(b); one(a, 'l', b, 'r'); one(a, 'r', b, 'l'); } }
+    for (const [s, t] of todo) { const n = s.s.length, dm = new Float64Array(n), H = Float64Array.from(dm, (_, i) => hwAt(s, i)), two = t.length > 1; let low = 1e9;
+      for (const { e, l, r } of t) { const big = Math.max(Math.abs(l), Math.abs(r)), D = Math.min(two ? (n - 1) / 2 : n - 1, Math.max(25, Math.min(120, big * 25)));
+        for (let j = 0; j < D; j++) { const i = e ? n - 1 - j : j, x = 1 - j / D, k = x * x * (3 - 2 * x); dm[i] += (l + r) / 2 * k * (e ? -1 : 1); H[i] += (l - r) / 2 * k; } }
+      for (let i = 0; i < n; i++) { H[i] = Math.max(H[i], 2.2); low = Math.min(low, H[i]); }
+      s.away = s.away || [s.s[0], s.s[n - 1]]; s.hw = low; s.w = low * 2; s.ex = Array.from(H, v => v - low); s.s = s.sm = along(s.s, dm); s.bb = bbox(s.s); }
   }
   /* The two directions of a street are often drawn closer together than their lanes are wide: both roads lay on top of
      each other and four lanes looked like two. Each direction moves to its own side until the lanes fit; lanes.js moves
@@ -380,7 +404,7 @@ function ENGINE() {
       s.strip = union(s.strip.concat(more)); }
   }
   // a line beside the road at its own distance at every point (left positive)
-  const along = (l, d, i0 = 0, i1 = l.length - 1) => { const o = []; for (let i = i0; i <= i1; i++) { const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, r = typeof d === 'number' ? d : d[i]; o.push([l[i][0] - dy / L * r, l[i][1] + dx / L * r]); } return o; };
+  const along = (l, d, i0 = 0, i1 = l.length - 1, w = 1) => { const o = []; /* w: how far the direction is looked at, 3 m as when the kerbs were measured */ for (let i = i0; i <= i1; i++) { const a = l[Math.max(0, i - w)], b = l[Math.min(l.length - 1, i + w)], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, r = typeof d === 'number' ? d : d[i]; o.push([l[i][0] - dy / L * r, l[i][1] + dx / L * r]); } return o; };
   // painted turn arrows [metres ahead, metres right], in one 3.5 m lane; a lane can have several
   const ARROWS = (() => {
     const flipS = a => a.map(([f, r]) => [f, -r]).reverse(), up = [[0, -.2], [3.7, -.2], [3.7, -.62], [5.8, 0], [3.7, .62], [3.7, .2], [0, .2]];
@@ -1018,7 +1042,7 @@ function ENGINE() {
           const ring = offset(seg, -side * (Th - 0.1)).concat(offset(seg, -side * (Th + sh * 2 + 2)).reverse());
           s.strip = diff(s.strip, union([P(ring)])); }
       } else for (const a of ends) for (const b of ends) { // a wider road a carrying on as a narrower road b
-        if (a.s === b.s) continue;
+        if (a.s === b.s || a.s.met && a.s.met.has(b.s)) continue; // their kerbs already go on without a step
         // a street that splits into its two directions: each direction starts beside the middle, only the outer kerbs have to meet
         const split = LG && a.s.one !== b.s.one && ends.filter(e => e.s.one && !e.s.ramp && e.s.known).length === 2 && ends.filter(e => !e.s.one).length === 1; if (split && a.s.one) continue;
         const e0 = split && (b.end > 0 ? b.s.s[0] : b.s.s[b.s.s.length - 1]), t0 = split && (a.end > 0 ? a.s.s[0] : a.s.s[a.s.s.length - 1]), aside = split ? Math.hypot(e0[0] - t0[0], e0[1] - t0[1]) : 0;
@@ -1055,6 +1079,7 @@ function ENGINE() {
     const X = (s, c, u) => S.find(t => t !== s && t.rank < 5 && c[0] > t.bb[0] - 14 && c[0] < t.bb[2] + 14 && c[1] > t.bb[1] - 14 && c[1] < t.bb[3] + 14 && t.sm.some((b, i) => { if (!i) return false; const a = t.sm[i - 1], ex = b[0] - a[0], ey = b[1] - a[1]; return Math.abs(ex * u[1] - ey * u[0]) > 0.5 * Math.hypot(ex, ey) && proj(c, a, b).d < 14; }));
     S.forEach(s => profile(s, X));
     if (LG) real(S, msg.kerbs, col.br.flatMap(b => [b.a, b.b]), D.ground);
+    if (LG && msg.kerbs && msg.kerbs.length) meet(S, col.br.flatMap(b => [b.a, b.b]));
     if (msg.quiet) for (const s of S) if (s.cls === 'minor' && s.runs) s.runs = s.runs.map(r => !r.sp.one && r.sp.n <= 2 && !r.sp.bare && !(s.real && r.sp.lw && r.sp.seen) ? { ...r, sp: { ...r.sp, bare: true } } : r); // small streets have no centre line in a measured city unless one was seen
     if (LG) apart(S, col.br.filter(b => b.one).flatMap(b => [b.a, b.b]));
     S.forEach(s => {
