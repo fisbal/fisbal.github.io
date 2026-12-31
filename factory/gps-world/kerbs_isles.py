@@ -2,7 +2,7 @@
 starts, ends and opens. Seen in the same laser survey as kerbs.py: between the two lines of a divided street, the ground that
 sends back clearly more light than the asphalt of its own lanes. Writes
 gps-os/world/city/<id>.isles.json: [green 1/0, lng, lat of the first point in 1/1000000 degree, then the steps to the next ones]."""
-import json, numpy as np, shapely
+import pickle, json, numpy as np, shapely
 from concurrent.futures import ProcessPoolExecutor
 from scipy import ndimage as ni
 import kerbs_lines
@@ -25,7 +25,8 @@ def look(a): # one stretch, laid out straight: along the street in rows, across 
         k = lab == z; r = float(np.median((l / base)[k]))
         if r < 2.2: b[k] = solid(k & (l < base * r * 1.35))[k]
     line = np.ones((121, 1), bool); far = ni.binary_closing(np.pad(b, ((61, 61), (0, 0))), line)[61:-61] # a strip goes on under a tree, and where it is only a little brighter than the street, up to 30 m; not over clear asphalt
-    b |= solid(far & m & (blind | (l > base * 1.2 + 2))); lab, n = ni.label(ni.binary_closing(np.pad(b, 7), np.ones((13, 1), bool))[7:-7])
+    e = ni.gaussian_filter(b.astype('f4'), (60, 8)); own = np.where(e > 1e-4, ni.gaussian_filter(np.where(b, l, 0), (60, 8)) / np.maximum(e, 1e-6), base * 1.45)
+    b |= solid(far & m & (blind | (l > np.maximum(base * 1.2 + 2, base + .4 * (own - base))))); lab, n = ni.label(ni.binary_closing(np.pad(b, 7), np.ones((13, 1), bool))[7:-7, 7:-7])
     for z, q in enumerate(ni.find_objects(lab), 1):
         k = lab[q] == z; long = k.any(1).sum() / 4; big = k.sum() / 16
         if big < 7 or long < 5.5: continue
@@ -43,14 +44,17 @@ def run(G, C, one, folder, box=None): # one(line, metres along it)
     with ProcessPoolExecutor(4, initializer=kerbs_lines.start, initargs=(folder,)) as ex: R = [r for q in ex.map(look, J, chunksize=8) for r in q]
     print(len(J), 'stretches of divided street,', len(R), 'middle strips seen'); g = np.array([q for q, _ in R]); s = np.array([q for _, q in R]); u = [q for q in shapely.get_parts(shapely.union_all(g).buffer(.5).buffer(-.5)) if q.geom_type == 'Polygon']; t = shapely.STRtree(g)
     return [(shapely.simplify(shapely.Polygon(q.exterior), .15), float(np.max(s[t.query(q, predicate='intersects')]))) for q in u]
-def save(R, T, f): # brighter than 1.7 times the asphalt = grass, below = concrete (looked at from above, 16 places of every brightness); a very thin one is concrete
+def save(R, T, f, keep=None): # brighter than 1.75 times the asphalt = grass, below = concrete (looked at from above, 20 places of every brightness); a very thin one is concrete
+    if keep: pickle.dump([(T.transform(*q.representative_point().coords[0], direction='INVERSE'), l, 2 * q.area / q.length, q.area) for q, l in R], open(keep, 'wb'))
     o = []
     for q, l in R:
         r = q.exterior; n = max(12, int(r.length / .5)); c = shapely.get_coordinates(shapely.line_interpolate_point(r, np.arange(n) * r.length / n)); g = shapely.Polygon(ni.gaussian_filter1d(c, 1.2, axis=0, mode='wrap')) # an even kerb
         if g.geom_type == 'Polygon' and g.area > 5: q = shapely.simplify(g, .08)
-        c = np.round(np.c_[T.transform(*shapely.get_coordinates(q)[:-1].T, direction='INVERSE')] * 1e6).astype(int); o.append([int(l >= 1.68 and 2 * q.area / q.length > 1.4), *map(int, c[0]), *map(int, np.diff(c, axis=0).ravel())])
+        green = int(l >= 1.75 and 2 * q.area / q.length > 1.4)
+        if not green and q.length < 23: continue # a short pale spot alone on the asphalt: an arrow or a patch, not a strip
+        c = np.round(np.c_[T.transform(*shapely.get_coordinates(q)[:-1].T, direction='INVERSE')] * 1e6).astype(int); o.append([green, *map(int, c[0]), *map(int, np.diff(c, axis=0).ravel())])
     json.dump(o, open(f, 'w'), separators=(',', ':')); print(len(o), 'middle strips,', sum(q[0] for q in o), 'with grass')
 if __name__ == '__main__': # python3 kerbs_isles.py <work folder> <city> <EPSG of the survey>, after kerbs_pack.py
     import os, sys, kerbs_pack as K
     out, name, epsg = sys.argv[1], sys.argv[2], int(sys.argv[3]); G, s, T = K.load(out, name, epsg); W = {id(g): w for g, w in zip(G, K.oneway(out, name, s))}
-    save(run(G, s['class'], lambda L, d: W[id(L)], f'{out}/{name}-kerbs'), T, os.path.join(os.path.dirname(os.path.abspath(__file__)), f'../../gps-os/world/city/{name}.isles.json'))
+    save(run(G, s['class'], lambda L, d: W[id(L)], f'{out}/{name}-kerbs'), T, os.path.join(os.path.dirname(os.path.abspath(__file__)), f'../../gps-os/world/city/{name}.isles.json'), f'{out}/{name}-isles.pickle')

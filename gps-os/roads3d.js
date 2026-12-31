@@ -1281,8 +1281,14 @@ function ENGINE() {
     // a big street whose two directions touch (no room left for a median) keeps a double yellow line between them
     const inIsle = q => { const p = new C.IntPoint(Math.round(q[0] * SC), Math.round(q[1] * SC)); return ISL.some(r => C.Clipper.PointInPolygon(p, r) !== 0); };
     const wall = []; // ... and a highway has a concrete barrier there
+    const uncrossed = (l, more, self) => { const out = []; let cur = []; // both stop where another street comes across: nothing stands or is painted in the middle of a junction
+      l.forEach((p, i) => { const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G); let hit = false;
+        for (let x = gx - 1; x <= gx + 1 && !hit; x++) for (let y = gy - 1; y <= gy + 1 && !hit; y++) { const c = grid.get(x + ':' + y); if (c) for (let n = 0; n < c.length; n += 2) { const o = S[c[n]], A = o.s[c[n + 1]], B = o.s[c[n + 1] + 1]; if (o === self || o.rank > 4) continue;
+          if (Math.abs((B[0] - A[0]) * (b[0] - a[0]) + (B[1] - A[1]) * (b[1] - a[1])) > 0.8 * L * Math.hypot(B[0] - A[0], B[1] - A[1])) continue; const pr = proj(p, A, B); if (pr.t > -0.5 && pr.t < 1.5 && pr.d < hwAt(o, c[n + 1]) + more) { hit = true; break; } } }
+        if (hit) { if (cur.length) out.push(cur); cur = []; } else cur.push(p); });
+      if (cur.length) out.push(cur); return out; };
     S.forEach((s, si) => {
-      if (!s.one || s.rank >= 5) return; let cur = [], was = null; const flush = () => { if (cur.length > 8) { if (s.rank === 0) wall.push(...keep([cur], s, 3, 9).filter(l => l.length > 12)); /* it stops at a junction: a loose piece of wall stood in the middle of one */ else for (const d of [0.1, -0.1]) yellow.push(offset(cur, d)); } cur = []; };
+      if (!s.one || s.rank >= 5) return; let cur = [], was = null; const flush = () => { if (cur.length > 8) { for (const l of uncrossed(cur, s.rank ? 0.5 : 3, s)) if (s.rank === 0) { if (l.length > 12) wall.push(l); } else if (l.length > 8) for (const d of [0.1, -0.1]) yellow.push(offset(l, d)); } cur = []; };
       s.s.forEach((p, i) => {
         const l = s.s, a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
         let best = null; const gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G);
