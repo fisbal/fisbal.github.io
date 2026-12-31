@@ -243,6 +243,7 @@ function nearAirports(p, n = 4, intl) {
   return M.airports.map(a => { const d = hav([p.lng, p.lat], [a.lng, a.lat]); return { a, d, score: (d + 8e3) * (a.big ? 1 : 2.2) * (intl && !/international|intl/i.test(a.name) ? 1.7 : 1) }; })
     .filter(x => x.d < 400e3).sort((x, y) => x.score - y.score).slice(0, n);
 }
+const airportsNear = async (p, n = 6) => { await airports(); return nearAirports({ lng: p[0], lat: p[1] }, n).map(x => x.a); }; // depot.js
 function arc(a, b, n = 160) {
   const r = Math.PI / 180, la1 = a[1] * r, lo1 = a[0] * r, la2 = b[1] * r, lo2 = b[0] * r;
   const d = 2 * Math.asin(Math.sqrt(Math.sin((la2 - la1) / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin((lo2 - lo1) / 2) ** 2));
@@ -476,7 +477,7 @@ function riding() {
   const k = kindOf(t.legs[s.ride].mode); return ['bus', 'train', 'metro', 'tram', 'ferry'].includes(k) ? k : 'bus';
 }
 let wasRiding = null;
-setInterval(() => { const k = riding() || !!window.gpsTrain?.isTrain(); if (k !== wasRiding) { wasRiding = k; window.gpsDrawMe?.(); } }, 1000);
+setInterval(() => { const k = riding() || !!window.gpsTrain?.isTrain() || (S.mode === 'plane' && (S.nav || S.free)); if (k !== wasRiding) { wasRiding = k; window.gpsDrawMe?.(); } }, 1000);
 function reached(step, d) {
   const r = S.route, t = r?.trip; if (!t || !S.pos) return null;
   const me = [S.pos.lng, S.pos.lat];
@@ -491,5 +492,5 @@ function reached(step, d) {
   return null;
 }
 window.gpsDrawMe?.(); // now that the walker / vehicle drawings exist
-window.gpsModes = { plan, clear, routeShown, reached, riding, tick: () => { /* called each GPS fix; the HUD wrapper does the work */ }, modeChanged };
+window.gpsModes = { airportsNear, plan, clear, routeShown, reached, riding, tick: () => { /* called each GPS fix; the HUD wrapper does the work */ }, modeChanged };
 })();
