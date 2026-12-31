@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GPS OS: shared road speeds and privacy / vitesses partagées et vie privée</title>
+<title>Kelali OS: shared road speeds and privacy / vitesses partagées et vie privée</title>
 <style>:root{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;margin:0}main{max-width:720px;margin:auto;padding:28px 20px 60px}h1{font-size:28px}h2{margin-top:30px}h3{margin:24px 0 6px}li{margin:6px 0}pre{padding:14px;border-radius:10px;background:#8883;overflow:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:7px 8px;border-bottom:1px solid #8886;vertical-align:top}section+section{border-top:1px solid #8886;margin-top:44px}.note{padding:12px 14px;border-radius:10px;background:#fb03}</style>
 </head>
 <body>
 <main>
-<h1>GPS OS: shared road speeds</h1>
+<h1>Kelali OS: shared road speeds</h1>
 <p><a href="#en">English</a> · <a href="#fr">Français</a></p>
 
 <section id="en" lang="en">
 <h2>Privacy: sharing road speeds</h2>
-<p class="note"><b>This sharing is not open to everyone.</b> It is being tested on a few phones whose drivers know it and turned it on themselves. No other GPS OS sends road speeds. This page shows what it does there, and what it would do if it opens.</p>
-<p>Drivers who choose it tell each other how fast the roads go. It is off until you turn it on in the settings, and GPS OS works the same without it.</p>
+<p class="note"><b>This sharing is not open to everyone.</b> It is being tested on a few phones whose drivers know it and turned it on themselves. No other Kelali OS sends road speeds. This page shows what it does there, and what it would do if it opens.</p>
+<p>Drivers who choose it tell each other how fast the roads go. It is off until you turn it on in the settings, and Kelali OS works the same without it.</p>
 <h3>Exactly what is sent</h3>
 <p>One small note for about each 400 metres of road, for example:</p>
 <pre>{"v":1,"p":[-71.2437,46.8012],"d":90,"s":45,"t":29870150}</pre>
@@ -37,7 +37,7 @@
 <ul>
 <li>It stays in the memory of the server for 30 minutes, then it is gone. It is not written on a disk.</li>
 <li>Other drivers see a road speed only when at least three notes agree. One note alone is never shown. A note has no owner, so the server cannot tell whether the three come from three cars.</li>
-<li>Your internet address reaches the server's company, as with every website. GPS OS does not read it, keep it or join it to a note.</li>
+<li>Your internet address reaches the server's company, as with every website. Kelali OS does not read it, keep it or join it to a note.</li>
 </ul>
 <h3>Who handles it</h3>
 <p>The server is run by Cloudflare, an American company, so notes may be handled outside Quebec and Canada. Nothing is sold, used for advertising or used to build a profile.</p>
@@ -48,7 +48,7 @@
 <li>If something is wrong, you can complain to the <a href="https://www.cai.gouv.qc.ca/">Commission d'accès à l'information du Québec</a>.</li>
 </ul>
 <h2>Car phone (test)</h2>
-<p class="note"><b>Not open to everyone either.</b> A second phone with GPS OS stays in your own car and tells your other phone where the car is. It is off until you pair the two phones yourself with a code.</p>
+<p class="note"><b>Not open to everyone either.</b> A second phone with Kelali OS stays in your own car and tells your other phone where the car is. It is off until you pair the two phones yourself with a code.</p>
 <ul>
 <li><b>What leaves the phone in the car:</b> its position, speed, how long it has stood still, its battery, and the time. Once a minute while the car stands, every 10 to 20 seconds while it moves.</li>
 <li><b>Who can read it:</b> only a phone that has the code. The position is locked on the phone before it leaves. The server gets unreadable text and a number made from the code; it cannot open it.</li>
@@ -57,13 +57,13 @@
 <li><b>Only for your own car.</b> Tell the people who drive it. Following someone without their knowledge can be a crime.</li>
 </ul>
 <h3>Person in charge of personal information</h3>
-<p>Person in charge of the protection of personal information, GPS OS<br>Write to <a href="mailto:gpsos.app@gmail.com">gpsos.app@gmail.com</a>. You get an answer within 30 days.</p>
+<p>Person in charge of the protection of personal information, Kelali OS (formerly GPS OS)<br>Write to <a href="mailto:gpsos.app@gmail.com">gpsos.app@gmail.com</a>. You get an answer within 30 days.</p>
 </section>
 
 <section id="fr" lang="fr">
 <h2>Vie privée : partager la vitesse des routes</h2>
-<p class="note"><b>Ce partage n’est pas ouvert à tous.</b> Il est à l’essai sur quelques téléphones dont les conducteurs le savent et l’ont activé eux-mêmes. Aucun autre GPS OS n’envoie de vitesses. Cette page montre ce qu’il fait là, et ce qu’il ferait s’il ouvre.</p>
-<p>Les conducteurs qui le choisissent se disent entre eux à quelle vitesse roulent les routes. C’est coupé tant que vous ne l’activez pas dans les réglages, et GPS OS fonctionne pareil sans lui.</p>
+<p class="note"><b>Ce partage n’est pas ouvert à tous.</b> Il est à l’essai sur quelques téléphones dont les conducteurs le savent et l’ont activé eux-mêmes. Aucun autre Kelali OS n’envoie de vitesses. Cette page montre ce qu’il fait là, et ce qu’il ferait s’il ouvre.</p>
+<p>Les conducteurs qui le choisissent se disent entre eux à quelle vitesse roulent les routes. C’est coupé tant que vous ne l’activez pas dans les réglages, et Kelali OS fonctionne pareil sans lui.</p>
 <h3>Exactement ce qui est envoyé</h3>
 <p>Une petite note pour environ chaque 400 mètres de route, par exemple :</p>
 <pre>{"v":1,"p":[-71.2437,46.8012],"d":90,"s":45,"t":29870150}</pre>
@@ -86,7 +86,7 @@
 <ul>
 <li>Elle reste 30 minutes dans la mémoire du serveur, puis elle disparaît. Elle n’est pas écrite sur un disque.</li>
 <li>Les autres conducteurs voient la vitesse d’une route seulement quand au moins trois notes concordent. Une note seule n’est jamais montrée. Une note n’a pas de propriétaire : le serveur ne peut donc pas savoir si les trois viennent de trois autos.</li>
-<li>Votre adresse internet arrive à l’entreprise du serveur, comme pour tout site web. GPS OS ne la lit pas, ne la garde pas et ne la joint pas à une note.</li>
+<li>Votre adresse internet arrive à l’entreprise du serveur, comme pour tout site web. Kelali OS ne la lit pas, ne la garde pas et ne la joint pas à une note.</li>
 </ul>
 <h3>Qui s’en occupe</h3>
 <p>Le serveur est tenu par Cloudflare, une entreprise américaine : les notes peuvent donc être traitées hors du Québec et du Canada. Rien n’est vendu, ni utilisé pour la publicité, ni pour créer un profil.</p>
@@ -97,7 +97,7 @@
 <li>Si quelque chose ne va pas, vous pouvez porter plainte à la <a href="https://www.cai.gouv.qc.ca/">Commission d’accès à l’information du Québec</a>.</li>
 </ul>
 <h2>Téléphone d’auto (essai)</h2>
-<p class="note"><b>Pas ouvert à tous non plus.</b> Un deuxième téléphone avec GPS OS reste dans votre propre auto et dit à votre autre téléphone où elle est. C’est coupé tant que vous ne reliez pas vous-même les deux téléphones avec un code.</p>
+<p class="note"><b>Pas ouvert à tous non plus.</b> Un deuxième téléphone avec Kelali OS reste dans votre propre auto et dit à votre autre téléphone où elle est. C’est coupé tant que vous ne reliez pas vous-même les deux téléphones avec un code.</p>
 <ul>
 <li><b>Ce qui part du téléphone dans l’auto :</b> sa position, sa vitesse, depuis quand il est arrêté, sa batterie et l’heure. Une fois par minute quand l’auto est arrêtée, toutes les 10 à 20 secondes quand elle roule.</li>
 <li><b>Qui peut le lire :</b> seulement un téléphone qui a le code. La position est verrouillée sur le téléphone avant de partir. Le serveur reçoit un texte illisible et un numéro tiré du code ; il ne peut pas l’ouvrir.</li>
@@ -106,7 +106,7 @@
 <li><b>Seulement pour votre propre auto.</b> Dites-le aux personnes qui la conduisent. Suivre quelqu’un à son insu peut être un crime.</li>
 </ul>
 <h3>Personne responsable des renseignements personnels</h3>
-<p>Responsable de la protection des renseignements personnels, GPS OS<br>Écrivez à <a href="mailto:gpsos.app@gmail.com">gpsos.app@gmail.com</a>. Vous recevez une réponse dans les 30 jours.</p>
+<p>Responsable de la protection des renseignements personnels, Kelali OS (anciennement GPS OS)<br>Écrivez à <a href="mailto:gpsos.app@gmail.com">gpsos.app@gmail.com</a>. Vous recevez une réponse dans les 30 jours.</p>
 </section>
 </main>
 </body>

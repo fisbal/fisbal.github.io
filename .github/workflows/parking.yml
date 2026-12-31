@@ -1,7 +1,7 @@
 name: GPS OS parking lists
 
 # Every Monday: reads the Montréal parking signs, prices and hours again (factory/gps-parking/montreal.py) and the parking places, hotels,
-# airports and stations of Canada (places.py), and puts them on the branch "parking", where GPS OS fetches them (gps-os/parking.js).
+# airports and stations of Canada (places.py), the paid parking of seven more cities (cities.py), Toronto's parking by-law (toronto.py), and puts them on the branch "parking", where GPS OS fetches them (gps-os/parking.js).
 # The branch always holds one single commit, so the repository does not grow, and main is never touched. Never merge or delete that branch.
 # When a source does not answer or too little comes out, the scripts stop and the lists of the week before stay.
 
@@ -35,6 +35,8 @@ jobs:
           echo "Overture release $rel"; test -n "$rel"; mkdir -p out "$RUNNER_TEMP/pk"
           python3 factory/gps-parking/montreal.py "$rel" "$RUNNER_TEMP/pk" out
           python3 factory/gps-parking/places.py "$rel" out
+          python3 factory/gps-parking/cities.py "$rel" "$RUNNER_TEMP/pk" out
+          python3 factory/gps-parking/toronto.py "$RUNNER_TEMP/pk" out || { echo "::warning::Toronto kept from last time"; curl -fsSL -o out/park-tor.pack "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/parking/park-tor.pack" || cp gps-os/world/park-tor.pack out/; }
           ls -l out
       - name: Publish on the parking branch
         env:
@@ -44,6 +46,6 @@ jobs:
           git init -q -b parking
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add park-mtl.pack park-ca.pack
+          git add park-mtl.pack park-ca.pack park-cities.pack park-tor.pack
           git commit -qm "Parking lists: Montréal signs and prices, parking places of Canada"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" parking

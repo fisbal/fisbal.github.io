@@ -120,10 +120,11 @@ function toLine(p, L) { // [metres, metres along the line]
   return best;
 }
 const streetTiles = new Map();
-async function streetTile(x, y) { // { roads: [[name, line]], nums: [[lng, lat, number]] } of one saved street tile
+async function streetTile(x, y, web) { // { roads: [[name, line]], nums: [[lng, lat, number]] } of one saved street tile
   const k = x + '/' + y; if (streetTiles.has(k)) return streetTiles.get(k);
   let b = await self.GPSPK?.tile(14, x, y);
   if (!b) { const r = await caches.match(`https://tiles.openfreemap.org/planet/_/14/${x}/${y}.pbf`); if (r) b = new Uint8Array(await r.arrayBuffer()); }
+  if (!b && web) { const u = map.getSource('openmaptiles')?.tiles?.[0]; if (u) try { b = await window.gpsWorld.load(u.replace('gpsos://', 'https://').replace('{z}', 14).replace('{x}', x).replace('{y}', y)); } catch {} }
   const out = { roads: [], nums: [] }; if (!b?.length) return out;
   const r = pbf(b);
   const pt = (gx, gy, ext) => [(x + gx / ext) / 16384 * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + gy / ext) / 16384))) * 180 / Math.PI];
@@ -142,12 +143,16 @@ async function streetTile(x, y) { // { roads: [[name, line]], nums: [[lng, lat, 
           while (r.pos < e) { const cmd = r.varint(), id = cmd & 7; if (id === 7) continue; for (let i = 0; i < cmd >> 3; i++) { gx += zz(r.varint()); gy += zz(r.varint()); if (id === 1) lines.push([]); lines[lines.length - 1].push(pt(gx, gy, ext)); } } }
       });
       if (name === 'housenumber') { if (tags.housenumber && lines[0]) out.nums.push([...lines[0][0], String(tags.housenumber)]); }
-      else { const n = tags['name:latin'] || tags.name; if (n) for (const L of lines) if (L.length > 1) out.roads.push([flat(n), L]); }
+      else { const n = tags['name:latin'] || tags.name; if (n) for (const L of lines) if (L.length > 1) out.roads.push([flat(n), L, n, tags.class]); }
     }
     r.pos = le;
   });
   streetTiles.set(k, out); if (streetTiles.size > 40) streetTiles.delete(streetTiles.keys().next().value);
   return out;
+}
+async function street(p) { // the name of the street closest to a place, within 120 m; '' when the map has none
+  const g = await streetTile(lon2x(p[0], 14), lat2y(p[1], 14), true); let d = 120, name = '';
+  for (const [, L, n, c] of g.roads) { if (/motorway|path|track|rail|transit|ferry|aerial/.test(c)) continue; const q = toLine(p, L)[0]; if (q < d) { d = q; name = n; } } return name;
 }
 async function address(q, c) {
   const m = String(q).trim().match(/^(\d{1,6}(?: ?[a-df-z](?= ))?)[ ,]+(\S.*)$/i); if (!m) return [];
@@ -422,19 +427,20 @@ setTimeout(autoRefresh, 30000);
 let worker = null, seq = 0; const waiting = {};
 // opt.quick: a new way while driving (no second look farther out); opt.back: roads the driver has just refused (app.js)
 async function route(from, to, mode, hdg, opt = {}) {
+  const rig = mode === 'car' && window.gpsTruck?.rig() || null, law = rig && await gpsTruck.bytes().catch(() => null); // a truck or a bus: its size, and the rules of the roads (once)
   const line = window.gpsWorld?.tripLine?.(from, to) || null; // the way a long trip was planned, to know which part of the map to read
   if (!worker) {
     // built from text: the Android app's web view does not serve files to workers
-    const src = await Promise.all(['packs.js', 'router-worker.js'].map(async f => (await fetch(f)).text()));
+    const src = await Promise.all(['packs.js', 'trucklaw.js', 'router-worker.js'].map(async f => (await fetch(f)).text()));
     worker ||= new Worker(URL.createObjectURL(new Blob([src.join('\n')], { type: 'text/javascript' })));
     worker.onmessage = ({ data }) => { const w = waiting[data.id]; delete waiting[data.id]; if (w) data.ok ? w.res(data.result) : w.rej(new Error(data.error)); };
     worker.onerror = e => { for (const k in waiting) { waiting[k].rej(new Error(gpsL('Offline router failed: ', 'La planification hors ligne a échoué : ') + (e.message || 'error'))); delete waiting[k]; } worker = null; };
   }
-  return new Promise((res, rej) => { const id = ++seq; waiting[id] = { res, rej }; worker.postMessage({ id, from, to, mode, hdg: hdg ?? null, line, avoid: window.gpsPlaces?.avoids?.() || null, quick: !!opt.quick, back: opt.back || null }); });
+  return new Promise((res, rej) => { const id = ++seq; waiting[id] = { res, rej }; worker.postMessage({ id, from, to, mode, hdg: hdg ?? null, line, avoid: window.gpsPlaces?.avoids?.() || null, quick: !!opt.quick, back: opt.back || null, rig, rules: law && worker.law !== law ? law : null }); if (law) worker.law = law; });
 }
 
 // new streets were saved: the router reads them on the next trip
 function resetRouter() { if (worker && !Object.keys(waiting).length) { worker.terminate(); worker = null; } }
-window.gpsOffline = { resetRouter, search, nearest, areas, render, canon, route, refreshArea, autoRefresh };
+window.gpsOffline = { resetRouter, search, street, nearest, areas, render, canon, route, refreshArea, autoRefresh };
 window.gpsWorld?.start?.();
 }
