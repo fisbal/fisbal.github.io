@@ -23,7 +23,7 @@ def head(k): # where a square lies: the first bytes of its file say it
     for n in range(5):
         try: b = requests.get(B + k, headers={'Range': 'bytes=0-374'}, timeout=30).content; d = struct.unpack('<6d', b[179:227]); return k, (d[1], d[3], d[0], d[2])
         except Exception: time.sleep(n)
-def raster(k, q): # the ground from above: light sent back, height, number of points
+def raster(k, q): # the ground from above: light sent back, height, number of points. Newer surveys keep the light in 16 bits, squeezed: stretched back here
     for n in range(5):
         try: b = requests.get(B + k, timeout=300).content; break
         except Exception: time.sleep(5 * n)
@@ -32,7 +32,7 @@ def raster(k, q): # the ground from above: light sent back, height, number of po
         oz = f.header.z_min
         for p in f.chunk_iterator(4_000_000):
             c = np.asarray(p.classification); g = (c == 2) | (c == 11); i = ((y1 - np.asarray(p.y)[g]) / RES).astype(int) * w + ((np.asarray(p.x)[g] - x0) / RES).astype(int)
-            I += np.bincount(i, np.asarray(p.intensity)[g], len(I)).astype('f4'); Z += np.bincount(i, np.asarray(p.z)[g] - oz, len(I)).astype('f4'); N += np.bincount(i, minlength=len(I)).astype('f4')
+            v = np.asarray(p.intensity)[g].astype('f4'); I += np.bincount(i, 20 * np.exp((v - 25000) / 12000) if v.size and np.median(v) > 5000 else v, len(I)).astype('f4'); Z += np.bincount(i, np.asarray(p.z)[g] - oz, len(I)).astype('f4'); N += np.bincount(i, minlength=len(I)).astype('f4')
     return I.reshape(h, w), Z.reshape(h, w), N.reshape(h, w), x0, y1
 def sections(I, Z, N, x0, y1, line): # across the street: usual light and height at every quarter metre, over 16 m along it
     n = max(2, int(line.length) + 1); d = np.linspace(0, line.length, n); at = lambda v: shapely.get_coordinates(shapely.line_interpolate_point(line, np.clip(v, 0, line.length)))
@@ -56,7 +56,12 @@ def edges(V, H, lim=17): # metres from the line to the edge of the asphalt, left
                 up = np.median(hh[t + 2:t + 5]) - np.median(hh[t - 3:t]) > .07 # the kerb: a step up that stays up
                 light = np.median(vv[t:t + 4]) > road * 1.45 + 6 and np.median(vv[t:t + 8]) > road * 1.3 + 4 # or the ground turns lighter and stays so
                 if up or light:
-                    if kk[t:t + 4].any(): o[s, e] = OFF[c + t] + (0 if light else .25)
+                    # (the step is seen a quarter to half a metre before the kerb itself)
+                    w = t # a row of parked cars hides the ground: the kerb is on their far side, where the ground is seen again
+                    if not kk[t - 2:t + 2].all():
+                        while w < t + 10 and not kk[w:w + 2].all(): w += 1
+                    if kk[w:w + 2].all() and w < t + 10: o[s, e] = OFF[c + w] + (.25 if light or w > t else .5)
+                    elif kk[t:t + 4].any(): o[s, e] = OFF[c + t] + (.25 if light else .5)
                     break
     return o
 W = None
@@ -86,7 +91,7 @@ if __name__ == '__main__':
     s = pq.read_table(f'{out}/{name}-s.parquet', columns=['geometry']).column(0).to_pylist(); b = shapely.bounds(shapely.from_wkb(s)); T = Transformer.from_crs(4326, epsg, always_xy=True)
     x, y = T.transform([b[:, 0].min(), b[:, 0].max()] * 2, [b[:, 1].min()] * 2 + [b[:, 1].max()] * 2); x = np.array(x); y = np.array(y)
     J = [(k, q, f'{d}/{os.path.basename(k)[:-9]}.pkl', epsg) for k, q in json.load(open(f)) if q[0] < x.max() and q[2] > x.min() and q[1] < y.max() and q[3] > y.min()]; print(len(J), 'squares', flush=True); n = 0
-    with ProcessPoolExecutor(4) as e:
+    with ProcessPoolExecutor(int(os.environ.get('JOBS', 4))) as e:
         for i, r in enumerate(e.map(job, J)):
             n += r
             if i % 20 == 19: print(i + 1, 'done', n, 'pieces of street', round(time.time() - t), 's', flush=True)

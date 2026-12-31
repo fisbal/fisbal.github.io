@@ -1,15 +1,16 @@
 """Second half of kerbs.py: cleans the measured edges and writes them where the app reads them.
-  python3 factory/gps-world/kerbs_pack.py /tmp/city quebec 2960
-gps-os/world/city/<id>.kerbs: 'GKB2', count, then (zoom-14 square x*16384+y, bytes) and for each square a gzipped list of
+  python3 factory/gps-world/kerbs_pack.py /tmp/city quebec 2960          (+ lines: only the painted lines again; + lines curve: only the curves again)
+gps-os/world/city/<id>.kerbs: 'GKB3', count, then (zoom-14 square x*16384+y, bytes) and for each square a gzipped list of
 streets: number of points, then for each point x, y (1/8192 of the square, steps from the one before), the edge on the left
 and on the right of the line in decimetres (steps too), all zigzag varints. Two directions
-on the same asphalt share it by their numbers of lanes. Then the middle of the painted lanes, left of the line in decimetres, and the
-width of one lane in centimetres: 0 = the lines could not be read, 1 = no line is painted (kerbs_lines.py)."""
+on the same asphalt share it by their numbers of lanes. Then the painted middle line (one-way: the middle of the lanes), left of the map's line in decimetres, and the
+width of one lane in centimetres: 0 = the lines could not be read, 1 = no line is painted, 2 = only the middle is known (kerbs_lines.py).
+Last the kind of middle line: 1 one solid line, 2 double, 3 dashed, 0 = one-way or small street (line_kind.py)."""
 import collections, glob, gzip, json, math, os, pickle, struct, sys, time, numpy as np, shapely, pyarrow.parquet as pq
 from pyproj import Transformer
-from scipy import ndimage as ni
+from scipy import ndimage as ni, signal
 from trees import merc
-import kerbs_lines
+import kerbs_lines, line_kind
 CLS = {'motorway': 0, 'trunk': 1, 'primary': 2, 'secondary': 3, 'tertiary': 4}
 def lanes(T): # the lane counts, from lanes.pack: one-way streets, or all
     b = gzip.decompress(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../gps-os/world/lanes.pack'), 'rb').read()); n, = struct.unpack_from('<I', b, 4); o = 8 + n * 12; G, N = [], []; p = 0
@@ -24,16 +25,16 @@ def lanes(T): # the lane counts, from lanes.pack: one-way streets, or all
         while p < end:
             h, q, fb, m = b[p:p + 4]; p += 4; p += (fb & 15 if q & 1 else 0) + (fb >> 4 if q & 2 else 0); c = vi(); X, Y = struct.unpack_from('<ii', b, p); p += 8; l = [(X, Y)]
             for _ in range(1, c): X += vi(); Y += vi(); l.append((X, Y))
-            if len(set(l)) > 1 and BOX[0] < l[0][0] / 1e5 < BOX[2] and BOX[1] < l[0][1] / 1e5 < BOX[3]: G.append(shapely.LineString(np.c_[T.transform(*(np.array(l[::-1] if h & 2 else l) / 1e5).T)])); N.append((q >> 2, h & 1, h >> 7))
+            if len(set(l)) > 1 and BOX[0] < l[0][0] / 1e5 < BOX[2] and BOX[1] < l[0][1] / 1e5 < BOX[3]: G.append(shapely.LineString(np.c_[T.transform(*(np.array(l[::-1] if h & 2 else l) / 1e5).T)])); N.append((q >> 2, h & 1, h >> 7, (fb & 15) - (fb >> 4) if (fb & 15) and fb >> 4 and not h & 1 else 0))
         o += w + x
     return np.array(G), N, shapely.STRtree(G)
 def count(LN, p, u, any_=False): # lanes of the one-way street at p toward u; 0 = not known
-    G, N, TR = LN; best = (4, 0)
+    G, N, TR = LN; best = (4, 0, 0)
     for j in TR.query(shapely.Point(p), predicate='dwithin', distance=4):
         if not any_ and (not N[j][1] or N[j][2]): continue
         t = G[j].line_locate_point(shapely.Point(p)); v = head(G[j], np.array([t]))[0]; k = G[j].distance(shapely.Point(p))
-        if abs(v @ u) > .93 and k < best[0]: best = (k, N[j][0])
-    return best[1]
+        if abs(v @ u) > .93 and k < best[0]: best = (k, N[j][0], N[j][3] * (1 if v @ u > 0 else -1))
+    return best[1:] if any_ == 2 else best[1]
 MAX = {'residential': 15, 'living_street': 13, 'unclassified': 16, 'tertiary': 19, 'secondary': 26, 'primary': 30, 'trunk': 32, 'motorway': 34}
 def load(out, name, epsg):
     s = pq.read_table(f'{out}/{name}-s.parquet').to_pydict(); T = Transformer.from_crs(4326, epsg, always_xy=True)
@@ -153,32 +154,110 @@ def houses(res, FL, out, name, T): # no street goes through a house: where a yar
         for k, v in q.items(): e = np.minimum(e, max(v, .3) + np.maximum(abs(x - k) - 1, 0) * .3); n += 1
         o = r[3 - side]; r[side] = np.where(e + o < 3.4, np.minimum(r[side], np.maximum(e, 3.4 - o)), e); res[i] = tuple(r)
     print(n, 'places where the street came through a house')
+def oneway(out, name, s): # which streets go one way only (they are drawn in the direction of the traffic)
+    o = pq.read_table(f'{out}/{name}-o.parquet').to_pydict(); w = {g for g, r in zip(o['geometry'], o['access_restrictions']) if any(q['access_type'] == 'denied' and q['when'] and q['when']['heading'] == 'backward' and not q['when']['mode'] and not q['between'] for q in r or [])}; return [g in w for g in s['geometry']]
+def chains(res, G, C, ONE): # the pieces that make one street: [(piece, turned round?)]
+    N = collections.defaultdict(list); nxt = {}
+    for i in res:
+        if C[i] not in CLS: continue
+        c = shapely.get_coordinates(G[i]); r = min(15, G[i].length / 2)
+        for end, p, d in ((0, c[0], r), (1, c[-1], G[i].length - r)): v = shapely.get_coordinates(G[i].interpolate(d))[0] - p; N[round(p[0], 1), round(p[1], 1), C[i], ONE[i]].append((i, end, v / max(np.hypot(*v), 1e-9)))
+    for q in N.values():
+        o = sorted((a[2] @ b[2], a[0], a[1], b[0], b[1]) for x, a in enumerate(q) for b in q[x + 1:] if a[0] != b[0] and a[2] @ b[2] < -.85 and not (ONE[a[0]] and a[1] == b[1]))
+        for _, a, x, b, y in o:
+            if (a, x) not in nxt and (b, y) not in nxt: nxt[a, x] = b, y; nxt[b, y] = a, x
+    done = set(); out = []
+    for i in res:
+        if i in done: continue
+        j, end, seen = i, 0, {i} # back to where the street begins
+        while (j, end) in nxt and nxt[j, end][0] not in seen: j, e = nxt[j, end]; end = 1 - e; seen.add(j)
+        ch = []; far = 1 - end
+        while j not in done:
+            done.add(j); ch.append((j, far == 0))
+            if (j, far) not in nxt: break
+            j, e = nxt[j, far]; far = 1 - e
+        out.append(ch)
+    return out
+def bridge(L, d, flags): # there the deck stays where the map has it
+    b = np.zeros(len(d), bool)
+    for f in flags or []:
+        if 'is_bridge' in (f['values'] or []): x, y = f['between'] or (0, 1); b |= (d > x * L.length - 12) & (d < y * L.length + 12)
+    return b
+def local(y, w, h, deg, soft=1e-6): # a line (1) or a parabola (2) through the places around every place, 5 m apart, the near ones count more
+    k = np.arange(-h, h + 1); t = (1 - (abs(k) / (h + 1.)) ** 3) ** 3; f = lambda q, p: np.convolve(np.pad(q, h), (t * (k / h) ** p)[::-1], 'valid'); M = [f(w, p) for p in range(2 * deg + 1)]; V = [f(w * y, p) for p in range(deg + 1)]
+    A = np.stack([np.stack([M[i + j] for j in range(deg + 1)], -1) for i in range(deg + 1)], -2); A += np.eye(deg + 1) * 1e-9 * (M[0][:, None, None] + 1); A[:, 1:, 1:] += np.eye(deg) * soft * M[0][:, None, None]; return np.linalg.solve(A, np.stack(V, -1)[..., None])[:, 0, 0], M[0]
+def straight(P, L, R, far, c, w, N, one, FB, old, keep):
+    """The middle line of a real street is one smooth curve, also where a kerb makes room for a side street, a bus stop or a parked
+    car, and where the survey saw nothing for a while. Gives back that line (in a one-way
+    street the middle of its lanes), the edges and what is still unknown."""
+    n = len(P); d = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; x = np.r_[True, np.diff(d) > .5]; g = np.arange(0, d[-1] + 2.5, 5.); mid = (L - R) / 2; known = ~far & ~old
+    if n < 9 or len(g) < 9 or known.sum() < 4: return mid + np.where(w > 2, c, 0), L, R, far | old, w
+    u = np.stack([np.interp(np.clip(d + 4, 0, d[-1]), d, P[:, k]) - np.interp(np.clip(d - 4, 0, d[-1]), d, P[:, k]) for k in (0, 1)], 1); u /= np.maximum(np.hypot(*u.T), 1e-9)[:, None]; left = np.c_[-u[:, 1], u[:, 0]]
+    lw = np.where(w > 2, w, 3.3); sh = FB / 2 * lw; Q = P + left * (mid + np.where(w > 2, c, 0) + sh)[:, None] # the yellow line itself: with two lanes one way and one the other it is not in the middle of them
+    P0 = P[0].copy(); P = P - P0; Q = Q - P0; G = np.stack([np.interp(g, d[x], P[x, k]) for k in (0, 1)], 1); one_ = np.ones(len(g)); m = len(g); pad = 12; ends = lambda v: np.r_[2 * v[0] - v[pad:0:-1], v, 2 * v[-1] - v[-2:-pad - 2:-1]] if m > pad + 1 else v; cut = lambda v: v[pad:-pad] if m > pad + 1 else v
+    far_, near_ = (np.stack([cut(local(ends(G[:, k]), np.ones(len(ends(G[:, k]))), h, 2)[0]) for k in (0, 1)], 1) for h in (12, 5))
+    a = np.unwrap(np.arctan2(*np.gradient(near_, axis=0).T[::-1])); t = abs(np.r_[a[5:], np.full(5, a[-1])] - np.r_[np.full(5, a[0]), a[:-5]]); bend = ni.gaussian_filter1d(ni.maximum_filter1d(np.clip((np.degrees(t) - 8) / 14, 0, 1), 7), 3, mode='nearest')[:, None]
+    ref = far_ + (near_ - far_) * bend; v = np.gradient(ref, axis=0); v /= np.maximum(np.hypot(*v.T), 1e-9)[:, None]; nl = np.c_[-v[:, 1], v[:, 0]]
+    i = np.clip(np.round(d / 5).astype(int), 0, m - 1); D = np.zeros(m); W = np.zeros(m); q = np.where(known, np.where(w > 2, 1., .3), 0); o = ((Q - ref[i]) * nl[i]).sum(1); np.add.at(W, i, q); np.add.at(D, i, q * o); D = np.where(W > 0, D / np.maximum(W, 1e-9), 0); r = np.ones(m)
+    for _ in range(6): # what lies far from the curve counts less the next time
+        F, M = local(D, W * r, 12, 1, .02); ok = M > .8
+        if ok.sum() < 2: ok = M > 0
+        F = np.interp(np.arange(m), np.flatnonzero(ok), F[ok]); e = abs(D - F)[W > 0]; r = np.clip(1 - ((D - F) / max(1.2, 3 * np.median(e))) ** 2, .02, 1) ** 2
+    F = ni.gaussian_filter1d(F, 2, mode='nearest'); Z = ref + nl * F[:, None]; Z = np.stack([np.interp(d, g, Z[:, k]) for k in (0, 1)], 1); T = ((Z - P) * left).sum(1) - sh
+    half = np.where(N > 0, N, 1 if one else 2) * lw / 2 + .25; a, b = L - T, R + T; s = np.flatnonzero(known); z = np.interp(d, d[s], a[s]); a = np.where(known, a, z); z = np.interp(d, d[s], b[s]); b = np.where(known, b, z)
+    pos = np.searchsorted(d[s], d); lo = np.where(pos > 0, d - d[s][np.clip(pos - 1, 0, len(s) - 1)], 1e9); hi = np.where(pos < len(s), d[s][np.clip(pos, 0, len(s) - 1)] - d, 1e9); lost = ~known & (np.where((lo < 1e8) & (hi < 1e8), lo + hi, 2.5 * np.minimum(lo, hi)) > 400) | keep & far
+    return T + sh, T + np.maximum(a, half), np.maximum(b, half) - T, lost, np.where(w > 2, w, 2.)
 if __name__ == '__main__':
-    out, name, epsg = sys.argv[1], sys.argv[2], int(sys.argv[3]); G, s, T = load(out, name, epsg); C, FL = s['class'], s['road_flags']; tree = shapely.STRtree(G); b = shapely.bounds(shapely.from_wkb(s['geometry'])); BOX = (b[:, 0].min(), b[:, 1].min(), b[:, 2].max(), b[:, 3].max()); LN = lanes(T); print(len(LN[1]), 'one-way pieces with lanes'); why = collections.Counter(); res = {}
-    for i, d, e in raw(out, name):
-        r = clean(G, C, FL, tree, i, d, e, why)
-        if r: res[i] = r
-    order = sorted(res, key=lambda i: (res[i][0][0, 0] // 1000, res[i][0][0, 1] // 1000)); g = 0
-    for i, L, R, far, k in kerbs_lines.grown([(i, *res[i][:3], res[i][4]) for i in order if not res[i][3].any()], f'{out}/{name}-kerbs'): res[i] = res[i][0], L, R, res[i][3], far; g += k
-    print(g, 'places where the usual width was right'); neck(res); share(res, C, LN); neck(res); meet(res, G, C); houses(res, FL, out, name, T); J = []
-    for i in sorted(res, key=lambda i: (res[i][0][0, 0] // 1000, res[i][0][0, 1] // 1000)):
-        P, L, R, sh, far = res[i]; main = C[i] in CLS; m = [0] * len(P)
-        if main: u = head(G[i], shapely.line_locate_point(G[i], shapely.points(P))); m = [(count(LN, P[k], u[k], True) or 2) if k % 4 == 0 else 0 for k in range(len(P))]; m = [m[k // 4 * 4] for k in range(len(P))]
-        J.append((i, P, L, R, far, main, m))
-    odd = []; seen = collections.Counter()
-    for i, c, w, o, old in kerbs_lines.run(J, f'{out}/{name}-kerbs'):
-        P, L, R, sh, far = res[i]; seen['old, m'] += int(5 * old.sum()); res[i] = P, L, R, sh, far | old, np.where(w > 2, (L - R) / 2 + c, 0), w; seen[C[i], 'lines read' if (w > 2).any() else 'no line painted' if (w == 1).any() else 'not readable'] += 1
-        for k, m, b, sc, wd in o: q = T.transform(*res[i][0][k], direction='INVERSE'); odd.append((round(q[0], 6), round(q[1], 6), C[i], m, b, sc, wd))
+    out, name, epsg = sys.argv[1], sys.argv[2], int(sys.argv[3]); G, s, T = load(out, name, epsg); C, FL = s['class'], s['road_flags']; tree = shapely.STRtree(G); b = shapely.bounds(shapely.from_wkb(s['geometry'])); BOX = (b[:, 0].min(), b[:, 1].min(), b[:, 2].max(), b[:, 3].max()); LN = lanes(T); print(len(LN[1]), 'one-way pieces with lanes'); why = collections.Counter(); res = {}; half = f'{out}/{name}-kerbs.half'
+    if 'lines' in sys.argv: res = pickle.load(open(half, 'rb')) # only the painted lines again
+    else:
+        for i, d, e in raw(out, name):
+            r = clean(G, C, FL, tree, i, d, e, why)
+            if r: res[i] = r
+        order = sorted(res, key=lambda i: (res[i][0][0, 0] // 1000, res[i][0][0, 1] // 1000)); g = 0
+        for i, L, R, far, k in kerbs_lines.grown([(i, *res[i][:3], res[i][4]) for i in order if not res[i][3].any()], f'{out}/{name}-kerbs'): res[i] = res[i][0], L, R, res[i][3], far; g += k
+        print(g, 'places where the usual width was right'); neck(res); share(res, C, LN); neck(res); meet(res, G, C); houses(res, FL, out, name, T); pickle.dump(res, open(half, 'wb'))
+    J = []
+    ONE = oneway(out, name, s); add = []
+    for ch in chains(res, G, C, ONE): # a whole street at once, so that its middle line runs on from piece to piece
+        ch_ = []
+        for i, back in ch:
+            P, L, R, sh, far = res[i]; main = C[i] in CLS; m = np.zeros((len(P), 2), int); br = np.zeros(len(P), bool)
+            if main: at = shapely.line_locate_point(G[i], shapely.points(P)); br = bridge(G[i], at, FL[i]); u = head(G[i], at); m = np.array([count(LN, P[k], u[k], 2) if k % 4 == 0 else (0, 0) for k in range(len(P))]); m = m[np.arange(len(P)) // 4 * 4]
+            ch_.append((P[::-1], R[::-1], L[::-1], far[::-1], m[::-1, 0], -m[::-1, 1], br[::-1]) if back else (P, L, R, far, m[:, 0], m[:, 1], br))
+        J.append((ch, tuple(np.concatenate([q[k] for q in ch_]) for k in range(7)), main, ONE[ch[0][0]]))
+    J.sort(key=lambda j: (j[1][0][0, 0] // 1000, j[1][0][0, 1] // 1000)); odd = []; seen = collections.Counter()
+    f = f'{out}/{name}-kerbs.paint'; Y = pickle.load(open(f, 'rb')) if 'curve' in sys.argv else kerbs_lines.run([(q[1][0], q[1][1], q[1][2], q[1][3], q[2], q[1][4], q[3]) for q in J], f'{out}/{name}-kerbs'); pickle.dump(Y, open(f, 'wb'))
+    for (ch, (P, L, R, far, m, fb, br), main, one), (c, w, o, old, got) in zip(J, Y):
+        for k, a, b, sc, wd in o: q = T.transform(*P[k], direction='INVERSE'); odd.append((round(q[0], 6), round(q[1], 6), C[ch[0][0]], a, b, sc, wd))
+        T_ = (L - R) / 2 + np.where(w >= 2, c, 0); gone = far | old
+        if main: T_, L, R, gone, w = straight(P, L, R, far, c, w, np.where(got > 0, got, m), one, fb, old, br); seen['filled in, m'] += int(5 * ((far | old) & ~gone).sum())
+        LL, RR = L, R
+        z = 0
+        for i, back in ch:
+            n = len(res[i][0]); t = slice(z, z + n); z += n; d = -1 if back else 1; sh = res[i][3]; cc, ww, oo, gg, ff, l_, r_ = (q[t][::d] for q in (T_ * d, w, old, got, gone, LL, RR)); l_, r_ = (r_, l_) if back else (l_, r_); seen['old, m'] += int(5 * oo.sum())
+            seen[C[i], 'lines read' if (ww > 2).any() else 'no line painted' if (ww == 1).any() else 'not readable'] += 1; res[i] = res[i][0], l_, r_, sh, ff, np.where(ww >= 2, cc, 0), ww
+            lab, q = ni.label(gg == 4)
+            for r in ni.find_objects(lab):
+                if r[0].stop - r[0].start > 2: l = shapely.get_coordinates(shapely.simplify(shapely.LineString(res[i][0][r]), .15)); add.append((C[i], [[round(v, 5) for v in T.transform(*q, direction='INVERSE')] for q in l])); seen['4 lanes the map did not have, m'] += 5 * (r[0].stop - r[0].start)
+    json.dump(add, open(f'{out}/{name}-lanes-add.json', 'w'))
     json.dump(odd, open(f'{out}/{name}-lanes.json', 'w')); print(len(odd), 'places where the lines say another number of lanes'); print(dict(seen))
+    V = line_kind.limits(out, name, s); K = {} # one line, double or dashed
+    for i in res:
+        if C[i] in CLS: K[i] = np.zeros(len(res[i][0]), int) if ONE[i] else None
+    J = sorted((i for i in K if K[i] is None), key=lambda i: (res[i][0][0, 0] // 1000, res[i][0][0, 1] // 1000))
+    for i, k in zip(J, line_kind.run([(res[i][0], res[i][5], C[i], V[i]) for i in J], f'{out}/{name}-kerbs')): K[i] = k
+    n = collections.Counter(); [n.update({k: int(5 * (K[i] == k).sum()) for k in (1, 2, 3)}) for i in J]; print('metres with one line, double, dashed', dict(n))
     pickle.dump(res, open(f'{out}/{name}-kerbs.clean', 'wb')); print(len(res), 'streets', dict(why)); Z = 16384; cells = collections.defaultdict(list)
-    for P, L, R, sh, far, mc, lw in res.values():
+    for i, (P, L, R, sh, far, mc, lw) in res.items():
+        kd = K.get(i); kd = np.zeros(len(P), int) if kd is None else kd
         lng, lat = T.transform(P[:, 0], P[:, 1], direction='INVERSE'); x, y = merc(np.c_[lng, lat]); x *= Z; y *= Z; run = []
         def put():
             if len(run) < 2: return
             keep = [run[0]] # only the points that say something new
             for k in range(1, len(run) - 1):
                 a, b, c = keep[-1], run[k], run[k + 1]; 
-                if math.hypot(c[0] - a[0], c[1] - a[1]) * 1676 > 32 or abs(b[2] - a[2]) > .15 or abs(b[3] - a[3]) > .15 or abs(b[4] - a[4]) > .15 or abs(b[5] - a[5]) > .15 or (b[5] > 2) != (c[5] > 2): keep.append(b)
+                if math.hypot(c[0] - a[0], c[1] - a[1]) * 1676 > 32 or abs(b[2] - a[2]) > .15 or abs(b[3] - a[3]) > .15 or abs(b[4] - a[4]) > .15 or abs(b[5] - a[5]) > .15 or (b[5] > 2) != (c[5] > 2) or (b[5] >= 2) != (c[5] >= 2) or a[6] != b[6] or b[6] != c[6]: keep.append(b)
             keep.append(run[-1]); xs = [q[0] for q in keep]; ys = [q[1] for q in keep]
             for cx in range(int(min(xs)), int(max(xs)) + 1):
                 for cy in range(int(min(ys)), int(max(ys)) + 1):
@@ -186,7 +265,7 @@ if __name__ == '__main__':
                     if inn: a, b = max(0, inn[0] - 1), min(len(keep), inn[-1] + 2); cells[cx * Z + cy].append([(q[0] - cx, q[1] - cy, *q[2:]) for q in keep[a:b]])
         for k in range(len(P)):
             if far[k]: put(); run = []; continue
-            run.append((x[k], y[k], L[k], R[k], mc[k], lw[k]))
+            run.append((x[k], y[k], L[k], R[k], mc[k], lw[k], kd[k]))
         put()
     head_, body = [], []; zz = lambda v: v * 2 if v >= 0 else -v * 2 - 1
     def vi(o, v):
@@ -195,12 +274,12 @@ if __name__ == '__main__':
     for c in sorted(cells):
         o = bytearray()
         for st in cells[c]:
-            vi(o, len(st)); q = (0,) * 6
+            vi(o, len(st)); q = (0,) * 7
             for a in st:
-                v = (round(a[0] * 8192), round(a[1] * 8192), round(a[2] * 10), round(a[3] * 10), round(a[4] * 10), round(a[5] * 100) if a[5] > 2 else round(a[5]))
+                v = (round(a[0] * 8192), round(a[1] * 8192), round(a[2] * 10), round(a[3] * 10), round(a[4] * 10), round(a[5] * 100) if a[5] > 2.01 else round(a[5]), int(a[6]))
                 for m, w in zip(v, q): vi(o, zz(m - w))
                 q = v
         b = gzip.compress(bytes(o), 9, mtime=0); head_.append(struct.pack('<II', c, len(b))); body.append(b)
     f = os.path.join(os.path.dirname(os.path.abspath(__file__)), f'../../gps-os/world/city/{name}.kerbs')
-    open(f, 'wb').write(b'GKB2' + struct.pack('<I', len(head_)) + b''.join(head_) + b''.join(body)); print(len(head_), 'squares', round(os.path.getsize(f) / 1e6, 2), 'MB')
+    open(f, 'wb').write(b'GKB3' + struct.pack('<I', len(head_)) + b''.join(head_) + b''.join(body)); print(len(head_), 'squares', round(os.path.getsize(f) / 1e6, 2), 'MB')
     f = os.path.dirname(f) + '/index.json'; idx = json.load(open(f)); idx[name] = idx[name][:5] + [time.strftime('%Y%m%d')]; json.dump(idx, open(f, 'w'), indent=1)
