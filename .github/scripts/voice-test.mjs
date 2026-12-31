@@ -3,20 +3,20 @@
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 const PKG = process.env.PKG, SR = 16000;
-const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/\r/g, '');
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', timeout: 90000, maxBuffer: 1 << 26 }).replace(/\r/g, '');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const say = (s) => (console.log(s), fs.appendFileSync('voice-result.txt', s + '\n'));
 async function page() {
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0, last = ''; i < 90; i++) {
     try {
       const pid = adb('shell', 'pidof', PKG).trim().split(' ')[0];
       adb('forward', 'tcp:9222', 'localabstract:webview_devtools_remote_' + pid);
       const p = (await (await fetch('http://127.0.0.1:9222/json')).json()).find((x) => x.type === 'page' && x.url.includes('/www/'));
       const ws = new WebSocket(p.webSocketDebuggerUrl); await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = no)));
       let n = 0; const open = new Map(); ws.onmessage = (e) => { const m = JSON.parse(e.data); open.get(m.id)?.(m); open.delete(m.id); };
-      const run = (c) => new Promise((ok, no) => { const id = ++n, t = setTimeout(() => no(new Error('no answer')), 40000); open.set(id, (m) => { clearTimeout(t); m.result?.exceptionDetails ? no(new Error(m.result.exceptionDetails.exception?.description)) : ok(m.result?.result?.value); }); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: c, returnByValue: true, awaitPromise: true } })); });
+      const run = (c) => new Promise((ok, no) => { const id = ++n, t = setTimeout(() => no(new Error('no answer')), 15000); open.set(id, (m) => { clearTimeout(t); m.result?.exceptionDetails ? no(new Error(m.result.exceptionDetails.exception?.description)) : ok(m.result?.result?.value); }); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: c, returnByValue: true, awaitPromise: true } })); });
       if (await run(`!!window.gpsVoice&&!!window.gpsS&&document.readyState==='complete'&&MBVoice.ready()`)) return run;
-    } catch {}
+    } catch (e) { if (i % 15 === 14) say('waiting: ' + (e.message || e.type)); }
     await wait(1000);
   }
   throw new Error('no page or no voice');
@@ -42,11 +42,10 @@ try {
   try { adb('root'); } catch {} await wait(3000); adb('wait-for-device');
   const refs = {};
   for (const v of ['new', 'base']) {
-    try { adb('uninstall', PKG); } catch {}
-    adb('install', '-r', v + '.apk'); for (const x of ['ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS']) try { adb('shell', 'pm', 'grant', PKG, 'android.permission.' + x); } catch {}
+    adb('install', '-r', '-d', v + '.apk'); for (const x of ['ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS']) try { adb('shell', 'pm', 'grant', PKG, 'android.permission.' + x); } catch {}
     adb('shell', 'cmd', 'media_session', 'volume', '--stream', '3', '--set', '12');
     adb('shell', 'am', 'start', '-n', `${PKG}/com.martinb.shell.MainActivity`);
-    const run = await page(); await run(`gpsS.voice=true;gpsVoice.stop();window.__t=[];{const f=__mbVoice;__mbVoice=w=>{__t.push([w,Math.round(performance.now())]);f(w)}};0`); await wait(6000);
+    await wait(8000); const run = await page(); await run(`gpsS.voice=true;gpsVoice.stop();window.__t=[];{const f=__mbVoice;__mbVoice=w=>{__t.push([w,Math.round(performance.now())]);f(w)}};0`); await wait(6000);
     say(`== ${v}  ${(await run('navigator.userAgent')).match(/Android \d+/)}`);
     for (let k = 0; k < T.length; k++) for (const how of ['alone', 'followed']) {
       await wait(5000); await run('__t=[];0'); const f = `${v}-${k}-${how}.raw`, rec = await dump(f);
@@ -59,5 +58,6 @@ try {
       if (v === 'new' && (c.fit < 0.9 || c.endMissing > 60 || c.startMissing > 60)) bad++;
     }
   }
+  if (!Object.values(refs).length) bad++;
   say(bad ? `FAIL ${bad}` : 'VOICE TEST PASSED'); if (bad) process.exitCode = 1;
 } catch (e) { say('FAIL ' + e.message); try { say(adb('logcat', '-d', '-s', 'TextToSpeech:*', 'AndroidRuntime:E', 'chromium:E').slice(-2500)); } catch {} process.exitCode = 1; }
