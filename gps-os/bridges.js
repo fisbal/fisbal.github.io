@@ -38,7 +38,9 @@
     const s = S(), N = s.style === 'neon', KX = Math.cos(o[1] * Math.PI / 180) * 111320, toM = c => [(c[0] - o[0]) * KX, (c[1] - o[1]) * KY], toL = p => [+(o[0] + p[0] / KX).toFixed(7), +(o[1] + p[1] / KY).toFixed(7)];
     // the way ahead: the route near here, or without a route a straight line the way the car faces
     const way = [], R = s.route && !s.route.trip && (s.route.lane || s.route.geometry?.coordinates);
-    if (R) { for (let i = 1; i < R.length; i++) { const p = toM(R[i]), q = toM(R[i - 1]); if (Math.min(Math.hypot(...p), Math.hypot(...q)) < 1000) way.push([q, p]); } }
+    const T = window.gpsTrain?.aboard() && window.gpsTrain.path; // on board a train the way ahead (and behind, the coaches) is the track
+    if (T) { for (let i = 1; i < T.c.length; i++) if (Math.abs(T.cum[i] - T.s) < 1200) way.push([toM(T.c[i - 1]), toM(T.c[i])]); }
+    else if (R) { for (let i = 1; i < R.length; i++) { const p = toM(R[i]), q = toM(R[i - 1]); if (Math.min(Math.hypot(...p), Math.hypot(...q)) < 1000) way.push([q, p]); } }
     else if (s.pos && s.mode === 'car' && s.heading != null) { const p = toM([s.pos.lng, s.pos.lat]), h = s.heading * Math.PI / 180, v = [Math.sin(h), Math.cos(h)]; way.push([[p[0] - v[0] * 60, p[1] - v[1] * 60], [p[0] + v[0] * 250, p[1] + v[1] * 250]]); }
     const src = Object.entries(map.getStyle().sources).find(([k, v]) => v.type === 'vector' && map.getLayer('drv-asphalt-0-1')?.source === k)?.[0]; if (!src) return null;
     const list = [];

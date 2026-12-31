@@ -149,6 +149,14 @@ function pose(lng, lat, hdg, cars) {
     return { pt: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], hdg: brgOf(B, A), h: (hA + hB) / 2, tilt: Math.atan2(hA - hB, 2 * half) };
   });
 }
+/* Which cars go under a road bridge? Each one on its own: the locomotive can be out on the other side while the last coach
+   is still before it, and a car up on its own railway bridge is never hidden by a road beside or below it. */
+function hidden(lng, lat, hdg, cars, at) {
+  if (!window.gpsDeckAt || !window.gpsRoads3d?.on) { const f = !!window.gpsFlatOver && !window.gpsRoads3d?.on; return at.map(q => f && window.gpsFlatOver(q.pt[0], q.pt[1])); }
+  const D = []; for (let d = -60; d <= (cars[cars.length - 1]?.[0] || 0) + 60; d += 6) D.push([d, 1]);
+  const up = pose(lng, lat, hdg, D).map(q => { const h = window.gpsDeckAt(q.pt[0], q.pt[1], null); return h > 2.5 && h > q.h + 2; });
+  return cars.map(([back, half]) => D.some(([d], i) => up[i] && Math.abs(d - back) < half + 45));
+}
 // the raised track of a 3D railway bridge and its embankments (roads3d.js), 0 on the ground
 function height(p) {
   const R = window.gpsRoads3d?.on && window.gpsRailH; if (!R || !R.length) return 0; const k = kx(p); let d1 = 7, h1 = 0;
@@ -230,5 +238,5 @@ addEventListener('gps-perf', tracks);
 const riding = () => S.nav && (S.mode === 'train' || S.mode === 'transit') && window.gpsModes?.riding?.() === 'train';
 const aboard = () => (S.mode === 'train' && S.free && !S.nav) || !!riding();
 const isTrain = () => aboard() || (S.mode === 'train' && !S.nav); // the marker is a train
-window.gpsTrain = { aboard, isTrain, match, pose, card, next, stations, reset: () => { P = null; avg.v = 0; avg.t = 0; }, hide: () => { box.hidden = true; shown = []; box.textContent = ''; }, get path() { return P; }, get wake() { return wake; }, tiles: T, read };
+window.gpsTrain = { aboard, isTrain, match, pose, hidden, height, card, next, stations, reset: () => { P = null; avg.v = 0; avg.t = 0; }, hide: () => { box.hidden = true; shown = []; box.textContent = ''; }, get path() { return P; }, get wake() { return wake; }, tiles: T, read };
 })();
