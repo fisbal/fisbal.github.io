@@ -156,7 +156,7 @@ const BY = { car: ['🚗', 'Car', 'Auto', 'car'], bike: ['🚲', 'Bike', 'Vélo'
 const modeBy = () => S.mode === 'foot' ? 'foot' : S.mode === 'bike' ? 'bike' : S.mode === 'transit' || S.mode === 'train' ? 'bus' : 'car';
 const by = () => { if (P.byOf !== S.mode) { P.byOf = S.mode; P.by = null; } return P.by || modeBy(); };
 const GUESS = { car: 320, bike: 230, foot: 78 }; // metres a minute, used only without an answer
-const guess = (m, k) => ({ m: Math.max(1, Math.round(m * 1.25 / GUESS[k])), d: m * 1.25, k, about: true });
+const guess = (m, k) => { const d = m * 1.25, far = k === 'car' ? Math.max(0, d - 2000) : 0; return { m: Math.max(1, Math.round((d - far) / GUESS[k] + far / 650)), d, k, about: true }; }; // longer drives use faster roads
 const town = (sec, d) => { const v = sec ? d / sec : 0; return sec * (v >= 17 ? .8 : v <= 14 ? 1.3 : 1.3 - .3 * (v - 14) / 3); }; // same pace as the trips (traffic.js)
 async function table(...a) { try { return await ask(...a); } catch (e) { if (!navigator.onLine) throw e; await new Promise(r => setTimeout(r, 1500)); return ask(...a); } } // the free server sometimes refuses two questions at once
 async function ask(k, one, many, back) { // [{ m, d, k }] from `one` to each of `many`, or from each to `one`
