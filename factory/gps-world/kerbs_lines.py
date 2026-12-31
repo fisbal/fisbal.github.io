@@ -59,5 +59,32 @@ def work(a): # one street: middle of the lanes [m left of the asphalt's middle] 
         k, a, b = (np.array(q) for q in zip(*at)); a = ni.median_filter(a, min(3, len(a)), mode='nearest'); b = ni.median_filter(b, min(3, len(b)), mode='nearest'); x = np.arange(n); near = abs(x[:, None] - k[None]).min(1) < 14; c = np.where(near, np.interp(x, k, a), 0); w = np.where(near, np.interp(x, k, b), 0)
     elif not main: w[:] = 0 if at and np.mean([q[2] == 2 for q in at]) > .5 else 1 # a residential street has a centre line only where one is seen
     return i, c, w, odd, old
+def grow(a): # where the edge found is much nearer than on the rest of the same street, and the asphalt goes on just as dark up to a clear bright edge further out: that one is the edge
+    i, P, L, R, far = a; n = len(P); hit = np.zeros(n, bool); seen = ~far
+    if n < 10 or seen.sum() < 8: return i, L, R, far, 0
+    u = np.gradient(P, axis=0); u /= np.maximum(np.hypot(*u.T), 1e-9)[:, None]; le = np.c_[-u[:, 1], u[:, 0]]; O = np.arange(-17, 17.01, .25); new = [L.copy(), R.copy()]; V = None
+    for g, side in ((0, L), (1, R)):
+        ref = np.array([np.percentile(q, 85) if len(q := side[max(0, k - 30):k + 31][seen[max(0, k - 30):k + 31]]) >= 6 else np.nan for k in range(n)]); want = np.isfinite(ref) & ((side < ref - 1.3) | far)
+        if not want.any(): continue
+        if V is None: v = sample(P[:, :1] + le[:, :1] * O, P[:, 1:] + le[:, 1:] * O); K = ni.uniform_filter(np.isfinite(v).astype('f4'), (5, 5), mode='nearest'); V = ni.uniform_filter(np.nan_to_num(v), (5, 5), mode='nearest') / np.maximum(K, 1e-6); V = np.where(K > .15, V, np.nan); grass = np.nanpercentile(V[:, abs(O) > 9], 65) if np.isfinite(V[:, abs(O) > 9]).any() else 0
+        W = V[:, O.size // 2:] if g == 0 else V[:, O.size // 2::-1]; x = np.arange(W.shape[1]) * .25; found = np.full(n, np.nan)
+        for k in np.flatnonzero(want):
+            r = W[k]; base = np.nanmedian(r[:9]) if np.isfinite(r[:9]).any() else np.nan; g2 = max(grass, base * 1.6); mid = base + .42 * (g2 - base); dark = np.where(np.isfinite(r), r < mid, True); m = min(side[k], ref[k])
+            if not base > 0: continue
+            for e in np.arange(max(m + .8, 2.5), min(14, ref[k] + 2), .25):
+                j = int(e * 4); out = r[j + 1:j + 8]
+                if np.isfinite(out).mean() > .5 and np.nanmean(out) > mid * 1.12 and np.nanmin(out) > mid: 
+                    while j > 8 and not dark[j]: j -= 1 # back to where the dark ends
+                    found[k] = j * .25 if j * .25 > m + .7 and dark[int(m * 4) if not far[k] else 8:j].mean() > .85 else np.nan; break
+        ok = np.isfinite(found); med = np.array([np.median(q) if len(q := found[max(0, k - 6):k + 7][ok[max(0, k - 6):k + 7]]) >= 5 else np.nan for k in range(n)]) # several places in a row must agree
+        good = ok & (abs(found - med) < 1); new[g][good] = found[good]; hit |= good
+    if not hit.any(): return i, L, R, far, 0
+    x = np.arange(n); near = far & ~ni.binary_closing(np.pad(seen | hit, 4, mode='edge'), iterations=3)[4:-4]
+    for g, side in ((0, L), (1, R)):
+        ch = new[g] != side; keep = ch | ~ni.binary_dilation(ch, iterations=6) & seen
+        if ch.any() and keep.sum() > 2: new[g] = ni.gaussian_filter1d(ni.median_filter(np.interp(x, x[keep], new[g][keep]), min(7, n | 1), mode='nearest'), 1, mode='nearest')
+    return i, new[0], new[1], near, int(hit.sum())
+def grown(J, d):
+    with ProcessPoolExecutor(4, initializer=start, initargs=(d,)) as e: return list(e.map(grow, J, chunksize=60))
 def run(J, d): # J in map order, so that the pictures are read once
     with ProcessPoolExecutor(4, initializer=start, initargs=(d,)) as e: return list(e.map(work, J, chunksize=60))

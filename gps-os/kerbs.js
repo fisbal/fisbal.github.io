@@ -46,5 +46,7 @@ function at(p, ux, uy) {
   return o;
 }
 list();
-window.gpsKerbs = { near, at };
+// inside a measured city? There a small street whose paint could not be read has no centre line: 97 of 100 have none
+const inside = (lng, lat) => { if (!known) { list(); return false; } const [x, y] = tile(lng, lat); return known.some(([, [a, b, c, d]]) => x >= a && x < c && y >= b && y < d); };
+window.gpsKerbs = { near, at, inside };
 })();

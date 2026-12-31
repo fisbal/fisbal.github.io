@@ -110,12 +110,29 @@ def share(res, C, LN): # two directions side by side with no median between them
         new[i] = V; n += w.sum()
     for i, v in new.items(): P, L, R, sh, far = res[i]; res[i] = P, ni.gaussian_filter1d(v, 1.2, mode='nearest'), R, sh, far
     print(n, 'places where two directions share the asphalt')
+def houses(res, FL, out, name, T): # no street goes through a house: where a yard or a lot beside it was taken for street, the edge comes back in front of the wall, and eases out again along the street
+    g = shapely.from_wkb(pq.read_table(f'{out}/{name}-b.parquet', columns=['geometry'])['geometry'].to_numpy(zero_copy_only=False)); f = f'{out}/{name}-moves.npy'; m = np.load(f) if os.path.exists(f) else np.zeros((len(g), 2)); ix = np.repeat(np.arange(len(g)), shapely.get_num_coordinates(g))
+    c = shapely.get_coordinates(g); g = shapely.make_valid(shapely.set_coordinates(g, np.c_[T.transform(c[:, 0], c[:, 1])] + m[ix])); tr = shapely.STRtree(g); n = 0
+    ids = [i for i in res if not any('is_tunnel' in (q['values'] or []) for q in FL[i] or [])]; O = []; Q = []; at = []
+    for i in ids:
+        P, L, R = res[i][:3]; u = np.gradient(P, axis=0); u /= np.maximum(np.hypot(*u.T), 1e-9)[:, None]; le = np.c_[-u[:, 1], u[:, 0]]
+        for side, e in ((1, L), (2, -R)): O.append(P); Q.append(P + le * (e + np.sign(e) * .5)[:, None]); at.append(np.c_[np.full(len(P), i), np.full(len(P), side), np.arange(len(P))])
+    O, Q, at = np.concatenate(O), np.concatenate(Q), np.concatenate(at); ray = shapely.linestrings(np.stack([O, Q], 1)); a, b = tr.query(ray, predicate='intersects'); d = shapely.distance(shapely.points(O[a]), shapely.intersection(ray[a], g[b])); lim = collections.defaultdict(dict)
+    for (i, side, k), v in zip(at[a], d):
+        if v > .7: q = lim[i, side]; q[k] = min(q.get(k, 99), v - .5) # nearer: a house drawn on the street itself, nothing to learn from it
+    for (i, side), q in lim.items():
+        r = list(res[i]); e = r[side].copy(); x = np.arange(len(e))
+        for k, v in q.items(): e = np.minimum(e, max(v, .3) + np.maximum(abs(x - k) - 1, 0) * .3); n += 1
+        o = r[3 - side]; r[side] = np.where(e + o < 3.4, np.minimum(r[side], np.maximum(e, 3.4 - o)), e); res[i] = tuple(r)
+    print(n, 'places where the street came through a house')
 if __name__ == '__main__':
     out, name, epsg = sys.argv[1], sys.argv[2], int(sys.argv[3]); G, s, T = load(out, name, epsg); C, FL = s['class'], s['road_flags']; tree = shapely.STRtree(G); b = shapely.bounds(shapely.from_wkb(s['geometry'])); BOX = (b[:, 0].min(), b[:, 1].min(), b[:, 2].max(), b[:, 3].max()); LN = lanes(T); print(len(LN[1]), 'one-way pieces with lanes'); why = collections.Counter(); res = {}
     for i, d, e in raw(out, name):
         r = clean(G, C, FL, tree, i, d, e, why)
         if r: res[i] = r
-    share(res, C, LN); J = []
+    order = sorted(res, key=lambda i: (res[i][0][0, 0] // 1000, res[i][0][0, 1] // 1000)); g = 0
+    for i, L, R, far, k in kerbs_lines.grown([(i, *res[i][:3], res[i][4]) for i in order if not res[i][3].any()], f'{out}/{name}-kerbs'): res[i] = res[i][0], L, R, res[i][3], far; g += k
+    print(g, 'places where the usual width was right'); share(res, C, LN); houses(res, FL, out, name, T); J = []
     for i in sorted(res, key=lambda i: (res[i][0][0, 0] // 1000, res[i][0][0, 1] // 1000)):
         P, L, R, sh, far = res[i]; main = C[i] in CLS; m = [0] * len(P)
         if main: u = head(G[i], shapely.line_locate_point(G[i], shapely.points(P))); m = [(count(LN, P[k], u[k], True) or 2) if k % 4 == 0 else 0 for k in range(len(P))]; m = [m[k // 4 * 4] for k in range(len(P))]

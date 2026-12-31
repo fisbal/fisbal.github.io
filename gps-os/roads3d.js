@@ -316,7 +316,7 @@ function ENGINE() {
         i = j; }
       for (const [end, i0] of [[l[0], 0], [l[n - 1], n - 1]]) if (bridges.some(b => Math.hypot(b[0] - end[0], b[1] - end[1]) < 1.5)) for (let i = 0; i < n; i++) { const t = Math.min(1, Math.abs(i - i0) / 40), k = t * t * (3 - 2 * t); m[i] *= k; h[i] = W[i] + (h[i] - W[i]) * k; }
       if (s.runs) s.runs = s.runs.map(r => { const q = r.sp; if (q.unknown || q.n < 1) return r; const k0 = Array.from(pw.slice(r.i0, r.i1 + 1)).filter(v => v > 2).sort((a, b) => a - b), bare = !q.one && q.n <= 2 && s.rank >= 4 && Array.from(pw.slice(r.i0, r.i1 + 1)).filter(v => v === 1).length > (r.i1 - r.i0) / 2;
-        if (bare) return { ...r, sp: { ...q, bare } }; if (q.n > 1 && k0.length > (r.i1 - r.i0) / 3) { const lw = k0[k0.length >> 1]; return { ...r, sp: { ...q, lw, W: q.n * lw } }; }
+        if (bare) return { ...r, sp: { ...q, bare } }; if (q.n > 1 && k0.length > (r.i1 - r.i0) / 3) { const lw = k0[k0.length >> 1]; return { ...r, sp: { ...q, lw, W: q.n * lw, seen: true } }; }
         const v = Array.from(h.slice(r.i0, r.i1 + 1)).sort((a, b) => a - b), w = v[v.length >> 1] * 2 - 0.3; if (w >= q.W) return r;
         const lw = Math.max(q.lw * 0.8, w / q.n), k = lw / q.lw; return { ...r, sp: { ...q, lw, W: q.W * k } }; });
       const low = new Float64Array(n).fill(2.2); if (s.runs) for (const r of s.runs) for (let i = r.i0; i <= r.i1; i++) low[i] = r.sp.unknown ? 2.2 : r.sp.W / 2 + 0.1;
@@ -973,6 +973,7 @@ function ENGINE() {
     S.forEach(s => { s.hw = halfW(s.cls, s.one, s.ramp); s.w = s.hw * 2; s.rank = W[s.cls][2]; s.sm = smooth(s.pts); s.s = LG ? even(s.sm) : dense(s.sm, 1); s.bb = bbox(s.s);
       profile(s); });
     if (LG) real(S, msg.kerbs, col.br.flatMap(b => [b.a, b.b]));
+    if (msg.quiet) for (const s of S) if (s.cls === 'minor' && s.runs) s.runs = s.runs.map(r => !r.sp.one && r.sp.n <= 2 && !r.sp.bare && !(s.real && r.sp.lw && r.sp.seen) ? { ...r, sp: { ...r.sp, bare: true } } : r); // small streets have no centre line in a measured city unless one was seen
     if (LG) apart(S, col.br.filter(b => b.one).flatMap(b => [b.a, b.b]));
     S.forEach(s => {
       s.cr = s.ramp ? Math.max(s.rank, 4) : s.rank; // a ramp never cuts the lane lines of the road it joins or leaves
@@ -1483,7 +1484,7 @@ function ENGINE() {
     if (lanes) { const kx = 111320 * Math.cos(c.lat * Math.PI / 180); lanes.x = lanes.x.map(p => [...p, window.gpsStops?.word(p) === 'ARRÊT' ? 1 : 0]); // Québec paints them yellow where there are no lights
       lanes.stops = window.gpsStops ? gpsStops.list().filter(s => s.dir != null && !s.hidden && Math.abs(s.p[0] - c.lng) * kx < radius && Math.abs(s.p[1] - c.lat) * 110540 < radius).map(s => [s.p[0], s.p[1], s.dir]) : []; }
     busy = true; lastRun = performance.now(); origin = c;
-    const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow, lanes, kerbs: lanes && window.gpsKerbs ? gpsKerbs.near(c.lng, c.lat, radius + 60) : null, walks, water, green, lots: window.gpsLots ? gpsLots.near(c.lng, c.lat, radius).map(l => ({ k: l.k, c: l.c })) : [], bs: bridgeTypes(c) }; window.gpsRoads3d && (window.gpsRoads3d.types = msg.bs.length);
+    const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow, lanes, kerbs: lanes && window.gpsKerbs ? gpsKerbs.near(c.lng, c.lat, radius + 60) : null, quiet: !!window.gpsKerbs?.inside(c.lng, c.lat), walks, water, green, lots: window.gpsLots ? gpsLots.near(c.lng, c.lat, radius).map(l => ({ k: l.k, c: l.c })) : [], bs: bridgeTypes(c) }; window.gpsRoads3d && (window.gpsRoads3d.types = msg.bs.length);
     pending = { id: msg.id, t: performance.now() };
     startWorker();
     if (worker === null) { busy = false; lastRun = 0; return; } // the library is still on its way: run again when it is here
