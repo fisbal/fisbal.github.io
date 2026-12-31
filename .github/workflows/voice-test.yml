@@ -48,13 +48,16 @@ jobs:
   phone:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         api: [34, 35]
     env:
       API: ${{ matrix.api }}
+      # the emulated speaker plays into this file
+      QEMU_AUDIO_DRV: wav
+      QEMU_WAV_PATH: ${{ github.workspace }}/speaker.wav
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -63,11 +66,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: A speaker to record
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q pulseaudio pulseaudio-utils libpulse0
-          pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=out && pactl set-default-sink out
-          pactl load-module module-native-protocol-tcp auth-anonymous=1 listen=127.0.0.1 && echo PULSE_SERVER=tcp:127.0.0.1 >> "$GITHUB_ENV"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -81,7 +79,7 @@ jobs:
           profile: pixel_6
           ram-size: 4096M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -audio pa -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -audio wav -no-boot-anim -camera-back none
           script: node .github/scripts/voice-test.mjs
       - name: Report
         if: always()
@@ -92,6 +90,5 @@ jobs:
         with:
           name: voice-${{ matrix.api }}
           path: |
-            *.raw
             *.wav
             voice-*.txt
