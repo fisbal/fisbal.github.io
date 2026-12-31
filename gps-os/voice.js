@@ -67,9 +67,7 @@
       if (now && cur && !cur.force && (!cur.t0 || (!cur.turn && cur.t0 + cur.len - Date.now() > 2500))) halt();
       next();
     },
-    stop() { queue = []; halt(); },
-    /* the faint sound alone: keeps the page awake behind another app (away.js) */
-    stir() { if (!cur) { wake(); rest(); } }
+    stop() { queue = []; halt(); }
   };
 
   /* Android's own voice tells the page when it starts and when it is done */
