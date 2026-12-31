@@ -35,8 +35,15 @@ async function page() {
 const launch = () => adb('shell', 'am', 'start', '-n', `${PKG}/com.martinb.shell.MainActivity`);
 const other = () => adb('shell', 'am', 'start', '-a', 'android.settings.SETTINGS'); // stands for Spotify: any app in front
 const service = () => { const d = adb('shell', 'dumpsys', 'activity', 'services', PKG); return /KeepAliveService/.test(d) && (d.match(/isForeground=true.*/) || [''])[0]; };
-// the satellite receiver is asked for by the app right now, as Android itself sees it
-const sats = () => { const d = adb('shell', 'dumpsys', 'location'), i = d.indexOf('gps provider'); return (i < 0 ? '' : d.slice(i, i + 6000).split(/\n\s*\w+ provider/)[0]).split('\n').filter((l) => /Request\[|registrations/.test(l) && l.includes(PKG)).length > 0; };
+// Android's own list: does the app ask the satellite receiver right now (history left out, as in gps-test.mjs)
+const sats = () => {
+  const d = adb('shell', 'dumpsys', 'location').split(/^\s*(?:Historical|Event Log|Location Settings History)/im)[0].split('\n');
+  const i = d.findIndex((l) => /^\s*gps provider/i.test(l)); if (i < 0) return true;
+  const n = d.slice(i + 1).findIndex((l) => /^\s*\w+ provider\b/i.test(l));
+  const a = d.slice(i, n < 0 ? i + 30 : i + 1 + n).map((l) => l.trim()).filter((l) => /ProviderRequest|Request\[/.test(l));
+  say('   Android: ' + (a.join(' | ').slice(0, 700) || 'nobody'));
+  return a.some((l) => l.includes(PKG));
+};
 const sound = () => adb('shell', 'dumpsys', 'audio').split('\n').filter((l) => /requestAudioFocus\(\)/.test(l) && l.includes(PKG));
 
 // the emulated receiver drives along the route, 12 m each second
@@ -114,7 +121,7 @@ try {
   moving = false; await wait(6000); await p.run('gpsAway.rest=90000;0');
   other(); await wait(20000); check(await on(), 'just parked, another app in front: the receiver is still on');
   await until('the receiver at rest', async () => !(await on()), 150).then(() => say('ok: parked: the satellites rest'), (e) => check(false, 'parked: ' + e.message));
-  check(!service() && !sats(), 'parked: no service, Android sees no satellite request from the app');
+  await wait(4000); check(!service(), 'parked: the service is gone'); check(!sats(), 'parked: Android sees no satellite request from the app');
   launch(); await wait(3000); moving = true; const t1 = (await state(p)).t; await wait(12000); a = await state(p);
   check(a.nav && !a.hidden && a.t > t1 + 5000 && service(), 'back in front: the trip is still on, with its position');
 
@@ -122,7 +129,7 @@ try {
   if (await p.run('gpsS.nav')) await p.run(`document.getElementById('btnGo').click();0`);
   check(!(await p.run('gpsS.nav')), 'the trip is ended out of sight'); await wait(4000);
   check(!service(), 'the trip is over: the service is gone');
-  await wait(24000); check(!(await on()) && !sats(), 'the trip is over: the satellites rest');
+  await wait(24000); check(!(await on()), 'the trip is over: the receiver is let go'); check(!sats(), 'the trip is over: Android sees no satellite request from the app');
   check(!/FATAL|ANR in/.test(adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'ActivityManager:E').split('\n').filter((l) => l.includes(PKG)).join('\n')), 'no crash');
   if (bad) throw new Error(bad + ' checks failed');
   say('AWAY TEST PASSED');
