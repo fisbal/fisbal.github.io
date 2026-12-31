@@ -427,15 +427,16 @@ setTimeout(autoRefresh, 30000);
 let worker = null, seq = 0; const waiting = {};
 // opt.quick: a new way while driving (no second look farther out); opt.back: roads the driver has just refused (app.js)
 async function route(from, to, mode, hdg, opt = {}) {
+  const rig = mode === 'car' && window.gpsTruck?.rig() || null, law = rig && await gpsTruck.bytes().catch(() => null); // a truck or a bus: its size, and the rules of the roads (once)
   const line = window.gpsWorld?.tripLine?.(from, to) || null; // the way a long trip was planned, to know which part of the map to read
   if (!worker) {
     // built from text: the Android app's web view does not serve files to workers
-    const src = await Promise.all(['packs.js', 'router-worker.js'].map(async f => (await fetch(f)).text()));
+    const src = await Promise.all(['packs.js', 'trucklaw.js', 'router-worker.js'].map(async f => (await fetch(f)).text()));
     worker ||= new Worker(URL.createObjectURL(new Blob([src.join('\n')], { type: 'text/javascript' })));
     worker.onmessage = ({ data }) => { const w = waiting[data.id]; delete waiting[data.id]; if (w) data.ok ? w.res(data.result) : w.rej(new Error(data.error)); };
     worker.onerror = e => { for (const k in waiting) { waiting[k].rej(new Error(gpsL('Offline router failed: ', 'La planification hors ligne a échoué : ') + (e.message || 'error'))); delete waiting[k]; } worker = null; };
   }
-  return new Promise((res, rej) => { const id = ++seq; waiting[id] = { res, rej }; worker.postMessage({ id, from, to, mode, hdg: hdg ?? null, line, avoid: window.gpsPlaces?.avoids?.() || null, quick: !!opt.quick, back: opt.back || null }); });
+  return new Promise((res, rej) => { const id = ++seq; waiting[id] = { res, rej }; worker.postMessage({ id, from, to, mode, hdg: hdg ?? null, line, avoid: window.gpsPlaces?.avoids?.() || null, quick: !!opt.quick, back: opt.back || null, rig, rules: law && worker.law !== law ? law : null }); if (law) worker.law = law; });
 }
 
 // new streets were saved: the router reads them on the next trip

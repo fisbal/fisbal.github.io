@@ -109,13 +109,13 @@ function avoidText() {
   return L('Avoiding ', 'Évite ') + w.join(', ');
 }
 // also the second directions server for every mode, when the first one is down (app.js); stop: a place to pass by
-async function planAvoid(from, dest, stop = null, mode = 'car') {
-  const o = {}, kind = mode === 'foot' ? 'pedestrian' : mode === 'bike' ? 'bicycle' : 'auto';
-  if (kind === 'auto' && P.prefs.avoidTolls) { o.use_tolls = 0; o.exclude_tolls = true; }
-  if (kind === 'auto' && P.prefs.avoidHighways) o.use_highways = 0;
-  if (kind === 'auto' && P.prefs.avoidFerries) { o.use_ferry = 0; o.exclude_ferries = true; }
+async function planAvoid(from, dest, stop = null, mode = 'car', more = {}) {
+  const big = mode === 'car' && window.gpsTruck?.costing(), o = big ? { ...big.options } : {}, kind = mode === 'foot' ? 'pedestrian' : mode === 'bike' ? 'bicycle' : big ? big.costing : 'auto', road = kind === 'auto' || kind === 'truck';
+  if (road && P.prefs.avoidTolls) { o.use_tolls = 0; o.exclude_tolls = true; }
+  if (road && P.prefs.avoidHighways) o.use_highways = 0;
+  if (road && P.prefs.avoidFerries) { o.use_ferry = 0; o.exclude_ferries = true; }
   const h = window.gpsStartBrg, way = h != null ? { heading: Math.round(h) % 360, heading_tolerance: 60 } : {}; // start the way you drive
-  const body = { locations: [{ lon: from.lng, lat: from.lat, ...way }, ...(stop ? [{ lon: stop.lng, lat: stop.lat }] : []), { lon: dest.lng, lat: dest.lat }], costing: kind, costing_options: { [kind]: o }, format: 'osrm', shape_format: 'geojson',
+  const body = { locations: [{ lon: from.lng, lat: from.lat, ...way }, ...(stop ? [{ lon: stop.lng, lat: stop.lat }] : []), { lon: dest.lng, lat: dest.lat }], costing: kind, costing_options: { [kind]: o }, format: 'osrm', shape_format: 'geojson', ...more,
     directions_options: { units: 'kilometers', language: fr() ? 'fr-FR' : 'en-US' } };
   const j = await (await fetch(VALHALLA + '?json=' + encodeURIComponent(JSON.stringify(body)), { signal: AbortSignal.timeout(10000) })).json();
   if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'no route');
@@ -476,7 +476,7 @@ async function suggest() {
   try {
     const from = { lng: m[0], lat: m[1] }, r = await tripTime(from, t, how = window.gpsTripMode?.(from, t) || 'car');
     if (how === 'transit' || how === 'train' || how === 'plane') how = 'car'; // the card gives the drive
-    if (r) eta = `${fmtT(r.duration)} ${{ car: L('by car', 'en auto'), foot: L('on foot', 'à pied'), bike: L('by bike', 'à vélo') }[how]} · ${L('arrive ', 'arrivée ')}${window.gpsClockIn(r.duration)} · ${fmtD(r.distance)}`;
+    if (r) eta = `${fmtT(r.duration)} ${{ car: window.gpsTruck?.by || L('by car', 'en auto'), foot: L('on foot', 'à pied'), bike: L('by bike', 'à vélo') }[how]} · ${L('arrive ', 'arrivée ')}${window.gpsClockIn(r.duration)} · ${fmtD(r.distance)}`;
   } catch {}
   if (!parked()) { smartDone = false; return; }
   smart.innerHTML = `<span class="plBadge" style="--cc:${KIND[t.kind].c}">${KIND[t.kind].i}</span><div class="plMain"><b>${ask}</b><small>${esc(eta || sub(t))}</small></div><div class="plBtns"><button class="go">${L('Go', 'Aller')}</button></div><button class="x" aria-label="${L('Dismiss', 'Ignorer')}">&times;</button>`;
