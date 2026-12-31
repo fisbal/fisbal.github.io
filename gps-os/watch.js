@@ -83,7 +83,7 @@ function picFor(a) {
 }
 function live() {
   const dist = txt('hudDist'), road = txt('hudRoad'), a = arrow();
-  const title = [dist, road].filter(Boolean).join(' · ') || 'GPS OS';
+  const title = [dist, road].filter(Boolean).join(' · ') || 'Kelali OS';
   const more = [txt('hudToward'), txt('hudArr') && `${gpsL('ETA', 'Arrivée')} ${txt('hudArr')}`, txt('hudKm') && `${txt('hudKm')} km`].filter(Boolean).join(' · ');
   return { title, more, a };
 }
@@ -92,8 +92,8 @@ const withArrow = (a, rest) => (a ? a + (rest ? '\n' + rest : '') : rest);
 // a spoken alert while navigating = a buzz on the watch with the same words
 function alert(spoken) {
   if (!W.on) return;
-  const l = S.nav ? live() : { title: 'GPS OS', more: '' };
-  show(S.nav ? l.title : 'GPS OS', spoken + (l.more ? '\n' + l.more : ''), true, S.nav ? l.a : '');
+  const l = S.nav ? live() : { title: 'Kelali OS', more: '' };
+  show(S.nav ? l.title : 'Kelali OS', spoken + (l.more ? '\n' + l.more : ''), true, S.nav ? l.a : '');
   W.title = l.title + (l.a || ''); W.t = Date.now();
 }
 // quiet live updates: the distance counts down on the wrist
@@ -111,7 +111,7 @@ async function setOn(v) {
   }
   W.on = !!v; store.set('watch', W.on);
   if (!W.on) clear();
-  else W.keep = true, setTimeout(() => { W.keep = false; }, 15000), show('GPS OS', fr() ? 'Votre montre recevra les virages et les alertes.' : 'Your watch will get turns and alerts here.', true);
+  else W.keep = true, setTimeout(() => { W.keep = false; }, 15000), show('Kelali OS', fr() ? 'Votre montre recevra les virages et les alertes.' : 'Your watch will get turns and alerts here.', true);
 }
 const fr = () => /^fr/.test(window.gpsI18n?.lang || document.documentElement.lang || '');
 window.gpsWatch = { get on() { return W.on; }, setOn, show: (t, x, a) => { W.keep = true; show(t, x, a); setTimeout(() => { W.keep = false; }, 600e3); }, alert, clear, supported };

@@ -651,7 +651,7 @@ function armMeter() {
   meterT = setTimeout(() => {
     const msg = L('Parking: 10 minutes left before you must move the car.', 'Stationnement : il reste 10 minutes avant de déplacer l’auto.');
     toast(msg, 9000); window.gpsSay?.(msg);
-    try { if (Notification.permission === 'granted') new Notification('GPS OS', { body: msg, icon: 'icons/icon-192.png' }); } catch {}
+    try { if (Notification.permission === 'granted') new Notification('Kelali OS', { body: msg, icon: 'icons/icon-192.png' }); } catch {}
     store.set('parkMeter', null);
   }, Math.max(1000, at));
 }
@@ -755,7 +755,7 @@ function renderDriver() {
       <button class="wide" id="drvTripEnd">${L('End trip and save', 'Terminer et enregistrer')}</button></div>`
       : `<button class="wide" id="drvTripStart">▶ ${L('Start a trip (passenger / order on board)', 'Début de course (client / commande à bord)')}</button>`}
     <button class="wide ghost" id="drvShiftEnd">${L('End shift', 'Fin du quart')}</button>`
-    : `<p class="muted">${L('For ride, taxi and delivery drivers. Start a shift: GPS OS counts your time and kilometres, you add each trip\'s fare and tip, and it shows what you really make per hour after fuel.', 'Pour chauffeurs de covoiturage, taxi et livraison. Démarrez un quart : GPS OS compte le temps et les km, vous ajoutez le tarif et le pourboire de chaque course, et il montre votre vrai gain par heure après l\'essence.')}</p>
+    : `<p class="muted">${L('For ride, taxi and delivery drivers. Start a shift: Kelali OS counts your time and kilometres, you add each trip\'s fare and tip, and it shows what you really make per hour after fuel.', 'Pour chauffeurs de covoiturage, taxi et livraison. Démarrez un quart : Kelali OS compte le temps et les km, vous ajoutez le tarif et le pourboire de chaque course, et il montre votre vrai gain par heure après l\'essence.')}</p>
     <button class="wide" id="drvShiftStart">▶ ${L('Start my shift', 'Commencer mon quart')}</button>`}
   </div>
   <h4>${L('Hotspots near you now', 'Points chauds près de vous')}<small class="muted"> · ${L('typical demand for this hour', 'demande habituelle à cette heure')}</small></h4>
