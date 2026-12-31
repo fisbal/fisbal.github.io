@@ -1,7 +1,9 @@
-/* Makes the light bus, truck and pickup models of GPS OS (gps-os/models) from free models (CC BY 4.0, credits in gps-os/README.md).
+/* Makes the light car, bus, truck and pickup models of GPS OS (gps-os/models) from free models (CC BY 4.0, credits in gps-os/README.md).
    Run in a scratch folder: npm i @gltf-transform/core @gltf-transform/functions @gltf-transform/extensions meshoptimizer draco3dgltf sharp
    Put the originals in in/ under the first 8 letters of their Sketchfab id (all are in Objaverse, huggingface.co/datasets/allenai/objaverse,
-   object-paths.json.gz says where): a959ee8c fc497f8e 3be03b6a ebb7ce30 3d2c61e3 cd9a5677. Then: node build.mjs [name ...]; the result is in out/. */
+   object-paths.json.gz says where): a959ee8c fc497f8e 3be03b6a ebb7ce30 3d2c61e3 cd9a5677 119c5e10 3a602469 e06683c2 de1ffd34
+   1a2a52b1 f1e9c43c 2866efdf 5c0007c0. Then: node build.mjs [name ...]; the result is in out/.
+   The material called 'paint' is the one that takes the colour a person chooses. */
 import {NodeIO} from '@gltf-transform/core';import {ALL_EXTENSIONS} from '@gltf-transform/extensions';
 import {flatten,join,weld,simplify,dedup,prune,draco,transformMesh,unpartition,normals,unweld} from '@gltf-transform/functions';
 import {MeshoptSimplifier} from 'meshoptimizer';import draco3d from 'draco3dgltf';import sharp from 'sharp';import fs from 'fs';
@@ -31,6 +33,9 @@ export async function make(name,o){
  const n0=tris(d);
  if(o.crease)for(const m of r.listMeshes())for(const p of m.listPrimitives()){p.setAttribute('NORMAL',null)}
  await d.transform(dedup(),join({keepMeshes:false,keepNamed:false}),weld());
+ if(o.split)for(const nm of o.split[0]){const[,test,to]=o.split,m=r.listMaterials().find(m=>m.getName()===nm),t=m.getBaseColorTexture(),{data,info:{width:W,height:H}}=await sharp(Buffer.from(t.getImage())).ensureAlpha().raw().toBuffer({resolveWithObject:true}); // the painted faces get a material of their own, so that their colour can be chosen
+  const t2=t.clone(),m2=m.clone().setName('paint').setBaseColorTexture(t2);await px(t2,to);for(const q of r.listMeshes())for(const p of q.listPrimitives())if(p.getMaterial()===m){const I=p.getIndices().getArray(),U=p.getAttribute('TEXCOORD_0').getArray(),A=[],B=[];for(let i=0;i<I.length;i+=3){const v=[0,1,2].map(k=>I[i+k]),u=[0,1].map(k=>v.reduce((a,x)=>a+U[x*2+k],0)/3),w=x=>((x%1)+1)%1,j=((w(u[1])*H|0)*W+(w(u[0])*W|0))*4;(test(data[j],data[j+1],data[j+2])?B:A).push(...v)}
+   const ix=a=>d.createAccessor().setType('SCALAR').setArray(new Uint32Array(a)).setBuffer(r.listBuffers()[0]);const p2=p.clone().setMaterial(m2).setIndices(ix(B));p.setIndices(ix(A));q.addPrimitive(p2)}}
  if(o.islands)for(const m of r.listMeshes())for(const p of m.listPrimitives()){const nm=p.getMaterial()?.getName(),I=p.getIndices().getArray(),P=p.getAttribute('POSITION').getArray(),id=new Map,par=[];const f=i=>{while(par[i]!==i)i=par[i]=par[par[i]];return i};
   const w=Array.from({length:P.length/3},(_,i)=>{const k=[0,1,2].map(j=>Math.round(P[i*3+j]*5000)).join();let q=id.get(k);if(q==null){q=par.length;par.push(q);id.set(k,q)}return q});
   for(let i=0;i<I.length;i+=3){par[f(w[I[i]])]=f(w[I[i+1]]);par[f(w[I[i+1]])]=f(w[I[i+2]])}
@@ -55,10 +60,21 @@ export async function make(name,o){
 }
 const pbr=(name,c,rough,metal=0,alpha)=>m=>{const l=[16,8,0].map(s=>((c>>s&255)/255)**2.2);m.setName(name).setBaseColorTexture(null).setNormalTexture(null).setMetallicRoughnessTexture(null).setBaseColorFactor([...l,alpha??1]).setRoughnessFactor(rough).setMetallicFactor(metal).setAlphaMode(alpha?'BLEND':'OPAQUE')};
 const gone=m=>m.setExtras({gone:1});
+const all=(o,rest)=>new Proxy({},{get:(_,k)=>o[k]||rest}); // every other material gets the last one
+const paint=pbr('paint',0xf4f4f2,.3,.4),dark=pbr('dark',0x15171a,.6,.1),tire=pbr('tire',0x101113,.88),rim=pbr('rim',0xbfc4ca,.22,.9),chrome=pbr('chrome',0xd3d7dc,.1,1),glass=pbr('glass',0x0a0e13,.05,.4,.82),lampred=pbr('lampred',0x9a0808,.25,.1),lampwhite=pbr('lampwhite',0xf2f4f6,.12,.2),lampamber=pbr('lampamber',0xd87400,.25,.1),lampglass=pbr('lampglass',0xdfe6ee,.05,.2,.35);
+const fine=n=>/paint/.test(n)?.0015:/glass|lamp/.test(n)?.002:.005;
 const jobs={
+ sedan:()=>make('sedan',{src:'119c5e10',turn:180,length:4.87,prune:1,simple:n=>/paint/.test(n)?.0015:/dark/.test(n)?.012:.004,mat:all({mat_body:paint,mat_glass:glass,mat_chrome:chrome,mat_lights:lampwhite,mat_lights_glass:lampglass,mat_lights_glass2:pbr('lampred',0xb00a0a,.1,.1,.85),mat_wheels:rim,mat_tires:tire,mat_salon:gone,mat_brakes:gone,mat_bottom:gone,mat_inside_gauges:gone},dark)}),
+ electric:()=>make('electric',{src:'3a602469',length:4.69,prune:1,simple:n=>/paint/.test(n)?.0015:/dark/.test(n)?.012:.004,mat:all({carpaint:paint,glass,glassDark:glass,OrangeLights:lampamber,Mirror:chrome,Silver:chrome,innerLights:lampwhite,innerLightMetals:chrome,RedLight:lampred,TireRubber:tire,Tire_Rims:rim,Breaks:gone,carBrand:gone,White:gone,LicensePlateText:gone,LicensePlateRed:gone,LicensePlateYellow:gone,Wood:gone},dark)}),
+ mustang:()=>make('mustang',{src:'e06683c2',length:4.75,prune:1,simple:fine,mat:all({...Object.fromEntries('Door Bonnet Sideskirt BumperFront Vent Tailgate BumperRear Body'.split(' ').map(k=>[k,paint])),Glass:glass,GlassHeadlight:lampglass,GlassBlue:lampglass,GlassYellow:lampamber,Emissive01:lampwhite,Glass_TailLight:lampred,TailLightInside:lampred,TailLightInsideDark:lampred,EmissiveRed:lampred,'Material.001':lampred,'Material.002':lampred,Chrome:chrome,ChromeFlat:chrome,Mirror:chrome,Wheel:rim,Tread:tire,SideWall:tire,BrakeDisc:gone,BrakeDiscInner:gone,BrakeCaliber:gone,NumberPlate:gone},dark)}),
+ porsche:()=>make('porsche',{src:'de1ffd34',length:4.29,prune:1,simple:fine,mat:all({'Material.002':paint,'Material.007':chrome,'Material.013':lampglass,'Material.001':paint,'Material.003':gone,'Material.006':lampred,'Material.011':lampamber,'Material.012':lampwhite,'Material.009':dark,'Material.010':lampwhite,'Material.014':glass,'Material.005':rim,'Material.008':tire},dark)}),
+ gwagon:()=>make('gwagon',{src:'1a2a52b1',length:4.87,mat:all({'Material.001':paint,'Material.002':chrome,'Material.004':glass,'Material.005':lampglass,'Material.012':lampred,'Material.013':lampred,'Material.014':lampwhite,'Material.015':chrome,'Material.006':rim,'Material.007':tire},dark)}),
+ mini:()=>make('mini',{src:'f1e9c43c',length:3.4,islands:(n,b)=>n==='glass'&&b[2]>1.2,tex:256,mat:{ASTNMINI_CHROME:chrome,ASTNMINI_tier_1t:tire,ASTNMINI_RIMCOLOUR:rim,ASTNMINI_PLASTIC:dark,ASTNMINI_VOID:dark,ASTNMINI_GLASS:glass,ASTNMINI_ROOFCOLOUR:pbr('roof',0xf2f2ee,.25,.2),ASTNMINI_BODY:paint,ASTNMINI_headlights_ucb:m=>m.setMetallicFactor(0).setRoughnessFactor(.15)}}),
+ suv:()=>make('suv',{src:'2866efdf',length:4.32,tex:256,mat:{dust_bottom:m=>m.setNormalTexture(null),WX220_tier_1t:tire,dust_void:dark,dust_glass_rim:dark,dust_glass:glass,dust_body:paint}}),
+ van:()=>make('van',{src:'5c0007c0',turn:-44.1,length:3.35,drop:/^Object_14[01]$/,prune:1,tex:256,simple:fine,mat:all({Chrome:chrome,S_Boya:paint,Material_326:glass,material:lampred,Lights:lampwhite,Signal:lampamber,Stop:lampred,Rims:rim,Rims_Gray:rim,Tires:tire,mirror:chrome,Zemin:gone,'10_-_Default':gone,'08_-_Default':gone},dark)}),
  schoolbus:()=>make('schoolbus',{src:'a959ee8c',length:11,tex:1024,mat:{'Material.001':async m=>{const E=await sharp(Buffer.from(m.getEmissiveTexture().getImage())).ensureAlpha().raw().toBuffer();
    await px(m.getBaseColorTexture(),(a,i)=>{const mn=Math.min(a[i],a[i+1],a[i+2]),mx=Math.max(a[i],a[i+1],a[i+2]);if(E[i]+E[i+1]+E[i+2]>150){for(let k=0;k<3;k++)a[i+k]=E[i+k]}else if(mn>200&&mx-mn<20){a[i]=20;a[i+1]=28;a[i+2]=36}});m.setEmissiveTexture(null).setEmissiveFactor([0,0,0]).setMetallicRoughnessTexture(null).setMetallicFactor(.1).setRoughnessFactor(.32)}}}),
- citybus:()=>make('citybus',{src:'fc497f8e',length:12,tex:512,simple:n=>/chair|seat|handrail/i.test(n)?.02:/wheel/.test(n)?.006:.002,mat:{
+ citybus:()=>make('citybus',{src:'fc497f8e',length:12,split:[['base','baseElem'],(R,G,B)=>B>R+50,(a,i)=>{a[i]=a[i+1]=a[i+2]=Math.min(255,a[i+2]*1.68)}],tex:512,simple:n=>/chair|seat|handrail/i.test(n)?.02:/wheel/.test(n)?.006:.002,mat:{
    base:m=>m.setNormalTexture(null).setMetallicRoughnessTexture(null).setMetallicFactor(.35).setRoughnessFactor(.25),
    baseElem:m=>m.setMetallicRoughnessTexture(null).setNormalTexture(null).setMetallicFactor(.1).setRoughnessFactor(.4),
    wheel:m=>m.setNormalTexture(null),glass:pbr('glass',0x16222c,.05,.3,.62),

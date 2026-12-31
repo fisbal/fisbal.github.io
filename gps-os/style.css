@@ -140,6 +140,17 @@ body.neon .me s{border-color:rgba(255,120,40,.8);box-shadow:0 0 12px rgba(255,12
 #vehGrid button svg{max-height:52px;width:auto}
 #vehGrid button img{width:100%;max-width:96px;height:auto;aspect-ratio:4/3}
 #vehGrid button small{font-size:11.5px}
+#vehColour{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:10px;border-radius:12px;background:light-dark(#eef1f5,#1b2029)}
+#vehColour .sw{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px 2px;justify-items:center}
+#vehGrid #vehColour .sw button{width:32px;height:32px;min-height:0;padding:0;border-radius:50%;background:var(--c);border:2px solid light-dark(#c3cad4,#4a5363)}
+#vehGrid #vehColour .sw button[aria-pressed=true],#vehGrid #vehColour .sw button[aria-expanded=true]{outline:3px solid var(--blue);outline-offset:2px;background:var(--c)}
+#vehGrid #vehColour .sw .any{--c:conic-gradient(red,#ff0,lime,cyan,blue,magenta,red)}
+#vehColour .sv{position:relative;height:130px;border-radius:10px;touch-action:none;cursor:crosshair;background:linear-gradient(transparent,#000),linear-gradient(90deg,#fff,hsl(var(--h) 100% 50%))}
+#vehColour .sv i{position:absolute;width:24px;height:24px;margin:-12px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #0008;pointer-events:none}
+#vehColour .hue{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:4px 0;border-radius:9px;background:linear-gradient(90deg,red,#ff0,lime,cyan,blue,magenta,red)}
+#vehColour .hue::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;background:#fff;border:1px solid #0006;box-shadow:0 1px 4px #0006}
+#vehColour .hue::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:#fff;border:1px solid #0006}
+#vehGrid #vehColour [data-first]{display:block;min-height:40px;font-size:13px;background:light-dark(#dfe5ee,#2a3240)}
 #vehGrid button[aria-pressed=true]{outline:2px solid var(--blue);background:light-dark(#e3ecff,#1d2a44)}
 .dotprev{width:18px;height:18px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 6px rgba(10,92,255,.25);margin-bottom:16px}
 #layerMenu{max-height:calc(100vh - 100px);overflow:auto}

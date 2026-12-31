@@ -2,7 +2,10 @@
    Models (see README credits):
    - models/ferrari.glb: Ferrari 458 Italia by vicent091036 (Sketchfab), as shipped in the three.js examples.
    - models/concept.glb: Car Concept, Khronos glTF Sample Assets, by Eric Chadwick, CC BY 4.0 (from a CC0 model by Unity Fan).
-   - models/gclass.glb: "Mercedes-Benz G-Class Free Download" by slowpoly (Sketchfab), CC BY 4.0.
+   - models/gwagon.glb: "Mercedes Benz G-class W263" and models/porsche.glb: "Porsche 911 (930) Turbo 1975", both by Lexyc16,
+     models/sedan.glb: "Mercedes E Class W212" by better_peter, models/electric.glb: "Tesla M3 model" by wintrez,
+     models/mustang.glb: "'67 Mustang" by nickbroad, models/mini.glb: "British compact car" and models/suv.glb: "Generic SUV",
+     both by DanielZhabotinsky, models/van.glb: "Suzuki Carry Minivan" by ProPolyModels (all Sketchfab, CC BY 4.0, made like the next ones).
    - models/jeep.glb: "JEEP COMPASS 2021" by fazt.3ds (Sketchfab), CC BY 4.0.
    - models/pickup.glb: "The all new Isuzu D'Max 2021 Model." by mynameisjohn, models/citybus.glb: "Bus" by Mentailst,
      models/schoolbus.glb: "School Bus" by Macaroniii, models/boxtruck.glb: "Light Commercial Truck '07" by DanielZhabotinsky,
@@ -22,30 +25,33 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const KINDS = {
-  sport:   { label: 'Sport',    model: 'ferrari', paint: 0xb3000f },
-  black:   { label: 'Black',    model: 'ferrari', paint: 0x07080a },
-  pearl:   { label: 'Pearl',    model: 'ferrari', paint: 0xf2f2ee },
-  blue:    { label: 'Blue',     model: 'ferrari', paint: 0x0a3d9e },
-  taxi:    { label: 'Taxi',     model: 'ferrari', paint: 0xffb300, taxi: true },
-  police:  { label: 'Police',   model: 'ferrari', paint: 0x0b1220, police: true },
-  concept: { label: 'Concept',  model: 'concept' },
-  gclass:  { label: 'G-Class',  model: 'gclass' },
-  jeep:    { label: 'Jeep',     model: 'jeep', paint: 0xf4f4f2 },
-  jeepblk: { label: 'Jeep Black', model: 'jeep', paint: 0x0a0b0d },
-  jeepred: { label: 'Jeep Red', model: 'jeep', paint: 0x8e0a12 },
+  // one entry per style; paint = its first colour, the person can choose another (setColour). flip = made in metres and mirrored for the map
   // px = size on screen (84 for a car): long vehicles are drawn longer, but not wider than their lane
-  pickup:  { label: 'Pickup',   model: 'pickup', paint: 0xf4f4f2, px: 98, flip: true },
-  pickupblk: { label: 'Pickup Black', model: 'pickup', paint: 0x0a0b0d, px: 98, flip: true },
-  pickupred: { label: 'Pickup Red', model: 'pickup', paint: 0x8e0a12, px: 98, flip: true },
-  bus:     { label: 'City bus', model: 'citybus', px: 165, flip: true },
-  school:  { label: 'School bus', model: 'schoolbus', px: 158, flip: true },
+  sport:    { label: 'Sport',    model: 'ferrari', paint: 0xb3000f },
+  concept:  { label: 'Concept',  model: 'concept', paint: 0xb80006 },
+  porsche:  { label: '911',      model: 'porsche', paint: 0xf2f2ee, px: 82, flip: true },
+  mustang:  { label: 'Mustang',  model: 'mustang', paint: 0x0a2f8a, px: 86, flip: true },
+  sedan:    { label: 'Sedan',    model: 'sedan', paint: 0xa9b0b8, px: 87, flip: true },
+  electric: { label: 'Electric', model: 'electric', paint: 0xb3000f, px: 86, flip: true },
+  mini:     { label: 'Mini',     model: 'mini', paint: 0x0f4a2c, px: 74, flip: true },
+  gclass:   { label: 'G-Class',  model: 'gwagon', paint: 0x2a2e33, px: 86, flip: true },
+  suv:      { label: 'SUV',      model: 'suv', paint: 0xc8641e, px: 83, flip: true },
+  jeep:     { label: 'Jeep',     model: 'jeep', paint: 0xf4f4f2 },
+  van:      { label: 'Van',      model: 'van', paint: 0xf2f3f4, px: 78, flip: true },
+  pickup:   { label: 'Pickup',   model: 'pickup', paint: 0xf4f4f2, px: 98, flip: true },
+  taxi:     { label: 'Taxi',     model: 'sedan', paint: 0xffb300, px: 87, flip: true, taxi: true },
+  police:   { label: 'Police',   model: 'sedan', paint: 0x0b1220, px: 87, flip: true, police: true },
+  bus:      { label: 'City bus', model: 'citybus', paint: 0x084e96, px: 165, flip: true },
+  school:   { label: 'School bus', model: 'schoolbus', px: 158, flip: true }, // always yellow, as the law asks
   boxtruck: { label: 'Delivery', model: 'boxtruck', paint: 0xf2f3f4, px: 108, flip: true },
   bigtruck: { label: 'Big truck', model: 'bigtruck', paint: 0x9c0812, px: 112, flip: true, tow: 'trailer' }, // pulls a trailer that follows it in the turns
-  holo:    { label: 'Hologram', model: 'ferrari', holo: true },
+  holo:     { label: 'Hologram', model: 'ferrari', paint: 0x5fd8ff, holo: true },
   walker:  { label: 'Walker',   model: 'walker', person: true },
   train:   { label: 'Train',    model: 'railcar', ride: true }, // two driving cars and two cars between them, each on its own piece of track
   plane:   { label: 'Plane',    model: 'plane', ride: true }
 };
+/* The colours people chose: { style: number }. Without one, a style has its own paint. */
+const mine = {}, paintOf = k => mine[k] ?? KINDS[k]?.paint;
 const BASE = new URL('.', import.meta.url).href;
 const v3 = () => new THREE.Vector3();
 
@@ -78,7 +84,7 @@ function normalise(root, name) {
     const swap = m => (m && m.transmission > 0 ? new THREE.MeshPhysicalMaterial({ color: 0x1a222c, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.55, clearcoat: 1 }) : m);
     o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
   });
-  const REAL = { gclass: 4.87, jeep: 4.4 };
+  const REAL = { jeep: 4.4 };
   if (REAL[name]) { const f = REAL[name] / size.z; root.scale.multiplyScalar(f); root.position.multiplyScalar(f); size.multiplyScalar(f); }
   wrap.userData = { length: size.z, width: size.x, height: size.y, model: name };
   return wrap;
@@ -132,7 +138,14 @@ function glow(color, size, x, y, z) {
 const LAMPS = {
   ferrari: { head: [0.66, 0.62, 1.92], fsig: [0.92, 0.72, 1.6], tail: [0.66, 0.84, -2.14], rsig: [0.84, 0.84, -2.08] },
   concept: { head: [0.72, 0.82, 2.04], fsig: [0.86, 0.8, 1.9], tail: [0.55, 1.13, -2.02], rsig: [0.86, 1.13, -1.86] },
-  gclass: { head: [0.7, 1.02, 2.4], fsig: [0.76, 1.3, 2.1], tail: [0.76, 0.76, -2.2], rsig: [0.78, 0.92, -2.2] },
+  sedan: { head: [0.76, 0.74, 2.16], fsig: [0.88, 0.74, 2.02], tail: [0.66, 0.86, -2.33], rsig: [0.8, 0.86, -2.2] },
+  electric: { head: [0.68, 0.72, 2.0], fsig: [0.62, 0.46, 2.2], tail: [0.6, 0.92, -2.2], rsig: [0.72, 0.86, -2.12] },
+  mustang: { head: [0.72, 0.6, 2.2], fsig: [0.79, 0.66, 2.16], tail: [0.4, 0.78, -2.32], rsig: [0.7, 0.78, -2.32] },
+  porsche: { head: [0.62, 0.67, 1.84], fsig: [0.6, 0.37, 2.06], tail: [0.5, 0.5, -2.08], rsig: [0.66, 0.55, -1.94] },
+  gwagon: { head: [0.66, 0.92, 2.28], fsig: [0.8, 1.16, 2.0], tail: [0.66, 0.72, -2.15], rsig: [0.82, 0.72, -2.13] },
+  mini: { head: [0.55, 0.68, 1.63], fsig: [0.6, 0.47, 1.62], tail: [0.6, 0.62, -1.67], rsig: [0.6, 0.53, -1.67] },
+  suv: { head: [0.6, 0.74, 2.02], fsig: [0.7, 0.72, 1.96], tail: [0.62, 0.86, -2.07], rsig: [0.68, 1.0, -2.0] },
+  van: { head: [0.48, 0.94, 1.63], fsig: [0.48, 0.64, 1.67], tail: [0.66, 0.88, -1.57], rsig: [0.66, 1.03, -1.55] },
   jeep: { head: [0.7, 1.0, 2.05], fsig: [0.84, 0.92, 1.95], tail: [0.62, 1.12, -2.1], rsig: [0.82, 1.12, -2.0] },
   pickup: { head: [0.72, 1.05, 2.62], fsig: [0.78, 0.76, 2.52], tail: [0.84, 1.18, -2.66], rsig: [0.84, 0.95, -2.66] },
   citybus: { head: [0.87, 1.0, 6.02], fsig: [1.13, 1.0, 5.92], tail: [1.14, 0.92, -6.0], rsig: [1.14, 1.24, -6.0] },
@@ -195,23 +208,24 @@ function dress(base, kind, tail, towed) {
     return car;
   }
   if (base.userData.person) return base; // animated, used as is (skinned meshes are not cloned)
-  const k = KINDS[kind], car = base.clone(true), { length: L, width: W, height: H } = base.userData;
-  car.userData = { ...base.userData };
+  const k = KINDS[kind], paint = paintOf(kind), skin = [], car = base.clone(true), { length: L, width: W, height: H } = base.userData;
+  car.userData = { ...base.userData, skin }; // skin = what takes the chosen colour
   if (base.userData.model === 'ferrari') {
-    const body = new THREE.MeshPhysicalMaterial({ color: k.paint ?? 0xb3000f, metalness: 0.9, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.03 });
+    const body = new THREE.MeshPhysicalMaterial({ color: paint ?? 0xb3000f, metalness: 0.9, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.03 });
     const details = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.45 });
     const glass = new THREE.MeshPhysicalMaterial({ color: 0x0d1218, metalness: 0.3, roughness: 0, transparent: true, opacity: 0.6, clearcoat: 1 });
     const set = (n, m) => { const o = car.getObjectByName(n); if (o) o.material = m; };
-    set('body', body); set('glass', glass);
+    set('body', body); set('glass', glass); if (!k.holo) skin.push(body);
     for (const n of ['rim_fl', 'rim_fr', 'rim_rr', 'rim_rl', 'trim']) set(n, details);
   }
   if (base.userData.model === 'jeep') {
-    const body = new THREE.MeshPhysicalMaterial({ color: k.paint ?? 0xf4f4f2, metalness: 0.6, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.04 });
-    car.traverse(o => { if (o.isMesh && o.material && o.material.name === '00_-_BODY') o.material = body; });
+    const body = new THREE.MeshPhysicalMaterial({ color: paint ?? 0xf4f4f2, metalness: 0.6, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.04 });
+    car.traverse(o => { if (o.isMesh && o.material && o.material.name === '00_-_BODY') o.material = body; }); skin.push(body);
   }
-  if (k.flip && k.paint != null) {
-    const body = new THREE.MeshPhysicalMaterial({ color: k.paint, metalness: 0.5, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.04, side: THREE.DoubleSide });
-    car.traverse(o => { if (o.isMesh && o.material && o.material.name === 'paint') o.material = body; });
+  if (base.userData.model === 'concept') car.traverse(o => { if (o.isMesh && o.material?.name === 'Paint 1 Carmine') { o.material = skin[0] || o.material.clone(); if (!skin.length) { skin.push(o.material); o.material.color.set(paint); } } });
+  if (k.flip && paint != null) {
+    const body = map => { const m = new THREE.MeshPhysicalMaterial({ color: paint, map, metalness: 0.5, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.04, side: THREE.DoubleSide }); skin.push(m); return m; }, made = new Map();
+    car.traverse(o => { if (o.isMesh && o.material?.name === 'paint') { const t = o.material.map || null; if (!made.has(t)) made.set(t, body(t)); o.material = made.get(t); } }); // the bus keeps its panel lines (a grey picture)
   }
   // realistic contact shadow under the car
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.42, L * 1.15), new THREE.MeshBasicMaterial({ map: ao(), blending: THREE.MultiplyBlending, toneMapped: false, transparent: true, premultipliedAlpha: true, depthWrite: false }));
@@ -228,7 +242,7 @@ function dress(base, kind, tail, towed) {
     car.add(glow(0xdcecff, 0.42, s * at.head[0], at.head[1], at.head[2]));
     rear.add(glow(0xff2a2a, 0.4, s * at.tail[0], at.tail[1], at.tail[2]));
   }
-  const roofY = H * 0.86, roofZ = -0.75; // on the rear deck, behind the seats
+  const roofY = H * 0.985, roofZ = -0.25; // on the roof
   if (k.taxi) {
     const sign = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.17, 0.24), emissive(0xfff0b0, 1.4)); sign.position.set(0, roofY + 0.08, roofZ); car.add(sign);
     car.add(glow(0xffe58a, 1.1, 0, roofY + 0.12, roofZ));
@@ -243,10 +257,11 @@ function dress(base, kind, tail, towed) {
   }
   if (k.holo) {
     const meshes = []; car.traverse(o => { if (o.isMesh && o !== sh && !o.isSprite) meshes.push(o); });
-    const skin = new THREE.MeshBasicMaterial({ color: 0x0b5fa8, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
-    const line = new THREE.LineBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+    const glassy = new THREE.MeshBasicMaterial({ color: new THREE.Color(paint).multiplyScalar(0.45), transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+    const line = new THREE.LineBasicMaterial({ color: paint, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+    skin.push(glassy, line);
     for (const o of meshes) {
-      o.material = skin;
+      o.material = glassy;
       const e = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 28), line); o.add(e);
     }
     car.traverse(o => { if (o.isSprite) o.visible = false; });
@@ -468,6 +483,10 @@ function create(map) {
   }
   return {
     layer, st, setKind,
+    repaint(kind) { // a new colour for what is on screen, at once and without loading anything
+      if (kind !== st.of || !car) return; const c = paintOf(kind), s = car.userData.skin || []; if (c == null) return;
+      s.forEach((m, i) => { m.color.set(c); if (KINDS[kind].holo && !i) m.color.multiplyScalar(0.45); }); map.triggerRepaint();
+    },
     setSpeed(v) { st.speed = v || 0; },
     setDark(v) { if (st.dark !== !!v) { st.dark = !!v; if (st.visible) map.triggerRepaint(); } }, // headlights
     setSignal(side) { if (st.signal === side) return; st.signal = side; st.signalAt = st.movedAt = performance.now(); if (st.visible) map.triggerRepaint(); }, // '', 'left' or 'right'
@@ -479,7 +498,7 @@ function create(map) {
 }
 
 /* Pictures of each vehicle for the picker (used once to make models/thumbs/*.png). */
-async function thumbnails(size = 320, only) {
+async function thumbnails(size = 320, only, paint) { // paint: all of them in this colour
   const c = document.createElement('canvas'); c.width = size; c.height = Math.round(size * 0.75);
   const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: true, preserveDrawingBuffer: true });
   r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -487,7 +506,8 @@ async function thumbnails(size = 320, only) {
   sc.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
   const out = {};
   for (const k of Object.keys(KINDS).filter(k => !KINDS[k].person && !KINDS[k].ride && (!only || only.includes(k)))) {
-    const K = KINDS[k], v = dress(await loadModel(K.model), k, false, K.tow && await loadModel(K.tow)), L = v.userData.length;
+    const was = mine[k]; if (paint != null) mine[k] = paint;
+    const K = KINDS[k], v = dress(await loadModel(K.model), k, false, K.tow && await loadModel(K.tow)), L = v.userData.length; mine[k] = was;
     if (K.flip) v.scale.x = -1; // made mirrored for the map
     const cam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 200);
     cam.position.set(L * 1.1, L * 0.62, L * 1.2); cam.lookAt(0, 0.45, 0);
@@ -502,5 +522,8 @@ async function thumbnails(size = 320, only) {
   return out;
 }
 
-window.Car3D = { KINDS, create, thumbnails, THREE, loadModel };
+/* c = a number, or null for the style's own paint. */
+function setColour(kind, c) { mine[kind] = c ?? undefined; }
+
+window.Car3D = { KINDS, setColour, create, thumbnails, THREE, loadModel };
 window.dispatchEvent(new Event('car3d-ready'));

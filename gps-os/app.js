@@ -7,6 +7,14 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('gpsos.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('gpsos.' + k, JSON.stringify(v)); } catch {} }
 };
+/* The person's own vehicle and the colour chosen for each style. Before 1.0.560 (2026-12-31) some colours were vehicles of their own: they stay as they were. */
+const colours = (c => { const o = {}; for (const k in c) if (/^#[0-9a-f]{6}$/.test(c[k])) o[k] = c[k]; return o; })(store.get('vehicleColours', {}) || {});
+const VEHICLES = 'dot sport porsche mustang sedan electric mini concept gclass jeep suv van pickup taxi police bus school boxtruck bigtruck holo'.split(' ');
+function ownVehicle() {
+  const v = store.get('vehicle', 'sport'), old = { black: ['sport', '#07080a'], pearl: ['sport', '#f2f2ee'], blue: ['sport', '#0a3d9e'], jeepblk: ['jeep', '#0a0b0d'], jeepred: ['jeep', '#8e0a12'], pickupblk: ['pickup', '#0a0b0d'], pickupred: ['pickup', '#8e0a12'], bike: ['dot'] }[v];
+  if (old) { store.set('vehicle', old[0]); if (old[1]) { colours[old[0]] = old[1]; store.set('vehicleColours', colours); } return old[0]; }
+  return VEHICLES.includes(v) ? v : 'sport';
+}
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------- sources ---------- */
@@ -36,7 +44,7 @@ const S = {
   buildings: store.get('buildings', true),
   voice: store.get('voice', true),
   mode: store.get('mode', 'car') === 'bike' ? 'bike' : 'car', // the app opens with your car: after one look at Train, Plane or Walk, a walking person stood there instead at every opening (Martin, 2026-12-31). A saved trip brings its own mode back (resumeTrip)
-  vehicle: (v => (['dot', 'sport', 'black', 'pearl', 'blue', 'taxi', 'police', 'concept', 'gclass', 'jeep', 'jeepblk', 'jeepred', 'pickup', 'pickupblk', 'pickupred', 'bus', 'school', 'boxtruck', 'bigtruck', 'holo'].includes(v) ? v : v === 'bike' ? 'dot' : v === 'suv' ? 'gclass' : 'sport'))(store.get('vehicle', 'sport')),
+  vehicle: ownVehicle(),
   pos: null, heading: null, follow: false, watch: null, northUp: store.get('northUp', false),
   place: null, route: null, nav: false, stepIdx: 0, offCount: 0, lastReroute: 0, spoken: {},
   wake: null,
@@ -513,8 +521,8 @@ function vehicleSVG(k) {
   return s.join('');
 }
 /* Marker choices: 3D glossy vehicles (car3d.js), with flat drawings as a fallback. */
-const PICK = [['dot', gpsL('Dot', 'Point')], ['sport', 'Sport'], ['black', gpsL('Black', 'Noire')], ['pearl', gpsL('Pearl', 'Perle')], ['blue', gpsL('Blue', 'Bleue')], ['taxi', 'Taxi'], ['police', 'Police'], ['concept', 'Concept'], ['gclass', 'G-Class'], ['jeep', 'Jeep'], ['jeepblk', gpsL('Jeep Black', 'Jeep noir')], ['jeepred', gpsL('Jeep Red', 'Jeep rouge')], ['pickup', 'Pickup'], ['pickupblk', gpsL('Pickup Black', 'Pickup noir')], ['pickupred', gpsL('Pickup Red', 'Pickup rouge')], ['bus', gpsL('City bus', 'Autobus')], ['school', gpsL('School bus', 'Autobus scolaire')], ['boxtruck', gpsL('Delivery truck', 'Camion de livraison')], ['bigtruck', gpsL('Big truck', 'Camion lourd')], ['holo', gpsL('Hologram', 'Holo')]];
-const FLAT = { sport: 'car', black: 'car', pearl: 'car', blue: 'car', concept: 'car', gclass: 'car', jeep: 'car', jeepblk: 'car', jeepred: 'car', pickup: 'car', pickupblk: 'car', pickupred: 'car', school: 'bus', boxtruck: 'truck', bigtruck: 'truck', holo: 'car' };
+const PICK = [['dot', gpsL('Dot', 'Point')], ['sport', 'Sport'], ['porsche', '911'], ['mustang', 'Mustang'], ['sedan', gpsL('Sedan', 'Berline')], ['electric', gpsL('Electric', 'Électrique')], ['mini', 'Mini'], ['concept', 'Concept'], ['gclass', 'G-Class'], ['jeep', 'Jeep'], ['suv', gpsL('SUV', 'VUS')], ['van', gpsL('Van', 'Fourgonnette')], ['pickup', 'Pickup'], ['taxi', 'Taxi'], ['police', 'Police'], ['bus', gpsL('City bus', 'Autobus')], ['school', gpsL('School bus', 'Autobus scolaire')], ['boxtruck', gpsL('Delivery truck', 'Camion de livraison')], ['bigtruck', gpsL('Big truck', 'Camion lourd')], ['holo', gpsL('Hologram', 'Holo')]];
+const FLAT = { school: 'bus', boxtruck: 'truck', bigtruck: 'truck' }, flatOf = k => FLAT[k] || (VEH[k] || !PICK.some(p => p[0] === k) ? k : 'car');
 let car3d = null;
 // the 3D figure that moves for you: your car, or a walking person on foot and on transit (until you board)
 const riding = () => bySched() && !!window.gpsModes?.riding?.();
@@ -526,7 +534,7 @@ function drawMe() {
   // walking and transit: the classic blue dot with a heading cone; bike and plane: their own top-down icon
   const k = S.mode === 'car' ? S.vehicle : S.mode === 'bike' ? 'bike' : S.mode === 'plane' && onRoad() ? 'plane' : asTrain() ? 'train' : riding() ? window.gpsModes.riding() : 'walker';
   // (modes.js loads after this file: until then a walker or bus has no drawing yet, so show the dot, never crash)
-  const art = k === 'dot' || use3d() ? '' : window.gpsModeIcon?.(k) || (VEH[FLAT[k] || k] ? vehicleSVG(FLAT[k] || k) : '');
+  const art = k === 'dot' || use3d() ? '' : window.gpsModeIcon?.(k) || (VEH[flatOf(k)] ? vehicleSVG(flatOf(k)) : '');
   const flat = k === 'dot' || (!art && !use3d()) ? '<b></b><i></i>' : art ? `<u>${art}</u>` : '';
   meEl.innerHTML = '<s></s><s></s>' + flat;
   meEl.classList.toggle('veh', !flat.startsWith('<b>'));
@@ -541,21 +549,75 @@ function sync3d() {
   car3d.setSpeed?.(S.pos?.spd);
   if (use3d() && S.pos && !depot()?.wait) { if (gliding()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg); else car3d.setPose(S.pos.lng, S.pos.lat, S.heading ?? 0); } else car3d.hide();
 }
+(() => { // its own names: every script of the page shares one space
+const grid = $('vehGrid'), tiles = () => [...grid.querySelectorAll('[data-v]')];
 function drawPicker() {
-  $('vehGrid').innerHTML = PICK.map(([k, label]) => `<button data-v="${k}" aria-pressed="${k === S.vehicle}" title="${label}">${k === 'dot' ? '<span class="dotprev"></span>' : `<img src="models/thumbs/${k}.png" alt="" loading="lazy">`}<small>${label}</small></button>`).join('');
+  grid.innerHTML = PICK.map(([k, label]) => `<button data-v="${k}" aria-pressed="${k === S.vehicle}" title="${label}">${k === 'dot' ? '<span class="dotprev"></span>' : `<img src="models/thumbs/${k}.webp" alt="" loading="lazy">`}<small>${label}</small></button>`).join('');
+  for (const k in colours) paintTile(k);
+  colourPad();
 }
-drawPicker();
-$('vehGrid').addEventListener('click', e => {
+grid.addEventListener('click', e => {
   const b = e.target.closest('button[data-v]'); if (!b) return;
+  // the colours open under the row of the choice: keep the button that was touched where it is
+  const y = b.getBoundingClientRect().top, box = $('layerMenu');
   store.set('vehicle', b.dataset.v); window.gpsSetVehicle(b.dataset.v);
+  box.scrollTop += b.getBoundingClientRect().top - y;
 });
 /* Show another vehicle for a while (the truck and bus modes) without forgetting the person's own; with no id, back to their own. */
 window.gpsSetVehicle = id => {
-  S.vehicle = PICK.some(([k]) => k === id) ? id : store.get('vehicle', 'sport');
+  S.vehicle = PICK.some(([k]) => k === id) ? id : ownVehicle();
   if (use3d()) car3d.setKind(kind3d());
   drawMe(); updateHeadingMarker();
-  for (const x of $('vehGrid').children) x.setAttribute('aria-pressed', String(x.dataset.v === S.vehicle));
+  for (const x of tiles()) x.setAttribute('aria-pressed', String(x.dataset.v === S.vehicle));
+  colourPad();
 };
+/* ---------- the colour of each vehicle ---------- */
+const NAMED = [['#f4f4f2', 'White', 'Blanc'], ['#a9b0b8', 'Silver', 'Argent'], ['#4a4f57', 'Grey', 'Gris'], ['#0a0b0d', 'Black', 'Noir'], ['#a00712', 'Red', 'Rouge'], ['#d9480f', 'Orange', 'Orange'], ['#ffb300', 'Yellow', 'Jaune'], ['#0f4a2c', 'Green', 'Vert'], ['#17a2a2', 'Turquoise', 'Turquoise'], ['#0a3d9e', 'Blue', 'Bleu'], ['#5b2a9d', 'Purple', 'Violet'], ['#d6458b', 'Pink', 'Rose'], ['#c7a35a', 'Gold', 'Or']];
+const FIXED = { dot: 1, school: 1 }; // no paint; a school bus is always yellow
+const num = c => parseInt(c.slice(1), 16);
+let padOpen = false, hsv = [0, 1, 1];
+function setColour(k, c) { // c = '#rrggbb', or null for its first colour
+  if (c) colours[k] = c; else delete colours[k];
+  store.set('vehicleColours', colours);
+  window.Car3D?.setColour(k, c && num(c)); car3d?.repaint?.(k); paintTile(k);
+}
+/* The picture in the list: mixed from one of the vehicle in white and one in black, so no 3D has to be drawn for it. */
+const pics = {}, pic = u => pics[u] ||= new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = e => { delete pics[u]; no(e); }; i.src = u; });
+async function paintTile(k) {
+  const im = grid.querySelector(`[data-v="${k}"] img`), c = colours[k]; if (!im) return;
+  if (!c) { im.src = `models/thumbs/${k}.webp`; return; }
+  try {
+    const [w, b] = await Promise.all(['w', 'b'].map(x => pic(`models/thumbs/${k}-${x}.webp`))); if (colours[k] !== c) return;
+    const read = i => { const v = document.createElement('canvas'); v.width = i.naturalWidth; v.height = i.naturalHeight; const g = v.getContext('2d', { willReadFrequently: true }); g.drawImage(i, 0, 0); return [v, g, g.getImageData(0, 0, v.width, v.height)]; };
+    const [v, g, W] = read(w), B = read(b)[2].data, D = W.data, n = num(c), f = [n >> 16, n >> 8 & 255, n & 255].map(x => x / 244);
+    for (let i = 0; i < D.length; i += 4) for (let j = 0; j < 3; j++) D[i + j] = B[i + j] + (D[i + j] - B[i + j]) * f[j];
+    g.putImageData(W, 0, 0); im.src = v.toDataURL();
+  } catch {}
+}
+const toHex = ([h, s, v]) => '#' + [5, 3, 1].map(n => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, '0'); }).join('');
+const toHsv = c => { const n = num(c), [r, g, b] = [n >> 16, n >> 8 & 255, n & 255].map(x => x / 255), v = Math.max(r, g, b), d = v - Math.min(r, g, b); return [d ? (60 * (v === r ? (g - b) / d : v === g ? 2 + (b - r) / d : 4 + (r - g) / d) + 360) % 360 : hsv[0], v ? d / v : 0, v]; };
+const pad = document.createElement('div'); pad.id = 'vehColour';
+function colourPad() { // under the row of the chosen vehicle
+  const all = tiles(), i = all.findIndex(x => x.dataset.v === S.vehicle); pad.remove(); if (i < 0 || FIXED[S.vehicle]) return;
+  const c = colours[S.vehicle] || '';
+  pad.innerHTML = `<div class="sw" role="group" aria-label="${gpsL('Colour', 'Couleur')}">${NAMED.map(([x, en, fr]) => `<button data-c="${x}" style="--c:${x}" aria-pressed="${x === c}" aria-label="${gpsL(en, fr)}" title="${gpsL(en, fr)}"></button>`).join('')}<button data-pad class="any" aria-expanded="${padOpen}" aria-label="${gpsL('More colours', 'Plus de couleurs')}" title="${gpsL('More colours', 'Plus de couleurs')}"></button></div>${padOpen ? `<div class="sv"><i></i></div><input type="range" class="hue" min="0" max="359" aria-label="${gpsL('Shade', 'Teinte')}">` : ''}${c ? `<button data-first>${gpsL('First colour', 'Couleur d’origine')}</button>` : ''}`;
+  all[Math.min(all.length - 1, (i >> 2) * 4 + 3)].after(pad); if (padOpen) { hsv = toHsv(c || '#a00712'); showPad(); }
+}
+function showPad() {
+  const sv = pad.querySelector('.sv'); if (!sv) return; sv.style.setProperty('--h', hsv[0]); const p = sv.firstChild; p.style.left = hsv[1] * 100 + '%'; p.style.top = (1 - hsv[2]) * 100 + '%'; p.style.background = toHex(hsv); pad.querySelector('.hue').value = hsv[0];
+}
+const mix = () => { const c = toHex(hsv); showPad(); setColour(S.vehicle, c); for (const x of pad.querySelectorAll('[data-c]')) x.setAttribute('aria-pressed', String(x.dataset.c === c)); };
+pad.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
+  if (b.dataset.c) setColour(S.vehicle, b.dataset.c); else if ('pad' in b.dataset) padOpen = !padOpen; else setColour(S.vehicle, null);
+  colourPad();
+});
+pad.addEventListener('input', e => { if (e.target.className === 'hue') { hsv[0] = +e.target.value; if (hsv[1] < 0.05) hsv[1] = 0.85; if (hsv[2] < 0.05) hsv[2] = 0.7; mix(); } });
+const drag = e => { const r = pad.querySelector('.sv').getBoundingClientRect(), at = (x, a, l) => Math.max(0, Math.min(1, (x - a) / l)); hsv[1] = at(e.clientX, r.left, r.width); hsv[2] = 1 - at(e.clientY, r.top, r.height); mix(); };
+pad.addEventListener('pointerdown', e => { const s = e.target.closest('.sv'); if (!s) return; e.preventDefault(); s.setPointerCapture(e.pointerId); drag(e); });
+pad.addEventListener('pointermove', e => { if (e.target.closest?.('.sv')?.hasPointerCapture(e.pointerId)) drag(e); });
+drawPicker();
+})();
 /* Headlights: on after sunset, or whenever the night map is showing. */
 function carLights() { car3d?.setDark?.(S.style === 'neon' || window.gpsWeather?.isDay?.() === false); }
 setInterval(carLights, 30e3);
@@ -629,6 +691,7 @@ function carSignal(at) { // at = { pt, i }: the car's place on the route line, o
 function setup3d() {
   if (car3d || !window.Car3D) return;
   try {
+    for (const k in colours) Car3D.setColour(k, parseInt(colours[k].slice(1), 16));
     car3d = Car3D.create(map); window.gpsCar = car3d; car3d.setKind(kind3d()); carLights();
     ensureCarLayer();
     drawMe();
