@@ -1,6 +1,6 @@
 name: GPS OS bus speeds
 
-# Twice an hour, 5 minutes: how fast the Montréal buses move on each street (STM open data, CC BY 4.0), added to the memory on the branch
+# About every 25 minutes (clock.yml; the schedule below is only a reserve), for 5 minutes: how fast the Montréal buses move on each street (STM open data, CC BY 4.0), added to the memory on the branch
 # "bus-speeds" for GPS OS (gps-os/buses.js). One single commit, main is never touched. Never merge or delete that branch: it is the memory.
 
 on:

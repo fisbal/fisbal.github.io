@@ -1,0 +1,45 @@
+name: GPS OS clock
+
+# GitHub starts scheduled runs of this repository only every few hours, too late for road closures. So this clock restarts itself:
+# it waits 25 minutes, starts "road closures" and "bus speeds", then starts its own next turn.
+# The wait is the "Wait timer" of the environment "clock" (Settings, Environments): no machine runs while it waits.
+# Without that timer the turn stops at once and starts nothing, so it can never run in a fast circle.
+# Only one turn at a time, and one at most behind it. To stop it for good: Actions, "GPS OS clock", "...", Disable workflow,
+# then cancel the waiting run; the environment "clock" can then be deleted in Settings.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "27 * * * *" # only starts the circle again if it was ever broken
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/clock.yml
+
+permissions:
+  actions: write
+
+concurrency:
+  group: gps-clock
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: clock
+    steps:
+      - name: Start the road data, then the next turn
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          MADE="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)"
+          AGE=$(( ( $(date +%s) - $(date -d "$MADE" +%s) ) / 60 ))
+          if [ "$AGE" -lt 15 ]; then
+            echo "::notice::No wait ($AGE min): the environment 'clock' has no 25-minute wait timer yet. Nothing started."
+            exit 0
+          fi
+          # one that fails must not stop the other one, nor the next turn
+          for W in road-closures.yml bus-speeds.yml; do gh workflow run "$W" --ref main || echo "::warning::$W did not start"; done
+          gh workflow run clock.yml --ref main
