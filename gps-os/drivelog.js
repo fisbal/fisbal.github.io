@@ -3,7 +3,7 @@
    Kept on this device only (last ~3 hours) until you press "Save drive report". */
 (() => {
   const KEY = 'gpsos.drivelog', MAX = 12000;
-  const LOG = { v: 1, started: Date.now(), ua: navigator.userAgent, screen: [innerWidth, innerHeight, devicePixelRatio], fixes: [], perf: [], errors: [], routes: [] };
+  const LOG = { v: 1, started: Date.now(), ua: navigator.userAgent, screen: [innerWidth, innerHeight, devicePixelRatio], fixes: [], perf: [], errors: [], routes: [], eta: [] };
   try { const old = JSON.parse(localStorage.getItem(KEY) || 'null'); if (old && Date.now() - old.started < 6 * 3600e3) Object.assign(LOG, old, { ua: LOG.ua, screen: LOG.screen }); } catch {}
   const S = () => window.gpsS, M = () => window.gpsMap;
 
@@ -29,11 +29,16 @@
     LOG.perf.push([Date.now(), fps, tiles, +m.getZoom().toFixed(2), Math.round(m.getPitch()), s.stepIdx, s.snapped ? 1 : 0, window.gpsRoads3d ? (window.gpsRoads3d.mode || '-') + (window.gpsRoads3d.on ? '+' : '') : '', window.gpsPerf?.level ?? null]);
     if (LOG.perf.length > MAX / 2) LOG.perf.splice(0, LOG.perf.length - MAX / 2);
   }, 2000);
-  // the route of each trip
+  // the time left the app shows, every 30 s, to compare with the real arrival
+  setInterval(() => {
+    const s = S(); if (!s?.nav || !s.route) return; const left = window.gpsTraffic?.timeLeft?.(s.route); if (!Number.isFinite(left)) return;
+    LOG.eta.push([Date.now(), Math.round(left), s.stepIdx]); if (LOG.eta.length > 1500) LOG.eta.shift();
+  }, 30000);
+  // the route of each trip, its time and how many pieces of it had a learned speed
   let lastRoute = null;
   setInterval(() => {
     const r = S()?.route; if (!r || r === lastRoute) return; lastRoute = r;
-    LOG.routes.push({ t: Date.now(), coords: r.geometry.coordinates.slice(0, 20000).map(c => [+c[0].toFixed(6), +c[1].toFixed(6)]), steps: r.steps.map(st => [st.maneuver.type, st.maneuver.modifier || '', st.name || '']) });
+    LOG.routes.push({ t: Date.now(), coords: r.geometry.coordinates.slice(0, 20000).map(c => [+c[0].toFixed(6), +c[1].toFixed(6)]), time: Math.round(r.duration), learned: r.traffic?.learned ?? null, pieces: r.traffic?.pieces ?? null, live: r.traffic?.live ?? null, steps: r.steps.map(st => [st.maneuver.type, st.maneuver.modifier || '', st.name || '']) });
     if (LOG.routes.length > 6) LOG.routes.shift();
   }, 3000);
   const err = m => { LOG.errors.push([Date.now(), String(m).slice(0, 300)]); if (LOG.errors.length > 200) LOG.errors.shift(); };
@@ -48,14 +53,14 @@
     persist();
     const d = new Date(), pad = n => String(n).padStart(2, '0');
     const name = `gps-os-drive-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...LOG, laneTest: window.gpsLaneCam?.log() })], { type: 'application/json' })); a.download = name;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...LOG, laneTest: window.gpsLaneCam?.log(), share: window.gpsShare?.report, speeds: window.gpsSpeeds?.count })], { type: 'application/json' })); a.download = name;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
     const st = document.getElementById('driveLogStatus');
     if (st) st.textContent = gpsL(`Saved ${name} (${LOG.fixes.length} GPS points) to your Downloads. Send it in the chat.`, `${name} (${LOG.fixes.length} points GPS) est dans vos Téléchargements. Envoyez-le dans la conversation.`);
   }
   addEventListener('DOMContentLoaded', () => {
     document.getElementById('btnDriveLog')?.addEventListener('click', save);
-    document.getElementById('btnDriveLogClear')?.addEventListener('click', () => { LOG.fixes = []; LOG.perf = []; LOG.errors = []; LOG.routes = []; LOG.started = Date.now(); persist(); const st = document.getElementById('driveLogStatus'); if (st) st.textContent = gpsL('Drive report cleared.', 'Rapport de conduite effacé.'); });
+    document.getElementById('btnDriveLogClear')?.addEventListener('click', () => { LOG.fixes = []; LOG.perf = []; LOG.errors = []; LOG.routes = []; LOG.eta = []; LOG.started = Date.now(); persist(); const st = document.getElementById('driveLogStatus'); if (st) st.textContent = gpsL('Drive report cleared.', 'Rapport de conduite effacé.'); });
   });
   window.gpsDriveLog = { save, data: () => LOG };
 })();

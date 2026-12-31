@@ -570,20 +570,54 @@ function signalSide(s) {
     default: return ''; // a new street name, going straight, arriving
   }
 }
+/* Every turn that needs the signal, in order: { at, from, end, side } in metres along the route. Beside the turns that are
+   announced, the bends at a junction nobody announces (a short link between two roads) count too. The signal stays on until
+   the car has finished turning ('end'), not at the point where the turn is announced: on a ramp the bend comes 40 to 100 m later. */
+function signalList(R) {
+  const c = R.geometry.coordinates, T = R.turnAt || (R.turnAt = turnsAt(R)), cum = R.cum, tot = cum[cum.length - 1], out = [];
+  const ptAt = x => { x = Math.max(0, Math.min(tot, x)); let lo = 1, hi = c.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < x) lo = m + 1; else hi = m; }
+    const p = c[lo - 1], q = c[lo], f = (x - cum[lo - 1]) / ((cum[lo] - cum[lo - 1]) || 1); return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]; };
+  const turn = (a, b, x, y) => ((gBrg(ptAt(x), ptAt(y)) - gBrg(ptAt(a), ptAt(b)) + 540) % 360) - 180; // + is to the right
+  const corner = x => (x < 12 || x > tot - 12 ? 0 : turn(x - 25, x - 6, x + 6, x + 25));
+  R.steps.forEach((s, k) => {
+    const last = k === R.steps.length - 1, at = T[k], round = /roundabout|rotary/.test(s.maneuver?.type || '');
+    if (k && !last && at != null) { let side = signalSide(s);
+      if (!side && !round && !s.stop) { const g = corner(at); if (Math.abs(g) >= 50) side = g > 0 ? 'right' : 'left'; } // called "straight" or a new name, but it is a street corner
+      if (side) out.push({ at, side }); }
+    if (last || at == null || round) return;
+    const to = T.slice(k + 1).find(x => x != null) ?? tot; let from = at;
+    for (const x of [...(s.intersections || []).slice(1).filter(x => x.bearings?.length > 2), ...(s.corners || []).map(q => ({ location: q }))]) {
+      const p = x.location; let bd = 15, bx = null; for (let i = Math.max(0, firstAt(cum, from) - 1); i < c.length && cum[i] <= to; i++) { const d = gDist(c[i], p); if (d < bd) { bd = d; bx = cum[i]; if (d < 1) break; } }
+      if (bx == null) continue; from = bx;
+      // a short link that leaves the road going straight on: its bend comes up to 45 m after the point where it leaves
+      if (x.bearings && x.out != null && x.in != null && Math.abs(corner(bx)) < 50) { const on = x.bearings[x.in] + 180;
+        if (x.bearings.some((b, j) => j !== x.in && j !== x.out && Math.abs(((b - on + 540) % 360) - 180) < 30)) { let g = 0, w = bx; for (let y = bx; y <= bx + 45; y += 3) if (Math.abs(corner(y)) > Math.abs(g)) { g = corner(y); w = y; } bx = w; } }
+      if (bx - at < 25 && k || to - bx < 25) continue; // part of the announced turn
+      const g = corner(bx); if (Math.abs(g) >= 50 && !(out.length && bx - out[out.length - 1].at < 25)) out.push({ at: bx, side: g > 0 ? 'right' : 'left' });
+    }
+  });
+  out.forEach((t, i) => { const sg = t.side === 'right' ? 1 : -1, max = Math.min(t.at + 150, out[i + 1]?.at ?? tot); t.end = t.at + 3;
+    for (let x = t.at - 6; x < max && x - t.end < 30; x += 4) if (turn(x - 5, x + 5, x + 7, x + 17) * sg >= 6) t.end = Math.min(max, x + 12);
+    // the road itself bends sharply the other way first: the signal waits until that bend is behind, so it never shows left in a right bend
+    for (let y = Math.max(out[i - 1]?.end ?? 0, t.at - 400); y < t.at - 20; y += 4) if (corner(y) * sg <= -50) t.from = y + 12; });
+  return out;
+}
+const firstAt = (cum, x) => { let lo = 0, hi = cum.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < x) lo = m + 1; else hi = m; } return lo; };
 function carSignal(at) { // at = { pt, i }: the car's place on the route line, or null when it is not on it
   const R = S.route, c = R?.geometry?.coordinates;
   if (!c || !at || at.i == null || S.wrong || S.aside || R.trip) return '';
-  const T = R.turnAt || (R.turnAt = turnsAt(R)), me = R.cum[at.i] + gDist(c[at.i], at.pt), v = S.pos.spd || 0;
+  const L = R.signals || (R.signals = signalList(R)), me = R.cum[at.i] + gDist(c[at.i], at.pt), v = S.pos.spd || 0;
   let tail = '';
-  for (let k = Math.max(1, S.stepIdx - 1); k <= S.stepIdx + 2 && k < R.steps.length; k++) {
-    if (T[k] == null || me > T[k] + 12) continue;
-    if (k < S.stepIdx || me > T[k] + 3) { // this turn is made: its signal ends 3 seconds later, or at once when the next turn is close
-      if (R.signalFor === k) { R.signalEnd ??= Date.now() + 3000; if (Date.now() < R.signalEnd) tail = signalSide(R.steps[k]); }
+  for (const t of L) {
+    if (me > t.end + 12) continue;
+    if (me > t.end) { // this turn is made: its signal ends 3 seconds later, or at once when the next turn is close
+      if (R.signalFor === t) { R.signalEnd ??= Date.now() + 3000; if (Date.now() < R.signalEnd) tail = t.side; }
       continue;
     }
+    if (me < t.from) break;
     // once on for a turn it stays on, also while slowing down and waiting in line for the light
-    if (T[k] - me > (R.signalFor === k ? 450 : Math.max(40, Math.min(400, v * 10)))) break;
-    const side = signalSide(R.steps[k]); if (side) { R.signalFor = k; R.signalEnd = null; return side; }
+    if (t.at - me > (R.signalFor === t ? 450 : Math.max(40, Math.min(400, v * 10)))) break;
+    R.signalFor = t; R.signalEnd = null; return t.side;
   }
   return tail;
 }
@@ -990,11 +1024,11 @@ function laneUpdate(force) {
   for (const t of turns) if (t.last != null) for (let i = i0; i <= i1; i++) if (cum[i] > t.at && cum[i] <= t.end && R.raw[i] !== t.last) { R.raw[i] = t.last; changed = true; }
   R.doneTo = Math.max(R.doneTo || 0, i1);
   if (!changed && !force) return;
-  // ease from one lane offset to the next over about 12 m each way, so lane changes at junctions are gentle curves
+  // ease from one lane offset to the next over about 20 m each way, so lane changes at junctions are gentle curves
   for (let i = Math.max(0, i0 - 30); i <= Math.min(n - 1, i1 + 30); i++) {
     let s = 0, w = 0;
-    for (let j = i; j >= 0 && cum[i] - cum[j] <= 12; j--) if (R.raw[j] != null) { s += R.raw[j]; w++; }
-    for (let j = i + 1; j < n && cum[j] - cum[i] <= 12; j++) if (R.raw[j] != null) { s += R.raw[j]; w++; }
+    for (let j = i; j >= 0 && cum[i] - cum[j] < 30; j--) if (R.raw[j] != null) { const v = 1 - (cum[i] - cum[j]) / 30; s += R.raw[j] * v; w += v; }
+    for (let j = i + 1; j < n && cum[j] - cum[i] < 30; j++) if (R.raw[j] != null) { const v = 1 - (cum[j] - cum[i]) / 30; s += R.raw[j] * v; w += v; }
     if (w) R.off[i] = s / w;
   }
   laneGeom();

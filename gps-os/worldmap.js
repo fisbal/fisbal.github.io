@@ -97,7 +97,8 @@ async function load(url, signal) {
   throw err || new Error('Not saved on this device');
 }
 maplibregl.addProtocol('gpsos', async (p, ctl) => {
-  const b = await load(new URL(p.url.replace('gpsos://', 'https://')).href, ctl?.signal);
+  const url = new URL(p.url.replace('gpsos://', 'https://')).href, q = p.type !== 'json' && window.gpsCity && url.match(TILE);
+  let b = await load(url, ctl?.signal); if (q && q[1] === '14') b = await gpsCity.fix(+q[2], +q[3], b); // real buildings in the cities already done
   return { data: p.type === 'json' ? JSON.parse(new TextDecoder().decode(b)) : b.byteOffset || b.length !== b.buffer.byteLength ? b.slice().buffer : b.buffer };
 });
 const transform = url => HOSTS.test(url) ? { url: url.replace('https://', 'gpsos://') } : undefined;
