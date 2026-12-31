@@ -8,6 +8,8 @@
      Shown when walking or taking transit, repainted glossy white with blue joints, animated by your real speed.
    - models/train.glb: "Amtrak Cities Sprinter" by Mavis_Ow (Sketchfab), CC BY 4.0, repainted in GPS OS black and gold.
    - models/coach.glb: "Budd Amfleet 1" by scaxfphi876 (Sketchfab), CC BY 4.0, simplified and repainted, emblem removed.
+   - models/railcar.glb, railcar-mid.glb: "RABe523" (Stadler FLIRT) by hotdoghans (Sketchfab), CC BY 4.0, simplified and repainted
+     white and yellow; its bogies come from the coach above, its pantograph from the locomotive above.
    - models/plane.glb: the MartinB Air airliner of our own Sky Control 3D.
    Exposes window.Car3D once loaded and fires a 'car3d-ready' event. */
 import * as THREE from 'three';
@@ -29,7 +31,7 @@ const KINDS = {
   jeepred: { label: 'Jeep Red', model: 'jeep', paint: 0x8e0a12 },
   holo:    { label: 'Hologram', model: 'ferrari', holo: true },
   walker:  { label: 'Walker',   model: 'walker', person: true },
-  train:   { label: 'Train',    model: 'train', ride: true }, // the locomotive and its coaches, each on its own piece of track
+  train:   { label: 'Train',    model: 'railcar', ride: true }, // two driving cars and two cars between them, each on its own piece of track
   plane:   { label: 'Plane',    model: 'plane', ride: true }
 };
 const BASE = new URL('.', import.meta.url).href;
@@ -38,7 +40,7 @@ const v3 = () => new THREE.Vector3();
 /* ---------- loading ---------- */
 const draco = new DRACOLoader().setDecoderPath(BASE + 'three/addons/draco/');
 const loader = new GLTFLoader().setDRACOLoader(draco);
-const cache = {}, RIDE = { train: 1, coach: 1, plane: 1 };
+const cache = {}, RIDE = { train: 1, coach: 1, railcar: 1, 'railcar-mid': 1, plane: 1 };
 function loadModel(name) {
   if (!cache[name]) cache[name] = loader.loadAsync(BASE + `models/${name}.glb`).then(g => name === 'walker' ? person(g) : RIDE[name] ? ride(g.scene, name) : normalise(g.scene, name));
   return cache[name];
@@ -74,11 +76,12 @@ function normalise(root, name) {
 let softTex;
 function ride(root, name) {
   const wrap = new THREE.Group(); wrap.add(root); wrap.updateMatrixWorld(true);
-  const size = new THREE.Box3().setFromObject(wrap).getSize(v3());
+  const box = new THREE.Box3(); root.traverse(o => { if (o.isMesh && !/^joint/.test(o.name)) box.expandByObject(o); }); // the joint reaches into the next car
+  const size = box.getSize(v3());
   if (!softTex) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.shadowColor = '#000'; g.shadowBlur = 16; g.shadowOffsetX = 256; g.fillStyle = '#000'; g.fillRect(-238, 14, 92, 100); softTex = new THREE.CanvasTexture(c); }
   const shade = (w, l, z, y, a) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), new THREE.MeshBasicMaterial({ map: softTex, color: 0x000000, transparent: true, opacity: a, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.position.set(0, y, z); m.renderOrder = -1; wrap.add(m); };
   if (name === 'plane') { shade(5.5, size.z * 1.05, 0, 0.02, 0.34); shade(size.x * 1.02, 6.5, -0.5, 0.02, 0.3); } else shade(size.x * 1.7, size.z * 1.03, 0, 0.03, 0.6);
-  wrap.userData = { length: size.z, width: size.x, height: size.y, model: name, ride: name };
+  wrap.userData = { length: size.z, width: size.x, height: size.y, model: name, ride: name === 'railcar' ? 'train' : name };
   return wrap;
 }
 
@@ -156,12 +159,17 @@ function roadLights() {
 }
 const emissive = (c, i = 4) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i });
 
-function dress(base, kind) {
+function dress(base, kind, tail) {
   if (base.userData.ride) { // lamps only: white in front, red at the back of the last coach, brighter in the dark
     const car = base.clone(true), { length: L, width: W, model: m } = base.userData, two = [-1, 1]; car.userData = { ...base.userData };
     const lamp = (c, s, x, y, z, dark) => { const g = glow(c, s, x, y, z); if (dark) { g.userData.dark = 1; g.visible = false; } car.add(g); };
     if (m === 'train') for (const s of two) { lamp(0xfff3d6, 0.9, s * 0.95, 1.75, L / 2 + 0.05); lamp(0xfff3d6, 2.6, s * 0.95, 1.75, L / 2 + 0.1, true); }
     if (m === 'coach') for (const s of two) { const g = glow(0xff2a1a, 1.1, s * (W / 2 - 0.35), 1.5, -L / 2 - 0.05); g.userData.last = 1; car.add(g); }
+    if (m === 'railcar') for (const s of two) { // discs fixed to the nose: white in front, red at the back
+      const disc = (c, d, z, dark) => { const g = new THREE.Mesh(new THREE.PlaneGeometry(d, d), new THREE.MeshBasicMaterial({ map: glowTexture(), color: c, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); g.position.set(s * 0.95, 1.6, z); if (dark) { g.userData.dark = 1; g.visible = false; } car.add(g); };
+      if (tail) { disc(0xff1408, 0.7, L / 2 - 0.35); disc(0xff1408, 1.3, L / 2 - 0.3, true); } else { disc(0xfff6e0, 0.7, L / 2 - 0.35); disc(0xfff3d6, 2, L / 2 - 0.3, true); }
+    }
+    if (tail) for (const o of car.children) { o.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI)); } // the last car looks back
     if (m === 'plane') for (const [c, x] of [[0xff2a2a, 1], [0x2aff5a, -1]]) lamp(c, 2.4, x * W / 2 * 0.98, 2.9, -4.5, true);
     return car;
   }
@@ -278,21 +286,22 @@ function create(map) {
   /* The train: a locomotive and its coaches, each turned and raised with its own piece of track (train.js). */
   const GAP = 0.9;
   function layTrain(s, scale) {
-    const cars = car.children, n = 1 + [3, 3, 2, 1][Math.min(3, window.gpsPerf?.level || 0)]; let back = 0;
+    const all = car.children, n = 1 + [3, 3, 2, 1][Math.min(3, window.gpsPerf?.level || 0)], cars = [...all.slice(0, n - 1), all[all.length - 1]]; let back = 0; // always a driving car at each end
+    if (st.lit !== st.dark) { st.lit = st.dark; car.traverse(o => { if (o.material?.name === 'pane') { o.material.emissive.set(0xffd08a); o.material.emissiveIntensity = st.dark ? 0.55 : 0; } }); } // lights on inside at night
     const want = cars.map((c, i) => { const L = c.userData.length; const at = back + (i ? L / 2 : 0); back = at + L / 2 + GAP; return [at * scale, L * 0.36 * scale]; });
     const at = window.gpsTrain ? window.gpsTrain.pose(s.lng, s.lat, s.hdg, want) : want.map(([b]) => ({ pt: [s.lng, s.lat], hdg: s.hdg, h: 0, tilt: 0 }));
     const k = 111320 * Math.cos(s.lat * Math.PI / 180);
-    cars.forEach((c, i) => { const q = at[i]; c.visible = i < n;
+    for (const c of all) c.visible = false;
+    cars.forEach((c, i) => { const q = at[i]; c.visible = true;
       c.scale.set(-scale, scale, scale); c.rotation.order = 'YXZ'; c.rotation.set(-q.tilt, -q.hdg * Math.PI / 180 + Math.PI, 0);
-      c.position.set((q.pt[0] - s.lng) * k, q.h, -(q.pt[1] - s.lat) * 110540);
-      for (const o of c.children) if (o.userData.last) o.visible = i === n - 1; });
+      c.position.set((q.pt[0] - s.lng) * k, q.h, -(q.pt[1] - s.lat) * 110540); });
     const now = performance.now(); // which cars are under a road bridge: asked 4 times a second
-    if (window.gpsTrain?.hidden && !(now - st.lowAt < 250)) { st.lowAt = now; st.low = window.gpsTrain.hidden(s.lng, s.lat, s.hdg, want.slice(0, n), at.slice(0, n)); }
-    return at[0];
+    if (window.gpsTrain?.hidden && !(now - st.lowAt < 250)) { st.lowAt = now; st.low = window.gpsTrain.hidden(s.lng, s.lat, s.hdg, want, at); }
+    st.row = cars; return at[0];
   }
   /* Real trains passing by (trains.js): standing in the map like the houses, so houses hide them. Your own vehicle forgets all
      heights when it is drawn; theirs are written again after it (after = true), so the bridges, drawn last, cover only what is under them. */
-  let far = null, farAsk = 0;
+  let far = null, farAsk = 0, blank = null;
   function look(cam, args, lng, lat, alt) { // the map's camera, for things placed in metres around this point
     const full = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(new THREE.Matrix4().fromArray(map.transform.getMatrixForModel([lng, lat], alt)));
     const eye = new THREE.Vector4(0, 0, 1, 0).applyMatrix4(full.clone().invert()); // the real eye position, for the reflections
@@ -375,9 +384,9 @@ function create(map) {
       if (up == null) renderer.render(roadScene, camera); else onTop(now);
     } else st.ramp = null;
     renderer.clearDepth(); // your vehicle always stays visible, even beside tall buildings
-    if (train && st.low?.includes(true)) { // the cars under a bridge first, their height forgotten, then the others
-      const show = car.children.map(c => c.visible), some = v => { car.children.forEach((c, i) => { c.visible = show[i] && !!st.low[i] === v; }); renderer.render(scene, camera); };
-      some(true); renderer.clearDepth(); some(false); car.children.forEach((c, i) => { c.visible = show[i]; });
+    if (train && st.low?.includes(true)) { // all cars are drawn, then only the heights of those outside are kept: the bridge covers the others
+      const some = v => { st.row.forEach((c, i) => { c.visible = !!st.low[i] === v; }); renderer.render(scene, camera); };
+      some(true); some(false); renderer.clearDepth(); scene.overrideMaterial = blank ||= new THREE.MeshBasicMaterial({ colorWrite: false }); some(false); scene.overrideMaterial = null; for (const c of st.row) c.visible = true;
     } else renderer.render(scene, camera);
     if (!P.ride && st.ramp == null) { road.children.forEach((m, i) => { m.visible = i === 5; }); renderer.render(roadScene, camera); }
     // the car is drawn larger than life, so it stood taller than the bridges: near a bridge it passes under, forget its
@@ -400,9 +409,9 @@ function create(map) {
     const base = await loadModel(KINDS[st.kind].model);
     if (ticket !== want) return;
     let next = dress(base, st.kind);
-    if (st.kind === 'train') { // one locomotive, three coaches
-      const coach = await loadModel('coach'); if (ticket !== want) return;
-      const all = new THREE.Group(); all.userData = { ...next.userData }; all.add(next, ...[1, 2, 3].map(() => dress(coach, 'train'))); next = all;
+    if (st.kind === 'train') { // a driving car, two cars, and a driving car that looks back
+      const mid = await loadModel('railcar-mid'); if (ticket !== want) return;
+      const all = new THREE.Group(); all.userData = { ...next.userData }; all.add(next, dress(mid, 'train'), dress(mid, 'train'), dress(base, 'train', true)); next = all; st.lit = null;
     }
     if (scene) { if (car) scene.remove(car); scene.add(next); }
     car = next; st.car = car; st.of = st.kind; st.flashing = false; st.lamps = [];

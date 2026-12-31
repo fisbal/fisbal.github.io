@@ -45,6 +45,7 @@ Map data (c) OpenStreetMap contributors (ODbL). Vector tiles: OpenFreeMap. Image
 - "JEEP COMPASS 2021" by fazt.3ds (https://sketchfab.com/3d-models/jeep-compass-2021-7181289a07794a6ead28ffd56bfbbc1d), CC BY 4.0. Compressed, body recoloured.
 
 3D train and plane:
+- Your train in Train mode: "RABe523" (Stadler FLIRT) by hotdoghans (https://sketchfab.com/3d-models/rabe523-3f45e0d560614aab98cee987cb7347e9), CC BY 4.0. Simplified, repainted white and yellow, roof units added; bogies and pantograph from the two models below, which are also the real trains passing by.
 - Locomotive: "Amtrak Cities Sprinter" by Mavis_Ow (https://sketchfab.com/3d-models/amtrak-cities-sprinter-0464d9762dd647ff81bec2e1a165fed3), CC BY 4.0. Repainted.
 - Coaches: "Budd Amfleet 1" by scaxfphi876 (https://sketchfab.com/3d-models/budd-amfleet-1-d15f8406899b43a4b4e97a8a736b22ee), CC BY 4.0. Simplified, repainted, emblem removed.
 - Airliner: MartinB Air, from Sky Control 3D (skycontrol/ in this repository).
