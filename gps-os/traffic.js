@@ -666,7 +666,7 @@ setInterval(() => {
   if (!S.route && shown) show(null);
   if (!S.nav) { sawClosed.clear(); sawJam = []; declined = 0; if (askOpen) closeAsk(); return; }
   const every = cfg.key && cfg.keyOk !== false ? 3 * 60e3 : 4 * 60e3;
-  if (!checking && !askOpen && Date.now() - lastCheck > every) { lastCheck = Date.now(); if (Date.now() - (S.lastReroute || 0) > 20000) recheck(); }
+  if (!checking && !askOpen && Date.now() - lastCheck > every && Date.now() - (S.lastReroute || 0) > 20000) { lastCheck = Date.now(); recheck(); } // just after a new route it waits 20 s, not a whole turn
 }, 2000);
 // a new trip starts a fresh check cycle
 const _start = () => { lastCheck = Date.now(); };
@@ -726,5 +726,5 @@ css.textContent = `#altBox{display:flex;flex-direction:column;gap:6px;margin:8px
 .tqPop b{display:block;margin-bottom:4px}.tqPop p{margin:0 0 6px;white-space:pre-line;font-size:13px}.tqPop small{color:#667}`;
 document.head.appendChild(css);
 
-window.gpsTraffic = { plan, timeLeft, openRoad, townTime, dress, heard: 0, show, loadQC, _ask: ask, _hits: hits, roadsFor, roadBox, get live() { return !!cfg.key && cfg.keyOk !== false; } };
+window.gpsTraffic = { plan, timeLeft, openRoad, townTime, dress, heard: 0, show, checkSoon: () => { lastCheck = 0; }, loadQC, _ask: ask, _hits: hits, roadsFor, roadBox, get live() { return !!cfg.key && cfg.keyOk !== false; } };
 })();

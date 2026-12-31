@@ -5,6 +5,7 @@
   const KEY = 'gpsos.drivelog', MAX = 12000;
   const LOG = { v: 1, started: Date.now(), ua: navigator.userAgent, screen: [innerWidth, innerHeight, devicePixelRatio], fixes: [], perf: [], errors: [], routes: [], eta: [] };
   try { const old = JSON.parse(localStorage.getItem(KEY) || 'null'); if (old && Date.now() - old.started < 6 * 3600e3) Object.assign(LOG, old, { ua: LOG.ua, screen: LOG.screen }); } catch {}
+  fetch('sw.js').then(r => r.text()).then(t => { LOG.app = t.match(/gpsos-shell-(v\d+)/)?.[1]; }).catch(() => {}); // which version of the app made this report
   const S = () => window.gpsS, M = () => window.gpsMap;
 
   // every GPS fix, as the phone reported it (raw), plus where the app put the car

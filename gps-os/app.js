@@ -2114,10 +2114,10 @@ async function planMissed() {
     const brg = gBrg(q, L), kx = Math.cos(L[1] * Math.PI / 180) * 111320, a = brg * Math.PI / 180, P = [L[0] + Math.sin(a) * 60 / kx, L[1] + Math.cos(a) * 60 / 110540];
     B.done.add(k); B.busy = true;
     try {
-      let j;
-      if (navigator.onLine) j = await (await fetch(`${ROUTER(S.mode)}${P[0]},${P[1]};${r.dest.lng},${r.dest.lat}?overview=full&geometries=geojson&steps=true&bearings=${Math.round(brg)},60;`)).json();
+      let j; const net = navigator.onLine;
+      if (net) j = await (await fetch(`${ROUTER(S.mode)}${P[0]},${P[1]};${r.dest.lng},${r.dest.lat}?overview=full&geometries=geojson&steps=true&bearings=${Math.round(brg)},60;`)).json();
       else if (window.gpsOffline) j = await gpsOffline.route(P, [r.dest.lng, r.dest.lat], S.mode, brg, { quick: true });
-      if (S.route === r && j?.code === 'Ok' && j.routes?.[0]) { const m = j.routes[0]; if (S.mode === 'car') window.gpsTraffic?.[navigator.onLine ? 'openRoad' : 'townTime']?.(m); m.geometry.coordinates.unshift(L); B.list = B.list.filter(x => x.step !== k).concat({ r: m, why: 'missed', step: k }); }
+      if (S.route === r && j?.code === 'Ok' && j.routes?.[0]) { const m = j.routes[0]; m.offline = !net; if (S.mode === 'car') window.gpsTraffic?.[net ? 'openRoad' : 'townTime']?.(m); m.geometry.coordinates.unshift(L); B.list = B.list.filter(x => x.step !== k).concat({ r: m, why: 'missed', step: k }); }
     } catch {} finally { B.busy = false; }
     return; // one request per tick
   }
@@ -2150,7 +2150,10 @@ function useBackup(me) {
     if (bd > tol || bi < 0) continue;
     if ((S.pos.spd || 0) > 3 && Math.abs(((S.pos.hdg - gBrg(g[bi], g[bi + 1]) + 540) % 360) - 180) > 50) continue;
     const dest = S.route.dest, rest = B.list.filter(x => x !== c && x.why === 'alt');
+    // a way kept ready was never asked about traffic. Without this mark the traffic watch skipped it for the rest of the trip (drive of 2026-12-31)
+    if (S.mode === 'car' && !c.r.offline) c.r.traffic ||= { delay: 0, live: false, works: 0, features: [] };
     useRoute(c.r, null, dest); renderRoute($('rFrom').textContent);
+    if (S.mode === 'car') { window.gpsTraffic?.show(c.r.traffic ? { traffic: { live: c.r.traffic.live }, routes: [c.r] } : null); window.gpsTraffic?.checkSoon(); }
     S.backup = { list: rest };
     // the step you are on: the first turn still ahead of you on this route
     const idxOf = p => { let b = 0, d = 1e9; g.forEach((q, i) => { const e = hav(q, p); if (e < d) { d = e; b = i; } }); return b; };
