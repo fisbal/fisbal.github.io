@@ -504,6 +504,17 @@ function describe(g, way, mode) {
   for (let i = steps.length - 1; i > 1; i--) if (steps[i].distance < 12 && steps[i].maneuver.type !== 'on ramp') { const p = steps[i - 1]; p.distance += steps[i].distance; p.duration += steps[i].duration; p.geometry.coordinates.push(...steps[i].geometry.coordinates.slice(1)); steps.splice(i, 1); }
   for (let i = steps.length - 1; i > 0; i--) { const st = steps[i], p = steps[i - 1];
     if (st.name === p.name && (st.maneuver.type === 'new name' || (st.maneuver.type === 'merge' && st.maneuver.modifier === 'straight'))) { p.distance += st.distance; p.duration += st.duration; p.geometry.coordinates.push(...st.geometry.coordinates.slice(1)); steps.splice(i, 1); } }
+  // sharp corners at a junction: a link between two roads has no step of its own, but the car's turn signal needs it
+  const inStep = new Map(); for (const st of steps) for (const p of st.geometry.coordinates) inStep.set(p, st);
+  for (let i = 1; i < edges.length; i++) if (edges[i].deg > 2) {
+    const x = cum[i], st = inStep.get(coords[i]), bend = y => ((bearing(ptAt(y + 6), ptAt(y + 25)) - bearing(ptAt(y - 25), ptAt(y - 6)) + 540) % 360) - 180;
+    if (!st) continue;
+    if (Math.abs(bend(x)) >= 40) { (st.corners || (st.corners = [])).push(coords[i]); continue; }
+    // a link that leaves the road going straight on: its bend comes a little after the point where it leaves
+    const on = bearing(coords[i - 1], coords[i]); let split = false;
+    for (let e = g.head[path[i]]; e >= 0 && !split; e = g.nxt[e]) if (g.to[e] !== path[i - 1] && g.to[e] !== path[i + 1]) split = Math.abs(((bearing(coords[i], g.ll(g.to[e])) - on + 540) % 360) - 180) < 30;
+    if (split) for (let j = i + 1; j < edges.length && cum[j] - x <= 45; j++) if (Math.abs(bend(cum[j])) >= 50) { const sj = inStep.get(coords[j]); if (sj) (sj.corners || (sj.corners = [])).push(coords[j]); break; }
+  }
   // little hooks and loops where a divided road ends (connector pieces) are drawn as one clean line
   // (never a real corner: a street corner or a driveway cut short here ran across the grass. The points left out are within 4 m of the new line, or the whole loop comes back to within 6 m)
   const onRoad = (c, i, j) => { if (hav(c[i], c[j]) < 6) return true;
