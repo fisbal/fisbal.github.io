@@ -32,7 +32,7 @@ import java.util.zip.GZIPOutputStream;
  *   MBWear.send(path, json)      "/k/live", "/k/trip", "/k/list", "/k/msg", "/k/done"
  *   MBWear.tile(x, y, base64)    one zoom 14 map tile, cut in pieces the link accepts
  *   MBWear.trip(id)              a trip has begun ("" = none): the watch opens its app by itself
- * What the watch asks comes back as window.__mbWear({c: ...}).
+ * What the watch asks comes back as window.__mbWear({c: ...}); a sentence said to the watch as {c: "ear", a: base64}.
  */
 public final class WearLink implements MessageClient.OnMessageReceivedListener, CapabilityClient.OnCapabilityChangedListener, Application.ActivityLifecycleCallbacks {
     private static final String WATCH = "kelali_watch";
@@ -68,9 +68,11 @@ public final class WearLink implements MessageClient.OnMessageReceivedListener, 
 
     @Override
     public void onMessageReceived(com.google.android.gms.wearable.MessageEvent e) {
-        if (!"/k/cmd".equals(e.getPath())) return;
+        boolean ear = "/k/ear".equals(e.getPath());
+        if (!ear && !"/k/cmd".equals(e.getPath())) return;
         String from = e.getSourceNodeId();
         if (!Arrays.asList(nodes).contains(from)) { String[] n = Arrays.copyOf(nodes, nodes.length + 1); n[nodes.length] = from; nodes = n; }
+        if (ear) { tell("{\"c\":\"ear\",\"a\":\"" + Base64.encodeToString(e.getData(), Base64.NO_WRAP) + "\"}"); return; }
         String json;
         try { json = new JSONObject(new String(e.getData(), StandardCharsets.UTF_8)).toString(); } catch (org.json.JSONException x) { return; }
         tell(json);

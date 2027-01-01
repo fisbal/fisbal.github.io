@@ -39,7 +39,8 @@ public final class MainActivity extends ComponentActivity implements WatchView.H
     private boolean sensing;
     private ActivityResultLauncher<Intent> voice;
     private ActivityResultLauncher<String[]> perm;
-    private ActivityResultLauncher<String> cards;
+    private ActivityResultLauncher<String> cards, mic;
+    final Ear ear = new Ear();
 
     @Override
     protected void onCreate(Bundle b) {
@@ -65,6 +66,7 @@ public final class MainActivity extends ComponentActivity implements WatchView.H
             else if (view.screen == WatchView.Screen.LOST || view.screen == WatchView.Screen.MARK) view.note(ph.l("Allow location to find the way back", "Autorisez la position pour retrouver le chemin"));
         });
         cards = registerForActivityResult(new ActivityResultContracts.RequestPermission(), ok -> { if (ok && ph.nav) Alerts.get(this).card(ph); });
+        mic = registerForActivityResult(new ActivityResultContracts.RequestPermission(), ok -> { if (ok) record(); else view.note(ph.l("Allow the microphone to say a place", "Autorisez le micro pour dire un lieu")); });
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) { @Override public void handleOnBackPressed() { view.back(); } });
         // the always-on part of Wear OS is a library of the watch itself: without it the app still works, the screen just goes off
         try { getLifecycle().addObserver(AmbientLifecycleObserverKt.AmbientLifecycleObserver(this, getMainExecutor(), new AmbientLifecycleObserver.AmbientLifecycleCallback() {
@@ -97,7 +99,7 @@ public final class MainActivity extends ComponentActivity implements WatchView.H
         Alerts.get(this).visible = true;
         Alerts.get(this).came();
         Alerts.get(this).shown();
-        ph.ask("hello");
+        ph.ask("hello", "ear", 1);
         if (!ph.nav && view.screen == WatchView.Screen.TURN) view.go(WatchView.Screen.START);
         if (ph.nav && view.screen == WatchView.Screen.START) view.go(WatchView.Screen.TURN);
         view.go(view.screen);
@@ -110,6 +112,7 @@ public final class MainActivity extends ComponentActivity implements WatchView.H
         ph.remove(this);
         Alerts.get(this).visible = false;
         ph.main.removeCallbacks(clock);
+        if (view.screen == WatchView.Screen.HEAR) view.go(view.home());
         quiet();
     }
 
@@ -150,12 +153,38 @@ public final class MainActivity extends ComponentActivity implements WatchView.H
     /* ---------- what the screens ask ---------- */
     @Override
     public void speak() {
+        if (ph.ear) { // Kelali OS on the phone listens itself: French and English at once, and only real places
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record(); else mic.launch(Manifest.permission.RECORD_AUDIO);
+            return;
+        }
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, ph.fr() ? "fr-CA" : ph.lang.startsWith("en") ? "en-CA" : Locale.getDefault().toLanguageTag())
                 .putExtra(RecognizerIntent.EXTRA_PROMPT, ph.l("Where to?", "Où aller ?"));
         try { voice.launch(i); } catch (RuntimeException e) { view.note(ph.l("This watch can't listen to speech", "Cette montre ne peut pas écouter")); }
     }
+
+    private void record() {
+        if (ear.busy()) return;
+        ph.ask("mic"); // the phone gets ready while you speak
+        view.go(WatchView.Screen.HEAR);
+        ear.listen(sound -> {
+            if (view.screen != WatchView.Screen.HEAR) return;
+            if (sound == null) { view.note(ph.l("The microphone is busy. Try again.", "Le micro est occupé. Réessayez.")); return; }
+            if (sound.length == 0) { view.note(ph.l("I did not hear a place", "Je n’ai pas entendu de lieu")); return; }
+            ph.voice(sound);
+            view.wait(ph.l("Looking for the place", "Je cherche le lieu"));
+        });
+    }
+
+    @Override
+    public void hush() { ear.stop(); }
+
+    @Override
+    public void enough() { ear.enough(); }
+
+    @Override
+    public float loud() { return ear.level; }
 
     @Override
     public void leave() { moveTaskToBack(true); }

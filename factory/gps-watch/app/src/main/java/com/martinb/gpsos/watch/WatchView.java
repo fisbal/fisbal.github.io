@@ -26,7 +26,7 @@ import java.util.List;
 /** Every screen of the watch, drawn by hand in the approved design: 450 units across, whatever the watch's pixels. */
 @SuppressLint("ViewConstructor")
 final class WatchView extends View {
-    enum Screen { START, TURN, MAP, MENU, LIST, LOST, MARK, ARRIVED, WAIT, NOTE }
+    enum Screen { START, TURN, MAP, MENU, LIST, LOST, MARK, ARRIVED, HEAR, WAIT, NOTE }
 
     /** What the screens can ask the activity to do. */
     interface Host {
@@ -35,6 +35,9 @@ final class WatchView extends View {
         void dial();
         void sensors(boolean on);
         void mark();
+        void hush();
+        void enough();
+        float loud();
     }
 
     static final int WALK = 0xffff4fd8, BIKE = 0xff2fe6ff, CAR = 0xffff8a1f, AMBER = 0xffffb257, SOFT = 0xffc7d2ee, BUTTON = 0xff16213f, RED = 0xffe5231d, GREEN = 0xff3ddc84, DIM = 0xffaeb8d0;
@@ -82,6 +85,8 @@ final class WatchView extends View {
     void go(Screen s) {
         if (s == Screen.WAIT) waitFrom = SystemClock.elapsedRealtime();
         if (s != screen) scroll = 0;
+        if (screen == Screen.HEAR && s != Screen.HEAR) host.hush();
+        setKeepScreenOn(s == Screen.HEAR || s == Screen.WAIT);
         screen = s;
         host.sensors(s == Screen.LOST || s == Screen.LIST || s == Screen.MARK);
         if (s != Screen.MAP) whole = false;
@@ -131,6 +136,7 @@ final class WatchView extends View {
             case LOST: lost(c); spoken = ph.l("Back to start", "Retour au départ"); break;
             case MARK: mark(c); spoken = ph.l("Save this spot", "Retenir ce lieu"); break;
             case ARRIVED: arrived(c); spoken = ph.l("Arrived", "Arrivé"); break;
+            case HEAR: hear(c); spoken = ph.l("I am listening", "J’écoute"); break;
             case WAIT: waitScreen(c); spoken = waiting; break;
             default: noteScreen(c); spoken = note;
         }
@@ -562,6 +568,28 @@ final class WatchView extends View {
         line(c, ph.doneSide, 278, 26, 32, W7, GREEN);
         line(c, ph.doneTotal, 344, 27, 32, W7, SOFT);
         tap(0, 0, 450, 450, () -> go(Screen.START));
+    }
+
+    private final float[] waves = new float[90];
+    private int wave;
+
+    /** The voice runs around the edge of the watch while the person speaks. */
+    private void hear(Canvas c) {
+        waves[wave = (wave + 1) % waves.length] = host.loud();
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(6);
+        for (int i = 0; i < 45; i++) { // newest at the bottom, older ones climb up both sides
+            float v = waves[(wave - i + waves.length) % waves.length], h = 7 + 34 * v;
+            p.setColor((int) (110 + 145 * v) << 24 | WALK & 0xffffff);
+            for (int s = -1; s < 2; s += 2) { c.save(); c.rotate(s * (2 + i * 4), 225, 225); c.drawLine(225, 441, 225, 441 - h, p); c.restore(); }
+        }
+        line(c, ph.l("I am listening", "J’écoute"), 96, 38, 44, W8, -1);
+        line(c, ph.l("Say a place, English or French", "Dites un lieu, français ou anglais"), 142, 23, 30, W6, SOFT);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x33ff4fd8); c.drawCircle(225, 268, 64 + 26 * host.loud(), p);
+        p.setColor(WALK); c.drawCircle(225, 268, 58, p);
+        icon(c, MIC, 225, 268, 62, 0xff1a0616, 4.4f);
+        tap(150, 193, 300, 343, host::enough);
+        postInvalidateDelayed(33);
     }
 
     private void waitScreen(Canvas c) {

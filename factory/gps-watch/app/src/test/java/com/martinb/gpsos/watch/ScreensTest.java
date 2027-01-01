@@ -167,6 +167,39 @@ public class ScreensTest {
         Phone.I.lang = "en";
     }
 
+    /** The recording stops by itself after the words, and waits through a quiet start. */
+    @Test
+    public void listens() throws Exception {
+        java.util.Random r = new java.util.Random(1);
+        for (double noise : new double[]{20, 400}) {
+            Ear.Cut c = new Ear.Cut();
+            int at = 0;
+            for (; at < 300; at++) {
+                boolean voice = at > 60 && at < 130 && at % 23 > 3; // 1.2 s of nothing, then 1.4 s of words with short holes
+                short[] s = new short[Ear.SLICE];
+                for (int i = 0; i < s.length; i++) s[i] = (short) (r.nextGaussian() * noise + (voice ? 4000 * Math.sin(i * .2) : 0));
+                if (c.end(s, s.length)) break;
+            }
+            assertTrue("heard the words", c.spoke);
+            assertTrue("stopped one second after them, at " + at, at > 170 && at < 190);
+            Ear.Cut q = new Ear.Cut();
+            for (at = 0; at < 400; at++) { short[] s = new short[Ear.SLICE]; for (int i = 0; i < s.length; i++) s[i] = (short) (r.nextGaussian() * noise); if (q.end(s, s.length)) break; }
+            assertFalse("noise is not a word", q.spoke);
+            assertTrue(at < 260);
+        }
+        assertEquals((byte) 0xff, Ear.mulaw(0));
+        assertEquals((byte) 0x80, Ear.mulaw(32767));
+        assertEquals((byte) 0x00, Ear.mulaw(-32768));
+        v.go(WatchView.Screen.HEAR);
+        shot("listening");
+        swipe();
+        assertEquals(WatchView.Screen.START, v.screen);
+        Phone.I.receive("/k/live", "{\"nav\":false,\"ear\":true}".getBytes(), null);
+        assertTrue(Phone.I.ear);
+        Phone.I.receive("/k/live", "{\"nav\":false}".getBytes(), null);
+        assertFalse("an older phone app: the old way", Phone.I.ear);
+    }
+
     @Test
     public void nearbyLostAndNotes() throws Exception {
         Phone.I.lat = Scenes.LAT; Phone.I.lng = Scenes.LNG; Phone.I.heading = Scenes.HEADING; Phone.I.lang = "en";

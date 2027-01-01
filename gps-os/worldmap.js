@@ -513,6 +513,6 @@ conn?.addEventListener?.('change', () => { nudge = false; if (blocked() === 'cel
 setInterval(() => { if ((S.nav || S.free) && !tripGo) { halt(); $('wmAsk')?.remove(); } else work(); }, 60e3);
 Promise.all(['countries', 'streets'].map(f => fetch(`world/${f}.json`).then(r => r.json()))).then(([a, b]) => { lands = a; small = b; names = null; labels(); if (landStreets().some(i => reg[i])) setTimeout(() => { if (!S.nav) loadNames(); }, 12000); }).catch(() => {}).finally(() => setTimeout(async () => { try { await navigator.storage?.persist?.(); } catch {} work(); }, store.get('packs', null) ? 8000 : 4000));
 labels();
-Object.assign(window.gpsWorld, { saved: streetsAt, way, gapWarn, tripLine, tripShown, search, nearest, closest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
+Object.assign(window.gpsWorld, { saved: streetsAt, names: () => loadNames(), way, gapWarn, tripLine, tripShown, search, nearest, closest, work, next, cfg, check: () => check(true).then(work), blocked, hasStreets: () => Object.keys(reg).some(k => k.startsWith('streets')), state: () => ({ job, note, busy, latest }) });
 }
 })();
