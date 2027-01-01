@@ -52,7 +52,8 @@ async function load(x, y) {
   const k = x + '/' + y; if (TILES.has(k)) { const d = TILES.get(k); TILES.delete(k); TILES.set(k, d); return; }
   if (loading.size > 1 || loading.has(k) || Date.now() - (failed.get(k) || 0) < 60000) return;
   loading.add(k);
-  try { const d = await ask({ op: 'piece', x, y }); TILES.set(k, d); failed.delete(k); while (TILES.size > 6) TILES.delete(TILES.keys().next().value); push(); }
+  try { const d = await ask({ op: 'piece', x, y }); for (const q of d.a) if (typeof q[2] === 'string') q[2] = q[2].replace(/^(\d+)\.0(?= |$)/, '$1'); // "38.0 C" in the Ontario addresses is number 38 C
+    TILES.set(k, d); failed.delete(k); while (TILES.size > 6) TILES.delete(TILES.keys().next().value); push(); }
   catch { failed.set(k, Date.now()); } finally { loading.delete(k); }
 }
 function wanted() {

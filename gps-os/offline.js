@@ -142,7 +142,7 @@ async function streetTile(x, y, web) { // { roads: [[name, line]], nums: [[lng, 
         else if (f4 === 4) { const [s, e] = r.bytes(); r.pos = s; let gx = 0, gy = 0; const zz = n => (n >>> 1) ^ -(n & 1);
           while (r.pos < e) { const cmd = r.varint(), id = cmd & 7; if (id === 7) continue; for (let i = 0; i < cmd >> 3; i++) { gx += zz(r.varint()); gy += zz(r.varint()); if (id === 1) lines.push([]); lines[lines.length - 1].push(pt(gx, gy, ext)); } } }
       });
-      if (name === 'housenumber') { if (tags.housenumber && lines[0]) out.nums.push([...lines[0][0], String(tags.housenumber)]); }
+      if (name === 'housenumber') { if (tags.housenumber && lines[0]) out.nums.push([...lines[0][0], String(tags.housenumber).replace(/^(\d+)\.0(?= |$)/, '$1')]); }
       else { const n = tags['name:latin'] || tags.name; if (n) for (const L of lines) if (L.length > 1) out.roads.push([flat(n), L, n, tags.class]); }
     }
     r.pos = le;

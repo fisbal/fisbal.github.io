@@ -331,7 +331,10 @@ function ENGINE() {
         for (let i = 0; i < n; i++) { const p = l[i], gx = Math.floor(p[0] / G), gy = Math.floor(p[1] / G); for (let x = gx - 1; x <= gx + 1 && near[i]; x++) for (let y = gy - 1; y <= gy + 1; y++) for (const q of SG.get(x + ':' + y) || []) if (Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]) < 3) { near[i] = 0; any = true; break; } }
         if (any) { for (let i = 1; i < n; i++) near[i] = Math.min(near[i], near[i - 1] + 1); for (let i = n - 2; i >= 0; i--) near[i] = Math.min(near[i], near[i + 1] + 1); for (let i = 0; i < n; i++) { const t = Math.min(1, near[i] / 40), k = t * t * (3 - 2 * t); m[i] *= k; h[i] = W[i] + (h[i] - W[i]) * k; } } }
       for (const [end, i0] of [[l[0], 0], [l[n - 1], n - 1]]) if (bridges.some(b => Math.hypot(b[0] - end[0], b[1] - end[1]) < 1.5)) for (let i = 0; i < n; i++) { const t = Math.min(1, Math.abs(i - i0) / 40), k = t * t * (3 - 2 * t); m[i] *= k; h[i] = W[i] + (h[i] - W[i]) * k; }
-      if (s.runs) s.runs = s.runs.map(r => { const q = r.sp; if (q.unknown || q.n < 1) return r; const k0 = Array.from(pw.slice(r.i0, r.i1 + 1)).filter(v => v > 2).sort((a, b) => a - b), bare = !q.one && q.n <= 2 && s.rank >= 4 && Array.from(pw.slice(r.i0, r.i1 + 1)).filter(v => v === 1).length > (r.i1 - r.i0) / 2;
+      if (s.runs && s.rank === 3) s.runs = s.runs.flatMap(r => { if (r.sp.one || r.sp.unknown || r.sp.n !== 2) return r; const o = []; // a through street (kerbs.js w = 1: no middle line in real life) can have one further on
+        for (let i = r.i0, j; i <= r.i1; i = j) { for (j = i + 1; j <= r.i1 && (pw[j] === 1) === (pw[i] === 1);) j++; const b = pw[i] === 1, e = o[o.length - 1]; if (e && (e.b === b || j - i < 40)) e.i1 = j - 1; else o.push({ ...r, i0: i, i1: j - 1, b }); }
+        return o.length > 1 ? o.map(({ b, ...x }) => x) : r; });
+      if (s.runs) s.runs = s.runs.map(r => { const q = r.sp; if (q.unknown || q.n < 1) return r; const k0 = Array.from(pw.slice(r.i0, r.i1 + 1)).filter(v => v > 2).sort((a, b) => a - b), bare = !q.one && q.n <= 2 && s.rank >= 3 && Array.from(pw.slice(r.i0, r.i1 + 1)).filter(v => v === 1).length > (r.i1 - r.i0) / 2;
         if (bare) return { ...r, sp: { ...q, bare } }; if (q.n > 1 && k0.length > (r.i1 - r.i0) / 3) { const lw = k0[k0.length >> 1]; return { ...r, sp: { ...q, lw, W: q.n * lw, seen: true } }; }
         const v = Array.from(h.slice(r.i0, r.i1 + 1)).sort((a, b) => a - b), w = v[v.length >> 1] * 2 - 0.3; if (w >= q.W) return r;
         const lw = Math.max(q.lw * 0.8, w / q.n), k = lw / q.lw; return { ...r, sp: { ...q, lw, W: q.W * k } }; });
@@ -1182,7 +1185,8 @@ function ENGINE() {
       if (isle.length) { M = M.filter(r => !isle.includes(r)); A = slim(union(A.concat(isle))); } }
     // the middle strips as they really are (kerbs.js): where they start, open and end, and whether grass grows on them. Not
     // where a road of today runs: that one was built after the survey
-    let MG = [];
+    // Where the survey has no strip the ground between the two directions is as wide as the map says: from about 6 m on it is grass, not concrete
+    let MG = []; const M0 = M, wide = () => { const w = M.filter(r => C.Clipper.Area(r) > 0 && offClosed([r], -3).length); if (!w.length) return; const g = inter(w, M), near = MG; M = diff(M, w); MG = union(g.concat(near)); if (!near.length) return; const f = inter(offClosed(offClosed(MG, 1.7), -1.7), M0); if (f.length) { MG = union(MG.concat(f)); A = slim(diff(A, f)); M = diff(M, f); } };
     if (msg.isles && msg.isles.length) {
       const ring = t => ccw(P(t.c.map(q => toM(q[0], q[1])))), today = union(S.flatMap(s => s.one && s.rank < 5 ? offOpen([P(s.s)], 1.4) : s.rank < 5 ? s.strip : offOpen([P(s.s)], 1.4)));
       const cut = k => { const r = msg.isles.filter(t => t.g === k).map(ring); return r.length ? diff(union(r), today).filter(q => C.Clipper.Area(q) > 6 * SC * SC) : []; };
@@ -1190,7 +1194,8 @@ function ENGINE() {
         // what was drawn as a strip there and is not one is asphalt: all of it where the survey saw most of the strip, else what lies right around
         const by = offClosed(I, 1.5), road = []; for (const r of M) if (C.Clipper.Area(r) > 0) { const w = inter([r], I).reduce((t, q) => t + C.Clipper.Area(q), 0); if (w > 0.45 * C.Clipper.Area(r)) road.push(...inter([r], M)); }
         if (M.length) { road.push(...inter(M, by)); M = diff(M, union(road.concat(I))); const left = M.filter(r => { const q = C.Clipper.Area(r) / SC / SC; return q > 0 && (q < 8 || q < 70 && inter(offClosed([r], 0.4), by).length); }); if (left.length) { road.push(...left); M = diff(M, left).filter(r => Math.abs(C.Clipper.Area(r)) > SC * SC); } }
-        A = slim(diff(union(A.concat(road)), I)); MG = g; M = b.length ? union(M.concat(b)) : M; ISL = I; } }
+        A = slim(diff(union(A.concat(road)), I)); MG = g; wide(); if (b.length) { M = union(M.concat(b)); MG = diff(MG, b); } ISL = I; } }
+    if (!MG.length && M === M0) wide();
     let SA = slim(inter(union(A.concat(M, MG)), disc)), LOT = [];
     // parking lots (lots.js): one paved surface, so its lanes have no kerbs of their own. A strip of ground stays between a
     // lot and the street, except where a lane goes through and where the stalls lie along the street itself
@@ -1397,7 +1402,18 @@ function ENGINE() {
         const L = offset(seg, w / 2), Rr = offset(seg, -w / 2), ring = L.concat(Rr.reverse()).map(toLL); ring.push(ring[0]); out.push([ring]); }
       return out; };
     const Yp = stripes(yellow, 0.12).concat(flatY), Wp = stripes(white, 0.15).concat(flatW, stripes(stalls.filter(l => l.every(p => p[0] * p[0] + p[1] * p[1] < R2)), 0.1));
-    const fc = (paths, k, raw) => { const ps = raw ? paths : polys(paths); const pr = { k }; return ps.map(c => ({ type: 'Feature', properties: pr, geometry: { type: 'Polygon', coordinates: c } })); }; // one shape each: in one big MultiPolygon a sliver at the edge of a map square turned that whole square inside out (every block grey, no streets)
+    // one ring without holes: every hole is joined to the ring on its left by a cut of no width. The map engine cuts shapes at the
+    // edge of its squares, and lost holes there now and then: a whole block of houses stood on asphalt (Cooks Mill Crescent, Ottawa)
+    const key = c => {
+      if (c.length < 2) return c; const R = c[0].slice(0, -1);
+      const H = c.slice(1).map(h => { const r = h.slice(0, -1); let m = 0; for (let i = 1; i < r.length; i++) if (r[i][0] < r[m][0] || r[i][0] === r[m][0] && r[i][1] < r[m][1]) m = i; return r.slice(m).concat(r.slice(0, m)); }).sort((a, b) => a[0][0] - b[0][0]);
+      for (const h of H) {
+        const [x, y] = h[0]; let bx = -1e9, bi = -1; for (let i = 0; i < R.length; i++) { const a = R[i], b = R[(i + 1) % R.length]; if (a[1] > y === b[1] > y) continue; const X = a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]); if (X <= x && X > bx) { bx = X; bi = i; } }
+        if (bi < 0) return c; R.splice(bi + 1, 0, [bx, y], ...h, [x, y], [bx, y]);
+      }
+      R.push([...R[0]]); return [R];
+    };
+    const fc = (paths, k, raw) => { const ps = raw ? paths : polys(paths); const pr = { k }; return ps.map(c => ({ type: 'Feature', properties: pr, geometry: { type: 'Polygon', coordinates: key(c) } })); }; // one shape each: in one big MultiPolygon a sliver at the edge of a map square turned that whole square inside out (every block grey, no streets)
     // 5. live traffic painted onto the road itself: the slow part of the lane turns orange, a jam red, a closure dark red.
     //    TomTom's lines are not OSM's, so each slow stretch is matched to our road (within 9 m, same heading) and
     //    drawn along that road's own edge: on the side TomTom gives, on the right of a one-way road, else on both edges.
