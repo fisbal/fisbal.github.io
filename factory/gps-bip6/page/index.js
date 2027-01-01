@@ -2,6 +2,8 @@ import { BasePage } from '@zeppos/zml/base-page'
 import * as ui from '@zos/ui'
 import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff, setWakeUpRelaunch } from '@zos/display'
 import { onGesture, offGesture, GESTURE_RIGHT } from '@zos/interaction'
+import { queryPermission, requestPermission } from '@zos/app'
+import { start, getAllAppServices } from '@zos/app-service'
 import { launchApp, SYSTEM_APP_PHONE } from '@zos/router'
 import { Vibrator, VIBRATOR_SCENE_SHORT_STRONG, VIBRATOR_SCENE_DURATION, Compass, Geolocation, Time } from '@zos/sensor'
 import { getLanguage } from '@zos/settings'
@@ -15,6 +17,7 @@ const W = 390, H = 450, MID = 195, EDGE = 90
 const WHITE = 0xffffff, SOFT = 0xc7d2ee, AMBER = 0xffb257, BUTTON = 0x16213f, RED = 0xe5231d, GREEN = 0x3ddc84, GONE = 0x5b6684, DARK = 0x1a0616, PINK = 0xff4fd8
 const KIND = { foot: PINK, bike: 0x2fe6ff }, TAIL = { foot: 0x3a1636, bike: 0x0b3a42, car: 0x3a2008 }
 const ICON = { home: 'home', work: 'work', cafe: 'cafe', bakery: 'bakery', pharmacy: 'pharmacy', hospital: 'pharmacy', clinic: 'pharmacy', restaurant: 'food', fast_food: 'food', food_court: 'food', bar: 'food', pub: 'food', supermarket: 'bag', grocery: 'bag', convenience: 'bag', mall: 'bag' }
+const BACK = 'app-service/trip' // opens the app when a trip begins on the phone
 const RINGS = [50, 100, 200, 500, 1000]
 
 const rad = (d) => (d * Math.PI) / 180
@@ -65,9 +68,9 @@ Page(
   BasePage({
     state: {},
 
-    onInit() {
+    onInit(param) {
       const s = this.state
-      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.me = null
+      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.me = null; s.woken = param === 'trip'
       try { P.lang = getLanguage() === 6 ? 'fr' : 'en' } catch (e) { P.lang = 'en' } // 6 = fr-FR, until the phone says its own
       try { ui.setStatusBarVisible(false) } catch (e) {}
       try { setWakeUpRelaunch({ relaunch: true }) } catch (e) {}
@@ -81,13 +84,33 @@ Page(
       this.state.bg = createWidget(widget.FILL_RECT, { x: 0, y: 0, w: W, h: H, color: 0 })
       this.go('start')
       this.ask('hello')
+      this.up()
+      this.state.soon = setTimeout(() => this.stay(), 2500)
       this.state.beat = setInterval(() => this.tick(), 1000)
     },
 
     onDestroy() {
       const s = this.state
-      clearInterval(s.beat); clearTimeout(s.hold); this.sensors(false); this.bright(false)
+      this.ask('bye')
+      try { localStorage.setItem('up', 0) } catch (e) {}
+      clearInterval(s.beat); clearTimeout(s.hold); clearTimeout(s.soon); this.sensors(false); this.bright(false)
       try { offGesture() } catch (e) {}
+    },
+
+    /** Told to the background part, which rests while the app is open, and to the phone half. */
+    up() { try { localStorage.setItem('up', Date.now()) } catch (e) {} },
+
+    /** The background part, with the owner's yes: the watch itself asks for it. After two refusals the app stops asking. */
+    stay() {
+      try {
+        const permissions = ['device:os.bg_service', 'device:os.notification']
+        const go = () => { if (!(getAllAppServices() || []).some((n) => String(n).includes(BACK))) start({ file: BACK, complete_func: () => {} }) }
+        if (queryPermission({ permissions })[0] === 2) return go()
+        const n = +localStorage.getItem('stay') || 0
+        if (n > 1 || this.state.screen !== 'start') return
+        localStorage.setItem('stay', n + 1)
+        requestPermission({ permissions, callback: (r) => { if (r && r[0] === 2) go() } })
+      } catch (e) {}
     },
 
     /* ---------- the phone ---------- */
@@ -101,7 +124,7 @@ Page(
           for (const k of ['kmh', 's', 'nm', 'nd', 'lat', 'lng']) delete P[k]
           Object.assign(P, j)
           heard = s.answer = Date.now()
-          if (P.nav && !was) { this.bright(true); return this.go('turn') }
+          if (P.nav && !was) { if (s.woken) { s.woken = false; this.buzz(1) } this.bright(true); return this.go('turn') }
           if (!P.nav && was) { this.bright(false); return this.go('start') }
           if (P.nav && now() && buzzed !== key()) { buzzed = key(); this.buzz(/round|rotary/.test(P.t) || P.m === 'uturn' ? 3 : P.m.includes('left') ? 2 : 1); this.bright(true); if (s.screen !== 'turn' && s.screen !== 'map') s.screen = 'turn' }
           return this.update()
@@ -148,6 +171,7 @@ Page(
       }
       if (s.screen === 'lost' || s.screen === 'mark') this.place()
       const c = this.time()
+      if (c !== s.last && s.last) { this.up(); this.ask('here') }
       if (c !== s.last || lost() !== s.gone) { s.last = c; s.gone = lost(); this.update() }
     },
 

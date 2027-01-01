@@ -2,6 +2,8 @@ package com.martinb.shell;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -29,6 +31,7 @@ import java.util.zip.GZIPOutputStream;
  *   MBWear.ready()               is a watch with the app in reach?
  *   MBWear.send(path, json)      "/k/live", "/k/trip", "/k/list", "/k/msg", "/k/done"
  *   MBWear.tile(x, y, base64)    one zoom 14 map tile, cut in pieces the link accepts
+ *   MBWear.trip(id)              a trip has begun ("" = none): the watch opens its app by itself
  * What the watch asks comes back as window.__mbWear({c: ...}).
  */
 public final class WearLink implements MessageClient.OnMessageReceivedListener, CapabilityClient.OnCapabilityChangedListener, Application.ActivityLifecycleCallbacks {
@@ -85,6 +88,33 @@ public final class WearLink implements MessageClient.OnMessageReceivedListener, 
         if (path == null || !path.startsWith("/k/")) return;
         out(path, json.getBytes(StandardCharsets.UTF_8));
         zepp.put(path, json);
+    }
+
+    @JavascriptInterface
+    public void trip(String id) {
+        String t = id == null ? "" : id.replaceAll("[^A-Za-z0-9]", "");
+        zepp.trip(t);
+        if (!t.isEmpty()) try { open(); } catch (RuntimeException | LinkageError ignored) { }
+    }
+
+    /**
+     * Opens the app on the watch. Wear OS lets no app come to the front by itself, but the watch's own app on this phone may open a link
+     * there: the same message as Google's RemoteActivityHelper (androidx.wear:wear-remote-interactions 1.1.0), without its libraries.
+     */
+    private void open() {
+        out("/k/open", new byte[0]); // if the link below does not open anything, the watch shows a card to tap (Alerts.java)
+        for (String n : nodes) {
+            Wearable.getNodeClient(act).getCompanionPackageForNode(n).addOnCompleteListener(r -> {
+                String p = r.isSuccessful() ? r.getResult() : null;
+                try { act.sendBroadcast(remote(n, p == null || p.isEmpty() ? "com.google.android.wearable.app" : p)); } catch (RuntimeException ignored) { }
+            });
+        }
+    }
+
+    static Intent remote(String node, String companion) {
+        return new Intent("com.google.android.wearable.intent.action.REMOTE_INTENT").setPackage(companion)
+                .putExtra("com.google.android.wearable.intent.extra.INTENT", new Intent(Intent.ACTION_VIEW, Uri.parse("kelali://trip")).addCategory(Intent.CATEGORY_BROWSABLE))
+                .putExtra("com.google.android.wearable.intent.extra.NODE_ID", node);
     }
 
     @JavascriptInterface

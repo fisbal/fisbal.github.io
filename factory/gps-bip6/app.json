@@ -5,8 +5,8 @@
     "appName": "Kelali OS",
     "appType": "app",
     "version": {
-      "code": 4,
-      "name": "0.2.2"
+      "code": 5,
+      "name": "0.3.0"
     },
     "icon": "icon.png",
     "vender": "MartinB",
@@ -16,7 +16,10 @@
     "data:os.device.info",
     "device:os.local_storage",
     "device:os.geolocation",
-    "device:os.compass"
+    "device:os.compass",
+    "device:os.bg_service",
+    "device:os.alarm",
+    "device:os.notification"
   ],
   "runtime": {
     "apiVersion": {
@@ -35,6 +38,11 @@
         },
         "app-side": {
           "path": "app-side/index"
+        },
+        "app-service": {
+          "services": [
+            "app-service/trip"
+          ]
         }
       },
       "platforms": [

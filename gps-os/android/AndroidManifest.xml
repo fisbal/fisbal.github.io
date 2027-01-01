@@ -1,3 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Kelali OS only: merged over the shared Android template by factory/build.py (apps.json android.wear). Nothing to declare. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<!-- Kelali OS only: merged over the shared Android template by factory/build.py (apps.json android.wear). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The watch's own app on this phone (Google's or Samsung's), asked by WearLink.open() to bring Kelali OS up on the watch.
+         Android 11+ drops that question when the other app is not named here. -->
+    <queries>
+        <intent><action android:name="com.google.android.wearable.intent.action.REMOTE_INTENT" /></intent>
+        <package android:name="com.google.android.wearable.app" />
+        <package android:name="com.samsung.android.app.watchmanager" />
+    </queries>
+</manifest>
