@@ -23,7 +23,7 @@ async function page() {
     const ws = new WebSocket(p.webSocketDebuggerUrl);
     await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = () => no(new Error('no line')))));
     let n = 0; const open = new Map();
-    ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.method === 'Debugger.paused') { say('PAUSED ' + m.params.callFrames.slice(0, 14).map((f) => `${f.functionName}@${f.url.split('/').pop()}:${f.location.lineNumber + 1}:${f.location.columnNumber}`).join(' < ')); ws.send(JSON.stringify({ id: 99999, method: 'Debugger.resume' })); } open.get(m.id)?.(m); open.delete(m.id); };
+    ws.onclose = (e) => say('   CLOSED ' + e.code + ' ' + e.reason); ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.method === 'Debugger.paused') { say('PAUSED ' + m.params.callFrames.slice(0, 14).map((f) => `${f.functionName}@${f.url.split('/').pop()}:${f.location.lineNumber + 1}:${f.location.columnNumber}`).join(' < ')); ws.send(JSON.stringify({ id: 99999, method: 'Debugger.resume' })); } open.get(m.id)?.(m); open.delete(m.id); };
     const run = (code) => new Promise((ok, no) => {
       const id = ++n, t = setTimeout(() => no(new Error('no answer')), 30000);
       open.set(id, (m) => { clearTimeout(t); const r = m.result; if (m.error || r.exceptionDetails) no(new Error(m.error?.message || r.exceptionDetails.exception?.description)); else ok(r.result.value); });
@@ -31,7 +31,7 @@ async function page() {
     });
     const r = await run(`location.href.includes('/www/')&&document.readyState==='complete'&&!!window.gpsS&&!!window.MBWake`);
     ws.send(JSON.stringify({ id: 99990, method: 'Debugger.enable' }));
-    if (r) return { run, raw: (method) => ws.send(JSON.stringify({ id: 99991, method })) };
+    if (r) return { run, ws, raw: (method) => ws.send(JSON.stringify({ id: 99991, method })) };
     throw Error(await run(`[location.href,document.readyState,document.visibilityState,typeof gpsS,typeof MBWake,navigator.userAgent].join(' ')`));
   }, 180);
 }
@@ -79,7 +79,7 @@ try {
 
   sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW allow`);
   const alive = async (what) => { const t0 = Date.now(); const r = await Promise.race([p.run('1+1').catch((e) => e.message), wait(6000).then(() => 'SILENT')]); say(`   ${what}: ${r} after ${Date.now() - t0} ms`);
-    if (r !== 2) { for (let i = 0; i < 4; i++) { p.raw('Debugger.pause'); await wait(1500); } say(sh('top -H -b -n 1 -m 14 -o PID,TID,%CPU,S,NAME,CMD')); const pid = sh(`pidof ${PKG}`).trim(); say(sh(`debuggerd -b ${pid} 2>&1 | head -60`)); photo('silent'); say(adb('logcat', '-d', '-v', 'time', '-t', '120').split('\n').map((l) => l.slice(0, 220)).join('\n')); } return r === 2; };
+    if (r !== 2) { say('   line ' + p.ws.readyState + ' app ' + sh(`pidof ${PKG}`).trim()); const q = await page(); say('   new line: ' + (q ? await Promise.race([q.run('document.visibilityState+" "+Math.round(performance.now())'), wait(6000).then(() => 'SILENT')]) : 'none')); for (let i = 0; i < 4; i++) { p.raw('Debugger.pause'); await wait(1500); } say(sh('top -H -b -n 1 -m 14 -o PID,TID,%CPU,S,NAME,CMD')); const pid = sh(`pidof ${PKG}`).trim(); say(sh(`debuggerd -b ${pid} 2>&1 | head -60`)); photo('silent'); say(adb('logcat', '-d', '-v', 'time', '-t', '120').split('\n').map((l) => l.slice(0, 220)).join('\n')); } return r === 2; };
   for (let i = 0; i < 5; i++) { await other(); if (i > 1) { plug(false); sh('dumpsys battery set level 15'); await p.run(`MBWake.set(true,true,'en');0`); } await wait(9000); await alive('hidden ' + i); if (i > 1) { sh('dumpsys battery set level 80'); plug(true); } launch(); await wait(2500); if (!(await alive('back ' + i))) throw Error('found'); }
   // the notification that stays: Android's switch hides it, and the listening goes on without it
   plug(false); await p.run(`MBWake.set(true,false,'en');0`); await wait(2500); check(there(7411), 'the message is there'); launch(); await wait(2500);
