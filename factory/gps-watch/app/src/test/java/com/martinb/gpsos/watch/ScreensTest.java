@@ -105,6 +105,9 @@ public class ScreensTest {
         Scenes.live(",\"d\":18,\"ds\":\"20 m\"");
         pump();
         assertTrue(Alerts.now(Phone.I));
+        shot("now-20m");
+        Scenes.live(",\"d\":8,\"ds\":\"10 m\"");
+        pump();
         shot("now");
         v.ambient = true;
         shot("always-on");
@@ -134,6 +137,27 @@ public class ScreensTest {
         pump();
         assertTrue(Alerts.now(Phone.I));
         shot("now-fr");
+        // standing 30 m before a U-turn (Martin's first try): the distance, not "now"; at the turn itself it comes
+        Alerts.get(a);
+        String u = ",\"mode\":\"car\",\"id\":\"r2\",\"m\":\"uturn\",\"s\":16,\"lang\":\"en\",\"ds\":\"30 m\",\"d\":";
+        Scenes.live(u + "30,\"kmh\":0");
+        pump();
+        assertFalse("standing still is not turning", Alerts.now(Phone.I));
+        shot("standing");
+        Scenes.live(u + "30,\"kmh\":12");
+        pump();
+        assertTrue(Alerts.now(Phone.I));
+        assertFalse(Alerts.here(Phone.I));
+        shot("rolling");
+        Scenes.live(u + "30,\"kmh\":0");
+        pump();
+        assertTrue("a red light does not take the turn away again", Alerts.now(Phone.I));
+        Scenes.live(u + "15,\"kmh\":0");
+        pump();
+        assertTrue(Alerts.here(Phone.I));
+        Scenes.live(u + "300,\"kmh\":30");
+        pump();
+        assertFalse(Alerts.now(Phone.I));
         Scenes.tell("/k/done", "{\"arrived\":true,\"r\":\"Av. Honoré-Mercier\",\"s\":\"on your left\",\"d\":\"2.0 km · 27 min\"}");
         pump();
         assertEquals(WatchView.Screen.ARRIVED, v.screen);
