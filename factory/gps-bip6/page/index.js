@@ -3,7 +3,7 @@ import * as ui from '@zos/ui'
 import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff, setWakeUpRelaunch } from '@zos/display'
 import { onGesture, offGesture, GESTURE_RIGHT } from '@zos/interaction'
 import { queryPermission, requestPermission } from '@zos/app'
-import { start, getAllAppServices } from '@zos/app-service'
+import { start, stop, getAllAppServices } from '@zos/app-service'
 import { launchApp, SYSTEM_APP_PHONE } from '@zos/router'
 import { Vibrator, VIBRATOR_SCENE_SHORT_STRONG, VIBRATOR_SCENE_DURATION, Compass, Geolocation, Time } from '@zos/sensor'
 import { getLanguage } from '@zos/settings'
@@ -18,7 +18,7 @@ const WHITE = 0xffffff, SOFT = 0xc7d2ee, AMBER = 0xffb257, BUTTON = 0x16213f, RE
 const KIND = { foot: PINK, bike: 0x2fe6ff }, TAIL = { foot: 0x3a1636, bike: 0x0b3a42, car: 0x3a2008 }
 const ICON = { home: 'home', work: 'work', cafe: 'cafe', bakery: 'bakery', pharmacy: 'pharmacy', hospital: 'pharmacy', clinic: 'pharmacy', restaurant: 'food', fast_food: 'food', food_court: 'food', bar: 'food', pub: 'food', supermarket: 'bag', grocery: 'bag', convenience: 'bag', mall: 'bag' }
 const WIDTH = [3, 9, 12, 15], EDGES = [0x3a4c80, 0x5f7fd0, 0x7f9be6, 0x9db4f0], ROADS = [0x323c56, 0x2a3350, 0x323c56, 0x3b4766] // streets: metres wide, their edges and their inside
-const BACK = 'app-service/trip' // opens the app when a trip begins on the phone
+const VER = '0.4.1', BACK = 'app-service/trip' // opens the app when a trip begins on the phone
 const RINGS = [50, 100, 200, 500, 1000]
 
 const rad = (d) => (d * Math.PI) / 180
@@ -71,7 +71,7 @@ Page(
 
     onInit(param) {
       const s = this.state
-      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.town = {}; s.sought = {}; s.me = null; s.born = Date.now(); s.woken = param === 'trip'
+      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.town = {}; s.sought = {}; s.seen = ''; s.me = null; s.born = Date.now(); s.woken = param === 'trip'
       try { P.lang = getLanguage() === 6 ? 'fr' : 'en' } catch (e) { P.lang = 'en' } // 6 = fr-FR, until the phone says its own
       try { ui.setStatusBarVisible(false) } catch (e) {}
       try { setWakeUpRelaunch({ relaunch: true }) } catch (e) {}
@@ -106,7 +106,11 @@ Page(
     stay(again) {
       try {
         const permissions = ['device:os.bg_service', 'device:os.notification']
-        const go = () => { if (!(getAllAppServices() || []).some((n) => String(n).includes(BACK))) this.state.svc = start({ file: BACK, complete_func: (i) => { this.state.svc = i && i.result ? 'on' : 'refused' } }) }
+        const runs = () => (getAllAppServices() || []).some((n) => String(n).includes(BACK)), old = localStorage.getItem('ver') !== VER
+        const begin = () => { if (!runs()) this.state.svc = start({ file: BACK, complete_func: (i) => { this.state.svc = i && i.result ? 'on' : 'refused' } }) }
+        // after an update the background part of the version before can still run: it makes place for the new one
+        const go = () => { if (!old || !runs()) return begin(); this.state.soon = setTimeout(begin, 2000); stop({ file: BACK, complete_func: () => {} }) }
+        if (old) { localStorage.setItem('ver', VER); localStorage.setItem('stay', 0) }
         if (queryPermission({ permissions })[0] === 2) return go()
         const n = +localStorage.getItem('stay') || 0
         if (!again && (n > 1 || this.state.screen !== 'start')) return
@@ -126,6 +130,7 @@ Page(
           for (const k of ['kmh', 's', 'nm', 'nd', 'lat', 'lng']) delete P[k]
           Object.assign(P, j)
           heard = s.answer = Date.now()
+          if (P.nav && P.id !== s.seen) { s.seen = P.id; this.ask('seen') }
           if (P.nav && !was) { if (s.woken) { s.woken = false; this.buzz(1) } this.bright(true); return this.go('turn') }
           if (!P.nav && was) { this.bright(false); return this.go('start') }
           if (P.nav && now() && buzzed !== key()) { buzzed = key(); this.buzz(/round|rotary/.test(P.t) || P.m === 'uturn' ? 3 : P.m.includes('left') ? 2 : 1); this.bright(true); if (s.screen !== 'turn' && s.screen !== 'map') s.screen = 'turn' }
@@ -176,7 +181,7 @@ Page(
       if (s.screen === 'lost' || s.screen === 'mark') this.place()
       if ((s.screen === 'start' || s.screen === 'link') && Date.now() - (s.ping || 0) > 5000) { s.ping = Date.now(); this.ask('state') }
       const c = this.time()
-      if (c !== s.last && s.last) { this.up(Date.now()); this.ask('here') }
+      if (Date.now() - (s.told || s.born) > 20000) { s.told = Date.now(); this.up(s.told); this.ask('here') }
       if (c !== s.last || lost() !== s.gone) { s.last = c; s.gone = lost(); this.update() }
     },
 
@@ -296,7 +301,7 @@ Page(
       try { run = (getAllAppServices() || []).some((n) => String(n).includes(BACK)) } catch (e) {}
       const ago = o.ago >= 0 ? (o.ago < 100 ? o.ago + ' s' : Math.round(o.ago / 60) + ' min') : ''
       const saw = { trip: L('trip', 'trajet'), none: L('no trip', 'aucun trajet'), closed: L('phone closed', 'téléphone fermé'), no: L('not allowed', 'refusé') }[o.saw] || ''
-      this.line('Kelali OS 0.4.0', 30, 22, 26, false, SOFT)
+      this.line('Kelali OS ' + VER, 30, 22, 26, false, SOFT)
       row(66, L('Phone', 'Téléphone'), (o.phone === 'yes' ? L('connected', 'relié') : this.linkWord().replace(/^[^:]*: /, '')) + (o.err ? ' (' + o.err.slice(0, 14) + ')' : ''), o.phone === 'yes')
       row(136, L('Opens by itself', 'Ouverture automatique'), !on ? L('not allowed', 'pas autorisée') : run || s.svc === 'on' ? L('on', 'active') : L('stopped ', 'arrêtée ') + (s.svc == null ? '' : s.svc), on && (run || s.svc === 'on'))
       row(206, L('Last look at the phone', 'Dernier regard au téléphone'), o.looks ? ago + ', ' + saw + (s.drew == null ? '' : ', ' + s.drew + ' ms') : L('not yet', 'pas encore'), !!o.looks)

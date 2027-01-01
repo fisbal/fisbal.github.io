@@ -21,7 +21,7 @@ AppService(
       if (Date.now() - (this.asked || 0) < 58000) return // the phone still holds a question
       let up = 0
       try { up = +new LocalStorage('up.json').getItem('up') || 0 } catch (e) {} // opened again each time: the page writes it, and a kept copy would be old
-      if (Date.now() - up < 90000) return // the app is open: it talks to the phone itself
+      if (Date.now() - up < 45000) return // the app is open: it talks to the phone itself
       const t = (this.asked = Date.now())
       const over = (trip) => {
         if (t !== this.asked) return
