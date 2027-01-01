@@ -87,7 +87,7 @@ function read(s, ways) {
   if (arms.length > 2) { // mapped on the junction itself (4 in 10 in Quebec City): one sign on each road that must stop there
     // everybody at an all-way stop or where all the roads are equal; else the smaller road, or the one that ends there
     const top = Math.max(...arms.map(a => a.k)), equal = arms.every(a => a.k === top), stem = a => arms.length === 3 && !arms.some(o => o !== a && diff(o.b, a.b) > 140);
-    // only driveways besides the road itself: the sign is on the road, for everybody (seen from above at 9 such places in Quebec City, 2027-01-01)
+    // only driveways besides the road itself: the sign is on the road, for everybody (most of the places looked at from above in Quebec City have stop bars both ways, 2027-01-01)
     const main = arms.filter(a => a.k === top).sort((a, b) => a.L - b.L), drive = t.stop !== 'minor' && t.stop !== 'all' && top > 0 && main.length === 2 && arms.every(a => a.k === top || a.k === 0);
     if (drive && main[0].L < 35 && main[1].L > main[0].L * 1.5) main.shift(), arms.splice(0, arms.length, ...main); // just before the end of the road: only for who arrives there
     const must = arms.filter(a => a.in && (t.stop === 'all' || drive || a.k < top || (equal && (stem(a) || (arms.length > 3 && t.stop !== 'minor')))));
