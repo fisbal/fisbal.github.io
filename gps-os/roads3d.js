@@ -79,7 +79,7 @@
 
   const styleName = () => (window.gpsS && window.gpsS.style) || 'streets';
   // every map style with road data gets the 3D roads (the plain satellite photo has no roads to build from)
-  const wanted = () => map.getZoom() >= 15 && styleName() !== 'satellite' && !(window.gpsPerf?.level > 2); // the fastest picture keeps the flat roads
+  const wanted = () => map.getZoom() >= 15 && styleName() !== 'satellite' && !(window.gpsPerf?.level > 3); // only the plain picture keeps the flat roads
 
 /* The geometry engine runs in a background worker (so the car keeps gliding while roads are built); it is plain
    functions with no map access, and also runs in the page if workers are unavailable. */
