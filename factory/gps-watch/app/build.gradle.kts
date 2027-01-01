@@ -40,6 +40,7 @@ android {
     // the stand-in phone of the tests, for the quick tests here and for the virtual watch
     sourceSets {
         for (s in listOf("test", "androidTest")) getByName(s) { java.srcDir("src/shared/java"); resources.srcDir("src/shared/resources") }
+        getByName("test").java.srcDir("../../../gps-os/android/java") // the phone half of the line to an Amazfit watch
     }
     testOptions {
         unitTests {

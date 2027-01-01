@@ -1,0 +1,45 @@
+name: Kelali OS for the Amazfit Bip 6
+
+# The Zepp OS app (factory/gps-bip6): every screen is checked with a pretend watch, then the install file and its QR code
+# go to the branch "bip6-builds". It is apart from factory.yml: no other app is rebuilt by it.
+
+on:
+  push:
+    branches: [main, "claude/bip6-*"]
+    paths: ["factory/gps-bip6/**", ".github/workflows/gps-bip6.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gps-bip6
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Tools
+        run: |
+          pip install --quiet "qrcode[pil]"
+          npm install --global --silent @zeppos/zeus-cli@1.10.3
+          cd factory/gps-bip6 && npm install --silent
+      - name: Check every screen
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm install --silent playwright && npx playwright install --with-deps chromium >/dev/null
+          NODE_PATH=/tmp/pw/node_modules node "$GITHUB_WORKSPACE/factory/gps-bip6/tools/check.cjs" /tmp/shots
+      - name: Build
+        working-directory: factory/gps-bip6
+        run: zeus build && ls -la dist
+      - name: Publish
+        run: |
+          case "$GITHUB_REF" in refs/heads/main) n=kelali-bip6;; *) n=test-$GITHUB_RUN_NUMBER;; esac
+          git config --global user.name "github-actions[bot]" && git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git clone --quiet --depth 1 --branch bip6-builds "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" /tmp/out 2>/dev/null || { mkdir /tmp/out && cd /tmp/out && git init -q -b bip6-builds && git remote add origin "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY"; }
+          cd "$GITHUB_WORKSPACE/factory/gps-bip6"
+          python3 tools/pack.py dist/*.zab /tmp/out $n "raw.githubusercontent.com/$GITHUB_REPOSITORY/bip6-builds"
+          cd /tmp/out && git add -A && git commit -qm "Kelali OS for the Bip 6: $n" && git push -q origin bip6-builds

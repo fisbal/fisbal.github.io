@@ -6,9 +6,9 @@ name: Kelali OS for the watch
 on:
   push:
     branches: [main]
-    paths: ["factory/gps-watch/**", ".github/workflows/gps-watch.yml"]
+    paths: ["factory/gps-watch/**", "gps-os/android/**", ".github/workflows/gps-watch.yml"]
   pull_request:
-    paths: ["factory/gps-watch/**", ".github/workflows/gps-watch.yml"]
+    paths: ["factory/gps-watch/**", "gps-os/android/**", ".github/workflows/gps-watch.yml"]
   workflow_dispatch:
 
 permissions:

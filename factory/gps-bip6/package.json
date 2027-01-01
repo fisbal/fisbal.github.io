@@ -1,0 +1,7 @@
+{
+  "name": "kelali-bip6",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Kelali OS for the Amazfit Bip 6 (Zepp OS)",
+  "dependencies": { "@zeppos/zml": "0.0.50" }
+}
