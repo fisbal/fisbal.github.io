@@ -1,0 +1,119 @@
+package com.martinb.shell;
+
+import android.app.Activity;
+import android.app.Application;
+import android.os.Bundle;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+
+import com.google.android.gms.wearable.CapabilityClient;
+import com.google.android.gms.wearable.CapabilityInfo;
+import com.google.android.gms.wearable.MessageClient;
+import com.google.android.gms.wearable.Node;
+import com.google.android.gms.wearable.Wearable;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.zip.GZIPOutputStream;
+
+/**
+ * Kelali OS only: window.MBWear, the line to the app on a Wear OS watch (factory/gps-watch), over Google's own watch link.
+ * Nothing goes to a server. On a phone without Google (Huawei) or without a watch every call quietly does nothing.
+ *
+ *   MBWear.ready()               is a watch with the app in reach?
+ *   MBWear.send(path, json)      "/k/live", "/k/trip", "/k/list", "/k/msg", "/k/done"
+ *   MBWear.tile(x, y, base64)    one zoom 14 map tile, cut in pieces the link accepts
+ * What the watch asks comes back as window.__mbWear({c: ...}).
+ */
+public final class WearLink implements MessageClient.OnMessageReceivedListener, CapabilityClient.OnCapabilityChangedListener, Application.ActivityLifecycleCallbacks {
+    private static final String WATCH = "kelali_watch";
+    private static final int PIECE = 80000; // a message may hold about 100 KB
+    private final Activity act;
+    private final WebView web;
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
+    private volatile String[] nodes = {};
+    private boolean gone;
+
+    public WearLink(Activity act, WebView web) {
+        this.act = act;
+        this.web = web;
+        try {
+            Wearable.getMessageClient(act).addListener(this);
+            Wearable.getCapabilityClient(act).addListener(this, WATCH);
+            look();
+            act.getApplication().registerActivityLifecycleCallbacks(this);
+        } catch (RuntimeException | LinkageError ignored) { }
+    }
+
+    private void look() {
+        Wearable.getCapabilityClient(act).getCapability(WATCH, CapabilityClient.FILTER_REACHABLE)
+                .addOnSuccessListener(this::onCapabilityChanged).addOnFailureListener(e -> { });
+    }
+
+    @Override
+    public void onCapabilityChanged(CapabilityInfo c) {
+        nodes = c.getNodes().stream().map(Node::getId).toArray(String[]::new);
+    }
+
+    @Override
+    public void onMessageReceived(com.google.android.gms.wearable.MessageEvent e) {
+        if (!"/k/cmd".equals(e.getPath())) return;
+        String from = e.getSourceNodeId();
+        if (!Arrays.asList(nodes).contains(from)) { String[] n = Arrays.copyOf(nodes, nodes.length + 1); n[nodes.length] = from; nodes = n; }
+        String json;
+        try { json = new JSONObject(new String(e.getData(), StandardCharsets.UTF_8)).toString(); } catch (org.json.JSONException x) { return; }
+        act.runOnUiThread(() -> { if (!gone) web.evaluateJavascript("window.__mbWear&&__mbWear(" + json.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029") + ")", null); });
+    }
+
+    @JavascriptInterface
+    public boolean ready() { return nodes.length > 0; }
+
+    @JavascriptInterface
+    public void send(String path, String json) {
+        if (path != null && path.startsWith("/k/")) out(path, json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @JavascriptInterface
+    public void tile(int x, int y, String base64) {
+        work.execute(() -> {
+            try {
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                try (GZIPOutputStream z = new GZIPOutputStream(o)) { z.write(Base64.decode(base64, Base64.DEFAULT)); }
+                byte[] b = o.toByteArray();
+                int n = Math.max(1, (b.length + PIECE - 1) / PIECE);
+                for (int i = 0; i < n; i++) out("/k/tile/" + x + "/" + y + "/" + i + "/" + n + "/z", Arrays.copyOfRange(b, i * PIECE, Math.min(b.length, (i + 1) * PIECE)));
+            } catch (java.io.IOException | RuntimeException ignored) { }
+        });
+    }
+
+    private void out(String path, byte[] data) {
+        for (String n : nodes) try {
+            Wearable.getMessageClient(act).sendMessage(n, path, data).addOnFailureListener(e -> { try { look(); } catch (RuntimeException ignored) { } });
+        } catch (RuntimeException ignored) { }
+    }
+
+    @Override
+    public void onActivityDestroyed(Activity a) {
+        if (a != act) return;
+        gone = true;
+        try {
+            Wearable.getMessageClient(act).removeListener(this);
+            Wearable.getCapabilityClient(act).removeListener(this, WATCH);
+        } catch (RuntimeException ignored) { }
+        act.getApplication().unregisterActivityLifecycleCallbacks(this);
+        work.shutdown();
+    }
+
+    @Override public void onActivityCreated(Activity a, Bundle b) { }
+    @Override public void onActivityStarted(Activity a) { }
+    @Override public void onActivityResumed(Activity a) { if (a == act) try { look(); } catch (RuntimeException | LinkageError ignored) { } }
+    @Override public void onActivityPaused(Activity a) { }
+    @Override public void onActivityStopped(Activity a) { }
+    @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
+}

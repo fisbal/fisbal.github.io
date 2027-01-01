@@ -1,0 +1,110 @@
+package com.martinb.gpsos.watch;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+
+import androidx.core.app.NotificationCompat;
+import androidx.wear.ongoing.OngoingActivity;
+import androidx.wear.ongoing.Status;
+
+/** The buzz at each turn and the trip's card, also while the watch shows its own face. */
+final class Alerts implements Phone.Ui {
+    private static final String LIVE = "trip";
+    private static final int ID = 1;
+    private static Alerts one;
+    private final Context app;
+    private final NotificationManager nm;
+    private String buzzed = "", carded = "";
+    /** True while the app itself is on the screen. */
+    boolean visible;
+
+    static Alerts get(Context c) {
+        if (one == null) { one = new Alerts(c.getApplicationContext()); Phone.I.add(one); }
+        return one;
+    }
+
+    private Alerts(Context app) {
+        this.app = app;
+        nm = app.getSystemService(NotificationManager.class);
+        boolean fr = Phone.I.fr();
+        NotificationChannel ch = new NotificationChannel(LIVE, fr ? "Trajet en cours" : "Trip in progress", NotificationManager.IMPORTANCE_LOW);
+        nm.createNotificationChannel(ch);
+    }
+
+    /** How close counts as "turn now": on foot 25 m, by car the last 8 seconds. */
+    static boolean now(Phone p) {
+        if (!p.nav || p.lost() || p.type.equals("arrive") || p.type.equals("depart") || straight(p)) return false;
+        if (p.mode.equals("foot")) return p.metres <= 25;
+        if (p.mode.equals("bike")) return p.metres <= 45;
+        return p.metres <= 60 || p.secs >= 0 && p.secs <= 8;
+    }
+
+    static boolean straight(Phone p) { return !p.type.contains("round") && !p.type.contains("rotary") && (p.mod.isEmpty() || p.mod.equals("straight")); }
+
+    @Override
+    public void changed(String what) {
+        Phone p = Phone.I;
+        if (what.equals("end") || what.equals("arrived")) {
+            buzzed = carded = "";
+            nm.cancel(ID);
+            if (what.equals("arrived")) buzz(new long[]{0, 120, 90, 120, 90, 320});
+            return;
+        }
+        if (!p.nav) return;
+        String k = p.tid + "/" + p.step;
+        if (now(p) && !k.equals(buzzed)) {
+            buzzed = k;
+            // two short = left, one long = right, three short = anything else (a roundabout, a U-turn)
+            boolean round = p.type.contains("round") || p.type.contains("rotary") || p.mod.equals("uturn");
+            buzz(round ? new long[]{0, 130, 110, 130, 110, 130} : p.mod.contains("left") ? new long[]{0, 180, 140, 180} : new long[]{0, 650});
+            light();
+        }
+        if (!k.equals(carded)) { carded = k; card(p); }
+    }
+
+    private void buzz(long[] t) {
+        Vibrator v = app.getSystemService(Vibrator.class);
+        if (v != null && v.hasVibrator()) v.vibrate(VibrationEffect.createWaveform(t, -1));
+    }
+
+    /** The screen lights up for the turn, when the app is the one shown. */
+    @SuppressWarnings("deprecation")
+    private void light() {
+        if (!visible) return;
+        PowerManager pm = app.getSystemService(PowerManager.class);
+        try {
+            pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "kelali:turn").acquire(5000);
+        } catch (RuntimeException ignored) { }
+    }
+
+    @SuppressLint("MissingPermission")
+    void card(Phone p) {
+        if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
+        PendingIntent open = PendingIntent.getActivity(app, 0, new Intent(app, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        String words = Words.turn(p, p.type, p.mod);
+        NotificationCompat.Builder b = new NotificationCompat.Builder(app, LIVE)
+                .setSmallIcon(R.drawable.ic_arrow)
+                .setContentTitle(words)
+                .setContentText(p.road)
+                .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+                .setOngoing(true)
+                .setSilent(true)
+                .setContentIntent(open);
+        new OngoingActivity.Builder(app, ID, b)
+                .setStaticIcon(R.drawable.ic_arrow)
+                .setTouchIntent(open)
+                .setStatus(new Status.Builder().addTemplate(p.road.isEmpty() ? words : p.road).build())
+                .build().apply(app);
+        nm.notify(ID, b.build());
+    }
+}

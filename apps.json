@@ -280,13 +280,15 @@
       "desc": "Free GPS navigation: realistic 3D map, satellite, terrain, 3D cars, voice turn-by-turn, and offline maps with offline directions.",
       "factory": true,
       "source": {
-        "local": "gps-os"
+        "local": "gps-os",
+        "exclude": ["android"]
       },
       "android": {
         "location": true,
         "keepScreenOn": true,
         "voice": true,
         "watch": true,
+        "wear": true,
         "network": true,
         "camera": true,
         "background": true
