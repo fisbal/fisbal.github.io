@@ -1367,7 +1367,7 @@ function ENGINE() {
         const L = offset(seg, w / 2), Rr = offset(seg, -w / 2), ring = L.concat(Rr.reverse()).map(toLL); ring.push(ring[0]); out.push([ring]); }
       return out; };
     const Yp = stripes(yellow, 0.12).concat(flatY), Wp = stripes(white, 0.15).concat(flatW, stripes(stalls.filter(l => l.every(p => p[0] * p[0] + p[1] * p[1] < R2)), 0.1));
-    const fc = (paths, k, raw) => { const ps = raw ? paths : polys(paths); return ps.length ? [{ type: 'Feature', properties: { k }, geometry: { type: 'MultiPolygon', coordinates: ps } }] : []; };
+    const fc = (paths, k, raw) => { const ps = raw ? paths : polys(paths); const pr = { k }; return ps.map(c => ({ type: 'Feature', properties: pr, geometry: { type: 'Polygon', coordinates: c } })); }; // one shape each: in one big MultiPolygon a sliver at the edge of a map square turned that whole square inside out (every block grey, no streets)
     // 5. live traffic painted onto the road itself: the slow part of the lane turns orange, a jam red, a closure dark red.
     //    TomTom's lines are not OSM's, so each slow stretch is matched to our road (within 9 m, same heading) and
     //    drawn along that road's own edge: on the side TomTom gives, on the right of a one-way road, else on both edges.
