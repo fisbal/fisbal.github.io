@@ -7,8 +7,8 @@
 <meta name="description" content="Free, open-source GPS navigation for phone, tablet and PC: realistic 3D map, satellite view, terrain, live position with accuracy, search, routing and offline maps.">
 <meta name="theme-color" content="#0a5cff">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -21,7 +21,7 @@
 <body>
 <div id="netBadge" hidden>Offline · using saved maps</div>
 <div id="map" aria-label="Map"></div>
-<div id="splash" aria-hidden="true"><img src="icons/icon.svg" alt=""><b>Kelali OS</b><span>Free navigation for every screen</span></div>
+<div id="splash" aria-hidden="true"><img src="icons/icon-512.png" alt=""><b>Kelali OS</b><span>Free navigation for every screen</span></div>
 
 <header id="top">
   <form id="searchForm" role="search" autocomplete="off">
@@ -208,6 +208,7 @@
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
+<script src="compat.js"></script>
 <script src="i18n.js"></script>
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
 <script src="packs.js"></script>
@@ -254,7 +255,6 @@
 <script src="houses.js"></script>
 <script src="lanecam/see.js"></script>
 <script src="lanecam.js"></script>
-<script type="importmap">{"imports":{"three":"./three/three.module.js","three/addons/":"./three/addons/"}}</script>
 <script type="module" src="car3d.js"></script>
 </body>
 </html>

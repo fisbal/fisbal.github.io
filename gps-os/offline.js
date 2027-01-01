@@ -3,7 +3,7 @@
    labels font, map icons, terrain, and optionally satellite photos. Each area lives in its own browser
    cache ("gpsos-area-<id>") so it is never trimmed and can be deleted on its own. While saving, the
    street-level tiles are read to build a small place index, so search keeps working offline. */
-{
+(() => { // a function, not a bare { }: Safari up to iOS 16 loses sight of the constants in there ("Can't find variable: store") and the app stayed on its first screen
 const map = window.gpsMap;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -443,4 +443,4 @@ async function route(from, to, mode, hdg, opt = {}) {
 function resetRouter() { if (worker && !Object.keys(waiting).length) { worker.terminate(); worker = null; } }
 window.gpsOffline = { resetRouter, search, street, nearest, areas, render, canon, route, refreshArea, autoRefresh };
 window.gpsWorld?.start?.();
-}
+})();

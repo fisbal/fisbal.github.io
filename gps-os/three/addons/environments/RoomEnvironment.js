@@ -8,7 +8,7 @@ import {
  	PointLight,
  	Scene,
  	Object3D,
-} from 'three';
+} from '../../three.module.js'; // no import map: iOS before 16.4 has none
 
 /**
  * This class represents a scene with a basic room setup that can be used as
