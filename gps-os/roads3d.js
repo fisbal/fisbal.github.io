@@ -1513,7 +1513,7 @@ function ENGINE() {
       if (!map.getSource('route-top')) map.addSource('route-top', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({ id: 'route-top', type: 'fill-extrusion', source: 'route-top', minzoom: 15, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': false } }, symBefore());
       map.addLayer({ id: 'route-top-flash', type: 'fill-extrusion', source: 'route-top', minzoom: 15, paint: { 'fill-extrusion-color': N ? '#fff1d0' : '#e2f3ff', 'fill-extrusion-opacity': 0, 'fill-extrusion-opacity-transition': { duration: 380, delay: 0 }, // lights up before a turn (turnview.js)
-        'fill-extrusion-base': ['+', ['get', 'b'], 0.06], 'fill-extrusion-height': ['+', ['get', 'h'], 0.06], 'fill-extrusion-vertical-gradient': false } }, symBefore());
+        'fill-extrusion-base': ['+', ['get', 'b'], 0.14], 'fill-extrusion-height': ['+', ['get', 'h'], 0.14], 'fill-extrusion-vertical-gradient': false } }, symBefore());
       ex('r3d-yellow', 'y', N ? '#ff9a2e' : '#f2c230', H + 0.005, H + PAINT, false);
     } catch (e) { console.warn(e); return false; }
     return true;
