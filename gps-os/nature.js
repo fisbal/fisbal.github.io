@@ -44,7 +44,7 @@ function texture(g, img, repeat) {
 const KIND = [
   { n: 'maple', half: 0.565, h: [6.5, 9], r: 0.5 }, { n: 'round', half: 0.525, h: [7, 9.5], r: 0.4 }, { n: 'ash', half: 0.525, h: [8, 11], r: 0.31 },
   { n: 'birch', half: 0.525, h: [7.5, 10.5], r: 0.22 }, { n: 'spruce', half: 0.58, h: [8, 12], r: 0.3 }];
-const SHOW = [2200, 1100, 350, 0], REACH = [1500, 1000, 500, 0]; // most trees drawn and how far (m), per speed level
+const SHOW = [2200, 1100, 350, 250, 0], REACH = [1500, 1000, 500, 400, 0]; // most trees drawn and how far (m), per speed level
 const CONE = /picea|abies|pinus|thuja|tsuga|larix|juniperus|cedrus|cupressus|pseudotsuga|spruce|[ée]pinette|sapin|\bfir\b|\bpine\b|\bpin\b|c[èe]dre|cedar/i;
 const SLIM = /betula|populus|birch|bouleau|aspen|peuplier|poplar/i, OVAL = /fraxinus|ulmus|tilia|gleditsia|\bash\b|fr[êe]ne|\belm\b|\borme\b|linden|tilleul/i;
 function kindOf(t = {}, row) { // same rule as trees.py: 0 any, 1 needles, 2 slim, 3 oval
@@ -224,7 +224,7 @@ const grassLayer = {
     for (const n of ['grass', 'forest']) picture(n, false).then(img => { if (G !== me) return; me.tex[n] = texture(g, img, true); map.triggerRepaint(); }).catch(e => console.warn('grass', e));
   },
   onRemove(m, g) { if (!G) return; for (const n in G.tex) g.deleteTexture(G.tex[n]); for (const n in G.progs) g.deleteProgram(G.progs[n].p); G = null; },
-  render(g, args) { if (!G || G.off || level() > 2) return; try { drawGrass(g, args, this.bases); } catch (e) { G.off = true; console.warn('grass off', e); } }
+  render(g, args) { if (!G || G.off || level() > 3) return; try { drawGrass(g, args, this.bases); } catch (e) { G.off = true; console.warn('grass off', e); } }
 };
 // the same grass on the road sides that roads3d.js makes
 const vergeLayer = { id: 'gpsos-verge', type: 'custom', renderingMode: '2d', minzoom: 15, bases: ['r3d-verge'], render: grassLayer.render };

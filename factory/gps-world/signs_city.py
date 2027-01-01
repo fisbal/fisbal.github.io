@@ -2,6 +2,7 @@
 lacks many of them: on Martin's drive of 2026-12-31 most stops of Rue Delage and Rue Jacques-Bedard were not on the map.
 Run it after signs.mjs. Needs: pip install pyarrow shapely numpy scipy pyproj. About 3 minutes.
   python3 factory/gps-world/signs_city.py 2026-12-16.0 /tmp/signs [qc laval mtl cal ott]
+Needs nodes.json of signs.py in the work folder (who stops, as the mappers wrote it).
 Sources:
   qc    Ville de Quebec, "Intersection de voie publique" (CC BY 4.0): what controls each junction, and which street stops
   mtl   Ville de Montreal, "Signalisation routiere" (CC BY 4.0): every sign post
@@ -108,13 +109,16 @@ def by_junction(c, rows, axis=None):
             # two arms of one street always go together; a street close to the 45 degree limit is told by the other street
             names = {a[3] for a in pick if a[3]} & {a[3] for a, o in zip(arms, off) if o >= 45 and a[3]}
             stems = [i for i, x in enumerate(b) if not any(j != i and diff(b[j], x) > 145 for j in range(len(b)))] if len(grp) == 1 and len(c.adj[next(iter(grp))]) == 3 else []
-            if len(stems) == 1 and not (pick == [arms[stems[0]]]): # the road that ends is the one that stops
-                if off[stems[0]] < 62: pick = [arms[stems[0]]]; st['told by the road that ends'] += 1
+            if len(stems) == 1: # the road that ends is the one that stops, as long as the city's compass doesn't clearly say the other street
+                rest = [o for i, o in enumerate(off) if i != stems[0]]; other = sum(rest) / max(1, len(rest))
+                if pick == [arms[stems[0]]] or off[stems[0]] < 62 or other - off[stems[0]] > -30: # checked on 4,500 junctions where the compass is clear: 97 to 99 % agree
+                    if pick != [arms[stems[0]]] or any(38 < o < 52 for o in off): st['told by the road that ends'] += 1; add.append(sign(c, arms[stems[0]][1])); continue # not sure enough to remove another sign
                 else: st['unclear'] += 1; continue
             elif names or not pick or len(pick) == len(arms) and len(arms) > 2 or any(38 < o < 52 for o in off):
                 sure = [a for a, o in zip(arms, off) if o < 25]; st['in part' if sure else 'unclear'] += 1; add += [sign(c, a[1]) for a in sure]; continue # only the roads that surely stop
         if not pick: st['unclear'] += 1; continue
-        st['done'] += 1; cover.append((xy, grp)); add += [sign(c, a[1]) for a in pick]
+        st['done'] += 1; cover.append((xy, grp, arms)); add += [sign(c, a[1]) for a in pick]
+    if not add: return add, lights, cover, st
     T, out = cKDTree(np.array([c.m(a) for a in add])), [] # a wide road has two entries in the list for one junction: each sign once
     for i, g in enumerate(add):
         if not any(j < i and diff(g[2], add[j][2]) < 45 for j in T.query_ball_point(c.m(g), 10)): out.append(g)
@@ -188,10 +192,29 @@ if __name__ == '__main__':
         for i in np.where(stop)[0]: # the city's sign takes the place of the OpenStreetMap one on the same road
             near = [j for j in T.query_ball_point(P[i], 30) if K[at[i]] >= 240 or diff(K[at[i]] * 1.5, H[j]) < 45]
             if near: same[near] = True; keep[at[i]] = False; old += 1
-        if cover: # the city tells the whole junction: another sign on its streets (not on a driveway) is a wrong guess
-            J = cKDTree(np.array([x[0] for x in cover]))
+        if cover: # the city tells the whole junction: another sign on its streets (not on a driveway) is a wrong guess,
+            # unless a mapper wrote down which way it faces or who stops: the city's list is late in places (the all-way stops looked at
+            # from above have their painted lines on every road, while the list only knew the side street)
+            J = cKDTree(np.array([x[0] for x in cover])); told = {(round(q[0] * 1e6), round(q[1] * 1e6)): q for q in json.load(open(f'{W}/nodes.json'))['nodes'] if q[2] and (q[3] or q[4]) and w < q[0] < e and s < q[1] < n}
+            N = list(told.values()); NP = np.array([c.m(q) for q in N]); NT, PT = cKDTree(NP), cKDTree(P); dj, ij = J.query(NP); every, side = set(), set()
+            for q, d, i in zip(N, dj, ij):
+                if d < 32 and q[4] == 'all': every.add(i)
             for i in np.where(stop)[0]:
-                if keep[at[i]] and J.query(P[i])[0] < 20 and not c.svc[c.road.query(P[i])[1]]: keep[at[i]] = False; was += 1
+                if not keep[at[i]]: continue
+                d, j = J.query(P[i]); dn = NT.query(P[i])[0]
+                if d < 20 and dn > 10 and not c.svc[c.road.query(P[i])[1]]: keep[at[i]] = False; was += 1
+                elif d < 32 and dn <= 10: side.add(j)
+            # a mapper says "minor" and stands on the other street than the city's compass: the mapper's sign stays, the compass's goes
+            minor = {i for q, d, i in zip(N, dj, ij) if d < 32 and q[4] == 'minor'} & side - every; off = []
+            for i, a in enumerate(add):
+                d, j = J.query(c.m(a)); off.append(d < 32 and j in minor and not same[i] and not any(K[at[h]] < 240 and keep[at[h]] and diff(K[at[h]] * 1.5, a[2]) < 45 for h in PT.query_ball_point(c.m(a), 20)))
+            more = []
+            AT = cKDTree(F)
+            for j in every: # everybody stops: the roads the city's list forgot
+                for a in cover[j][2]:
+                    g = sign(c, a[1]); xy = c.m(g)
+                    if not any(diff(H[b], g[2]) < 45 for b in AT.query_ball_point(xy, 20)) and not any(keep[at[h]] and K[at[h]] < 240 and diff(K[at[h]] * 1.5, g[2]) < 45 for h in PT.query_ball_point(xy, 20)): more.append(g)
+            add = [a for a, x in zip(add, off) if not x] + more; same = np.r_[same[~np.array(off)], np.zeros(len(more), bool)]; print(city, 'every road stops at', len(every), 'junctions,', len(more), 'signs the list forgot,', sum(off), 'on the wrong street')
         if city == 'laval': # a list of 2017: where a traffic light stands today, its stop sign is gone
             lit = cKDTree(P[~stop]).query(F)[0] < 25; add = [a for a, x in zip(add, lit) if not x]; same = same[~lit]
         nl = 0

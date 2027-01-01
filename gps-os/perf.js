@@ -1,9 +1,12 @@
 /* GPS OS speed guard: measures how fast this device really draws the map and picks the picture quality that keeps
-   it smooth. Four levels, from everything on (0) to the lightest picture (3):
+   it smooth. Five levels, from everything on (0) to the plainest picture (4). The MAP IS THE SAME on levels 0 to 3: the same
+   real road shapes, kerbs, 3D houses, trees and grass, so two phones side by side show the same place the same way:
      0 best      everything, 30 pictures a second while driving
      1 balanced  a little less sharp, 30 pictures a second, no hills in 3D, no moving dashes
      2 light     less sharp again, no weather animation or relief shading, fewer trees
-     3 fastest   flat roads and flat buildings, no trees or grass, 20 pictures a second
+     3 fastest   the least sharp, trees only close by, 20 pictures a second
+     4 plain     flat roads and flat buildings, no trees or grass: only for a device that cannot keep up with 3, or by choice
+   From level 2 the heaviest 3D cars are light copies (car3d.js): the car alone was three quarters of the work.
    Automatic (the default) works in three steps:
      - the very first start guesses from the memory and graphics chip,
      - every start then times a few real pictures of the map (the "speed test") and corrects the guess,
@@ -19,9 +22,10 @@ const LEVELS = [
   { ratio: 9, gap: 33, slow: 21, hand: 34, limit: 22 },
   { ratio: 1.5, gap: 33, slow: 19, hand: 24, limit: 30 },
   { ratio: 1.2, gap: 33, slow: 15, hand: 16, limit: 42 },
+  { ratio: 1, gap: 50, slow: 9, hand: 9, limit: 90 },
   { ratio: 1, gap: 50, slow: 0, hand: 0, limit: Infinity }
 ]; // sharpness (screen pixels per point), ms between pictures, too slow below this fps (on a trip, by hand), longest picture in the speed test (ms)
-const MANUAL = { best: 0, balanced: 1, light: 2, fast: 3 };
+const MANUAL = { best: 0, balanced: 1, light: 2, fast: 3, plain: 4 };
 const WEEK = 7 * 864e5;
 
 /* first start: a guess, corrected by the speed test a few seconds later */
@@ -57,14 +61,14 @@ function dress() { // map layers that depend on the level; called again whenever
       if (!paint0.has(id)) paint0.set(id, map.getPaintProperty(id, 'fill-extrusion-opacity') ?? 1);
       const want = level ? 1 : paint0.get(id);
       if (JSON.stringify(map.getPaintProperty(id, 'fill-extrusion-opacity') ?? 1) !== JSON.stringify(want)) map.setPaintProperty(id, 'fill-extrusion-opacity', want);
-      const vis = S.buildings && level < 3 ? 'visible' : 'none';
+      const vis = S.buildings && level < 4 ? 'visible' : 'none';
       if ((map.getLayoutProperty(id, 'visibility') || 'visible') !== vis) map.setLayoutProperty(id, 'visibility', vis);
     } catch {}
   }
   // the map's own flat footprints normally stop where the 3D buildings begin
-  try { const b = map.getLayer('building'); if (b?.type === 'fill') { const max = level > 2 ? 24 : 14; if (b.maxzoom !== max) { map.setLayerZoomRange('building', 13, max);
-    if (level > 2) { map.setPaintProperty('building', 'fill-color', S.style === 'neon' ? '#1d2947' : '#cfc8bb'); map.setPaintProperty('building', 'fill-outline-color', S.style === 'neon' ? '#34436e' : '#a8a193'); } } } } catch {} // darker than the ground: readable without walls
-  try { const vis = S.buildings && level > 2 ? 'visible' : 'none'; if (map.getLayer('houses-flat') && map.getLayoutProperty('houses-flat', 'visibility') !== vis) map.setLayoutProperty('houses-flat', 'visibility', vis); } catch {}
+  try { const b = map.getLayer('building'); if (b?.type === 'fill') { const max = level > 3 ? 24 : 14; if (b.maxzoom !== max) { map.setLayerZoomRange('building', 13, max);
+    if (level > 3) { map.setPaintProperty('building', 'fill-color', S.style === 'neon' ? '#1d2947' : '#cfc8bb'); map.setPaintProperty('building', 'fill-outline-color', S.style === 'neon' ? '#34436e' : '#a8a193'); } } } } catch {} // darker than the ground: readable without walls
+  try { const vis = S.buildings && level > 3 ? 'visible' : 'none'; if (map.getLayer('houses-flat') && map.getLayoutProperty('houses-flat', 'visibility') !== vis) map.setLayoutProperty('houses-flat', 'visibility', vis); } catch {}
 }
 function apply() {
   document.documentElement.classList.toggle('lite', level > 0);
@@ -74,7 +78,7 @@ function apply() {
   if (Math.abs(map.getPixelRatio() - want) > 0.01) map.setPixelRatio(want);
   dress(); dispatchEvent(new Event('gps-perf')); show();
 }
-function set(n) { n = Math.max(0, Math.min(3, n)); if (n === level) return; level = n; if (mode === 'auto') { mem.level = n; keep(); } wins.length = hand.length = 0; handSum = slowRun = 0; apply(); }
+function set(n) { n = Math.max(0, Math.min(4, n)); if (n === level) return; level = n; if (mode === 'auto') { mem.level = n; keep(); } wins.length = hand.length = 0; handSum = slowRun = 0; apply(); }
 
 /* ---------- the speed test: a few real pictures of the map, timed until the graphics chip has finished them ---------- */
 function time() {
@@ -87,7 +91,7 @@ function test() {
   if (mode !== 'auto' || !map || document.hidden || S.nav || S.free || map.isMoving()) return false;
   try {
     let ms = time();
-    if (ms > LEVELS[level].limit) while (level < 3 && ms > LEVELS[level].limit) { set(level + 1); ms = time(); }
+    if (ms > LEVELS[level].limit) while (level < 4 && ms > LEVELS[level].limit) { set(level + 1); ms = time(); }
     else while (level > floor() && ms < LEVELS[level - 1].limit * 0.6) { // clearly fast: try the next nicer picture
       set(level - 1); const up = time(); if (up > LEVELS[level].limit) { set(level + 1); break; } ms = up; }
     mem.ms = Math.round(ms); keep(); show(); return true;
@@ -117,7 +121,7 @@ function judge(fps, slow, now) {
   if (mode !== 'auto') return show();
   mem.fps = Math.round(fps);
   slowRun = fps < slow ? slowRun + 1 : 0;
-  if (slowRun >= 2 && level < 3 && now - lastDrop > 12000) { lastDrop = now; mem.floor = level + 1; mem.floorAt = Date.now(); set(level + 1); }
+  if (slowRun >= 2 && level < 4 && now - lastDrop > 12000) { lastDrop = now; mem.floor = level + 1; mem.floorAt = Date.now(); set(level + 1); }
   show();
 }
 /* A real limit on the redraws of a trip. The camera kept to 30 pictures a second, but fading labels and the car asked for
@@ -145,7 +149,7 @@ function attach(m, s) {
 
 /* ---------- Layers → Speed and picture quality ---------- */
 const fr = () => /^fr/.test(window.gpsI18n?.lang || document.documentElement.lang || '');
-const NAMES = () => fr() ? ['Plus belle image', 'Équilibré', 'Léger', 'Le plus rapide'] : ['Best picture', 'Balanced', 'Light', 'Fastest'];
+const NAMES = () => fr() ? ['Plus belle image', 'Équilibré', 'Léger', 'Le plus rapide', 'Carte simple (à plat)'] : ['Best picture', 'Balanced', 'Light', 'Fastest', 'Simple map (flat)'];
 let sel = null, note = null, head = null;
 function show() {
   if (!sel) return;

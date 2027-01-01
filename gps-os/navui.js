@@ -345,63 +345,51 @@ function along(c, p) { // index + fraction of the closest point on the route
    stop line 600 mm wide across the approach lanes; crosswalk bars white where there are lights or a
    Stop sign and yellow where there are none; drawn flat on the road, under the route. */
 const PAINT = [], STOPLINES = [];
-function paintMark(c, e, into = PAINT) {
-  const p = [e.lon, e.lat], m = along(c, p); if (m.d > 18 || m.i >= c.length - 1) return;
-  const a = c[m.i], b = c[m.i + 1], lat0 = a[1], kx = Math.cos(lat0 * Math.PI / 180) * 111320, ky = 110540;
-  let ux = (b[0] - a[0]) * kx, uy = (b[1] - a[1]) * ky; const L = Math.hypot(ux, uy); if (!L) return; ux /= L; uy /= L;
-  const nx = uy, ny = -ux; // right-hand normal (driver's right)
+// painted on the route itself, so only what really lies on our own road: a crosswalk of the street we cross is 5 to 18 m away,
+// and laying those over our lane drew up to a dozen white lines in the middle of a junction (Rue Clemenceau, 2027-01-01)
+function onRoad(c, e) {
+  const m = along(c, [e.lon, e.lat]); if (m.d > 3 || m.i >= c.length - 1) return null;
+  const a = c[m.i], b = c[m.i + 1], kx = Math.cos(a[1] * Math.PI / 180) * 111320, ky = 110540;
+  let ux = (b[0] - a[0]) * kx, uy = (b[1] - a[1]) * ky; const L = Math.hypot(ux, uy); if (!L) return null; ux /= L; uy /= L;
   const o = [a[0] + (b[0] - a[0]) * m.t, a[1] + (b[1] - a[1]) * m.t];
-  const P = (f, r) => [o[0] + (ux * f + nx * r) / kx, o[1] + (uy * f + ny * r) / ky]; // f metres ahead, r metres to the right
-  const rect = (f0, f1, r0, r1) => [[P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1), P(f0, r0)]];
-  const t = e.tags, hw = t.highway;
-  if (hw === 'crossing') {
-    if (t.crossing === 'unmarked' || t.crossing === 'no') return;
-    const sig = t.crossing === 'traffic_signals' || t.crossing_ref === 'traffic_signals' || t.crossing === 'controlled';
-    const add = (g, col) => PAINT.push({ type: 'Feature', properties: { c: col }, geometry: { type: 'Polygon', coordinates: g } });
-    if (sig) { // signalized: twin parallel white lines, 30 cm wide, 3 m apart (Ontario MTO 7.3.4), stop line 1 m before (7.3.3)
-      add(rect(-1.8, -1.5, -3.2, 3.2), 'w'); add(rect(1.5, 1.8, -3.2, 3.2), 'w'); add(rect(-3.4, -2.8, 0.15, 3.2), 'w');
-    } else { // no lights: zebra stripes 3 m long, yellow in Quebec (MTQ table 1)
-      for (let r = -3.05; r < 3.0; r += 1.1) add(rect(-1.5, 1.5, r, r + 0.5), 'y');
-    }
-  } else { // traffic_signals or stop: stop line across our side of the road, just before the junction
-    const f = hw === 'stop' ? -2 : -9;
-    if (hw === 'traffic_signals' && !SIG.some(q => hav(q, o) < 25)) { SIG.push(o); signalHead(P, f); }
-    into.push({ type: 'Feature', properties: { c: 'w' }, geometry: { type: 'Polygon', coordinates: rect(f - 0.6, f, 0.15, 3.2) } });
+  const P = (f, r) => [o[0] + (ux * f + uy * r) / kx, o[1] + (uy * f - ux * r) / ky]; // f metres ahead, r metres to the driver's right
+  return { m, P, rect: (f0, f1, r0, r1) => [[P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1), P(f0, r0)]] };
+}
+const paint = (into, g, c) => into.push({ type: 'Feature', properties: { c }, geometry: { type: 'Polygon', coordinates: g } });
+const unpainted = t => /^(unmarked|no|informal)$/.test(t.crossing || '') || t['crossing:markings'] === 'no';
+const lit = t => t.crossing === 'traffic_signals' || t.crossing_ref === 'traffic_signals' || t.crossing === 'controlled';
+function paintCrossings(c, cum, nodes) {
+  const X = nodes.filter(e => !unpainted(e.tags)).map(e => ({ r: onRoad(c, e), sig: lit(e.tags) })).filter(x => x.r);
+  for (const x of X) x.at = cum[x.r.m.i] + x.r.m.t * (cum[x.r.m.i + 1] - cum[x.r.m.i]);
+  X.sort((a, b) => a.at - b.at); let last = -1e9, sig = -1e9;
+  for (const { r, at, sig: s } of X) {
+    if (at - last < 5) continue; last = at; // the same crosswalk mapped twice
+    if (s) { // signalized: twin parallel white lines, 30 cm wide, 3 m apart (Ontario MTO 7.3.4), stop line 1 m before (7.3.3)
+      paint(PAINT, r.rect(-1.8, -1.5, -3.2, 3.2), 'w'); paint(PAINT, r.rect(1.5, 1.8, -3.2, 3.2), 'w');
+      if (at - sig > 45) paint(PAINT, r.rect(-3.4, -2.8, 0.15, 3.2), 'w'); // not on the far side, where we leave the junction
+      sig = at;
+    } else for (let q = -3.05; q < 3.0; q += 1.1) paint(PAINT, r.rect(-1.5, 1.5, q, q + 0.5), 'y'); // no lights: zebra stripes 3 m long, yellow in Quebec (MTQ table 1)
   }
 }
-/* Real traffic lights (OSM highway=traffic_signals): a pole on the right kerb with a mast arm over our lane
-   and a three-lamp head facing us, at real sizes (pole 5.5 m, head 1 m tall, bottom 4.4 m above the road).
-   The lamps are drawn unlit because the app cannot know the live signal colour. */
-const SIG = [], LIGHT = [];
-function signalHead(P, f) {
-  const box = (f0, f1, r0, r1, b, h, c) => LIGHT.push({ type: 'Feature', properties: { b, h, c },
-    geometry: { type: 'Polygon', coordinates: [[P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1), P(f0, r0)]] } });
-  // larger than life (x2) so they read on a phone screen from the driving camera
-  const fp = f + 1.5, R = 6.2, Z = 2;
-  box(fp - 0.13 * Z, fp + 0.13 * Z, R - 0.13 * Z, R + 0.13 * Z, 0, 5.6 * Z, 'pole');                 // pole
-  box(fp - 0.07 * Z, fp + 0.07 * Z, 1.2, R, 5.35 * Z, 5.5 * Z, 'pole');                             // mast arm over the lane
-  box(fp - 0.18 * Z, fp + 0.18 * Z, 1.85 - 0.2 * Z, 1.85 + 0.2 * Z, 4.4 * Z, 5.4 * Z, 'head');      // signal head over our lane
-  [['r', 5.08], ['y', 4.76], ['g', 4.44]].forEach(([c, b]) => box(fp - 0.26 * Z, fp - 0.18 * Z, 1.85 - 0.13 * Z, 1.85 + 0.13 * Z, b * Z, (b + 0.26) * Z, c)); // lamps facing us
-}
-function flushLights() {
-  setLayerData('lights', LIGHT.slice(), () => [[{ id: 'lights', type: 'fill-extrusion', source: 'lights', minzoom: 15,
-    paint: { 'fill-extrusion-color': ['match', ['get', 'c'], 'pole', '#6d7178', 'head', '#1d2024', 'r', '#e0352b', 'y', '#f0b323', 'g', '#2fbf6a', '#555'],
-      'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 1 } }, window.gpsMap.getStyle().layers.find(l => l.type === 'symbol')?.id]]);
-}
+// the 3D roads paint the real crosswalks and stop lines themselves, across the right lanes: then this flat paint steps aside
+const paintedIn3d = () => { const S = window.gpsS, p = S?.pos || window.gpsMap?.getCenter(); return !!(window.gpsRoads3d?.on && p && window.gpsLanes?.covered(p.lng, p.lat)); };
+function showPaint() { const m = window.gpsMap, v = paintedIn3d() ? 'none' : 'visible'; try { if (m.getLayer('roadpaint') && (m.getLayoutProperty('roadpaint', 'visibility') || 'visible') !== v) m.setLayoutProperty('roadpaint', 'visibility', v); } catch {} }
+for (const ev of ['gps-roads3d', 'gps-lanes']) window.addEventListener(ev, showPaint);
 function flushPaint() {
   const map = window.gpsMap; if (!map) return;
   const data = { type: 'FeatureCollection', features: PAINT.concat(STOPLINES) };
-  if (map.getSource('roadpaint')) { map.getSource('roadpaint').setData(data); return; }
+  if (map.getSource('roadpaint')) { map.getSource('roadpaint').setData(data); showPaint(); return; }
   if (!data.features.length) return;
   map.addSource('roadpaint', { type: 'geojson', data });
   const before = (map.getStyle().layers.find(l => l.id === 'drv-route-kerb') ? map.getStyle().layers.find(l => l.type === 'fill-extrusion' || l.id === 'route-glow') : null)?.id;
   map.addLayer({ id: 'roadpaint', type: 'fill', source: 'roadpaint', minzoom: 14,
     paint: { 'fill-color': ['match', ['get', 'c'], 'y', '#f2c230', '#f7f7f3'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.95], 'fill-antialias': true } }, before);
+  showPaint();
 }
 // stop lines come with the stop signs that face us (signs.js), so a sign and its line always agree
 window.addEventListener('gps-stops', e => {
   const c = window.gpsS?.route?.geometry.coordinates; STOPLINES.length = 0;
-  if (c) for (const s of e.detail) paintMark(c, { lon: s.p[0], lat: s.p[1], tags: { highway: 'stop' } }, STOPLINES);
+  if (c) for (const s of e.detail) { const r = onRoad(c, { lon: s.p[0], lat: s.p[1] }); if (r) paint(STOPLINES, r.rect(-2.6, -2, 0.15, 3.2), 'w'); }
   flushPaint();
 });
 window.addEventListener('gps-lane', () => { if (window.gpsS?.nav) drawArrows(); });
@@ -498,9 +486,13 @@ async function loadAlerts() {
   try {
     const j = await (await ovp(q)).json();
     if (req !== AL.req) return;
-    const seen = new Set();
+    const seen = new Set(), X = (j.elements || []).filter(e => e.type === 'node' && e.tags?.highway === 'crossing');
+    paintCrossings(c, cum, X);
+    // 1 zebra, 2 two lines, 3 painted, +4 with traffic lights: the same code as factory/gps-world/lanes.py
+    const kind = t => { const k = t['crossing:markings'] || ''; return (/zebra|ladder|skewed|bar/.test(k) ? 1 : /lines|dashes|dots|dashed/.test(k) ? 2 : k || /^(marked|uncontrolled|zebra|traffic_signals)$/.test(t.crossing || '') ? 3 : 0) + (t.crossing === 'traffic_signals' ? 4 : 0); };
+    if (window.gpsLanes?.addCross && gpsLanes.addCross(X.filter(e => !unpainted(e.tags) && kind(e.tags)).map(e => [e.lon, e.lat, kind(e.tags)]))) window.gpsRoads3d?.rebuild();
     for (const e of j.elements || []) {
-      if (e.type === 'node' && /^(traffic_signals|crossing)$/.test(e.tags?.highway || '')) { paintMark(c, e); if (e.tags.highway === 'crossing') continue; }
+      if (e.type === 'node' && e.tags?.highway === 'crossing') continue;
       const k = kindOf(e.tags || {}); if (!k) continue;
       const ll = e.type === 'node' ? [e.lon, e.lat] : e.center ? [e.center.lon, e.center.lat] : null; if (!ll) continue;
       const m = along(c, ll); if (m.d > (k === 'school' ? 90 : 35)) continue;
@@ -518,7 +510,7 @@ async function loadAlerts() {
     if (n && window.gpsToast) window.gpsToast(gpsL(`${n} camera${n > 1 ? 's' : ''} on this route`, `${n} ${n > 1 ? 'caméras' : 'caméra'} sur ce trajet`));
   } catch { /* alerts are a bonus: no network, no alerts */ }
 }
-function clearAlerts() { PAINT.length = 0; SIG.length = 0; LIGHT.length = 0; flushPaint(); setLayerData('lights', [], () => []); window.gpsNature?.trees([]); setLayerData('lanearrows', [], () => []); AL.markers.forEach(m => m.remove()); AL.markers = []; AL.list = []; AL.said = {}; $('hudAlert').hidden = true; }
+function clearAlerts() { PAINT.length = 0; flushPaint(); window.gpsNature?.trees([]); setLayerData('lanearrows', [], () => []); AL.markers.forEach(m => m.remove()); AL.markers = []; AL.list = []; AL.said = {}; $('hudAlert').hidden = true; }
 function beep(hi) {
   try {
     const ac = AL.ac || (AL.ac = new (window.AudioContext || window.webkitAudioContext)()), t = ac.currentTime;
