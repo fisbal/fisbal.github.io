@@ -1457,7 +1457,7 @@ function ENGINE() {
   // ---------- layers ----------
   // bridges go on top of the layer stack: above the route line and the 3D car, so both are seen passing under them
   const symBefore = () => undefined;
-  const BRIDGE_IDS = ['r3d-bridge-steel', 'r3d-bridge-tower', 'r3d-bridge-cable', 'r3d-bridge-earth', 'r3d-bridge-pillar', 'r3d-bridge-band', 'r3d-bridge-violet', 'r3d-bridge-rail', 'r3d-bridge', 'r3d-bridge-median', 'r3d-bridge-side', 'r3d-bridge-white', 'r3d-bridge-yellow', 'route-top'];
+  const BRIDGE_IDS = ['r3d-bridge-steel', 'r3d-bridge-tower', 'r3d-bridge-cable', 'r3d-bridge-earth', 'r3d-bridge-pillar', 'r3d-bridge-band', 'r3d-bridge-violet', 'r3d-bridge-rail', 'r3d-bridge', 'r3d-bridge-median', 'r3d-bridge-side', 'r3d-bridge-white', 'r3d-bridge-yellow', 'route-top', 'route-top-flash'];
   function ensureLayers() {
     if (map.getLayer('r3d-asph')) return true;
     if (!map.getStyle()) return false;
@@ -1512,6 +1512,8 @@ function ENGINE() {
       bex('r3d-bridge-yellow', 'by', N ? '#ff9a2e' : '#f2c230', false);
       if (!map.getSource('route-top')) map.addSource('route-top', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({ id: 'route-top', type: 'fill-extrusion', source: 'route-top', minzoom: 15, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': false } }, symBefore());
+      map.addLayer({ id: 'route-top-flash', type: 'fill-extrusion', source: 'route-top', minzoom: 15, paint: { 'fill-extrusion-color': N ? '#fff1d0' : '#e2f3ff', 'fill-extrusion-opacity': 0, 'fill-extrusion-opacity-transition': { duration: 380, delay: 0 }, // lights up before a turn (turnview.js)
+        'fill-extrusion-base': ['+', ['get', 'b'], 0.06], 'fill-extrusion-height': ['+', ['get', 'h'], 0.06], 'fill-extrusion-vertical-gradient': false } }, symBefore());
       ex('r3d-yellow', 'y', N ? '#ff9a2e' : '#f2c230', H + 0.005, H + PAINT, false);
     } catch (e) { console.warn(e); return false; }
     return true;
@@ -1772,7 +1774,7 @@ function ENGINE() {
     const flat = !on || !!map.getTerrain?.(), z = map.getZoom(), c = map.getCenter(), px = 512 * 2 ** z / (40075016.7 * Math.cos(c.lat * Math.PI / 180));
     const want = flat ? 0 : LIFT * Math.tan(Math.min(80, map.getPitch()) * Math.PI / 180) * px, have = map.getLayer('route-line') && map.getPaintProperty('route-line', 'line-translate') ? lifted : 0;
     if (Math.abs(want - have) < Math.max(0.5, 0.04 * px) && (want || !have)) return;
-    lifted = want; for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flow']) if (map.getLayer(id)) { map.setPaintProperty(id, 'line-translate-anchor', 'viewport'); map.setPaintProperty(id, 'line-translate', [0, -want]); }
+    lifted = want; for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flash', 'route-flow']) if (map.getLayer(id)) { map.setPaintProperty(id, 'line-translate-anchor', 'viewport'); map.setPaintProperty(id, 'line-translate', [0, -want]); }
   }
   // the stretches of the route that run on a bridge, redrawn above the bridge deck (once a second while a route is up)
   const routeTop = () => {
@@ -1859,7 +1861,7 @@ function ENGINE() {
     return out;
   };
   // while your car passes under a bridge the bridge turns partly see-through, so the car stays in view
-  const seeThrough = (v, train) => { for (const id of BRIDGE_IDS) if (map.getLayer(id)) try { map.setPaintProperty(id, 'fill-extrusion-opacity', v ? (train ? 0.62 : 0.8) : 1); } catch {} };
+  const seeThrough = (v, train) => { for (const id of BRIDGE_IDS) if (id !== 'route-top-flash' && map.getLayer(id)) try { map.setPaintProperty(id, 'fill-extrusion-opacity', v ? (train ? 0.62 : 0.8) : 1); } catch {} };
   window.gpsRoads3d = { seeThrough, rebuild: () => { origin = null; lastRun = 0; schedule(0); }, engine: ENGINE, get on() { return on; } };
   schedule(500);
 })();

@@ -300,6 +300,8 @@ function addRouteLayers() {
       paint: { 'line-color': c[0], 'line-width': rw(3.2, 6) } });
     map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: lay,
       paint: { 'line-color': c[1], 'line-width': rw(2.5, 4) } });
+    map.addLayer({ id: 'route-flash', type: 'line', source: 'route', layout: lay, // lights up before a turn (turnview.js)
+      paint: { 'line-color': '#e2f3ff', 'line-opacity': 0, 'line-opacity-transition': { duration: 380, delay: 0 }, 'line-width': rw(3, 8) } });
     map.addLayer({ id: 'route-flow', type: 'line', source: 'route', layout: lay,
       paint: { 'line-color': '#ffffff', 'line-opacity': 0.85, 'line-dasharray': [0, 4, 3], 'line-width': rw(0.7, 1.5) } });
   }
@@ -381,6 +383,7 @@ function colorRoute() {
   const c = S.style === 'neon' ? (S.mode === 'car' ? ['#7a2c00', '#ff8a1f'] : S.mode === 'bike' ? ['#00525e', '#2fe6ff'] : ['#5e0a5a', '#ff4fd8']) : (MODE_COLOR[S.mode] || MODE_COLOR.car);
   if (!map.getLayer('route-line')) return;
   map.setPaintProperty('route-glow', 'line-color', c[1]); map.setPaintProperty('route-casing', 'line-color', c[0]); map.setPaintProperty('route-line', 'line-color', c[1]);
+  if (map.getLayer('route-flash')) map.setPaintProperty('route-flash', 'line-color', S.style === 'neon' ? '#fff1d0' : '#e2f3ff');
 }
 /* flowing dashes along the route, like light moving toward the destination */
 const DASH = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0], [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5]];
@@ -968,7 +971,7 @@ function keepRight(pt, brg, off) {
 const laneOff = i => (S.mode === 'car' && S.route?.off) ? S.route.off[Math.max(0, Math.min(S.route.off.length - 1, i ?? 0))] : (S.mode === 'car' ? LANE_OFF : 0);
 window.gpsLaneOff = laneOff;
 function applyLane() { // the route geometry itself is moved into the lane now, so no screen offset
-  for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flow']) if (map.getLayer(id) && map.getPaintProperty(id, 'line-offset')) map.setPaintProperty(id, 'line-offset', 0);
+  for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flash', 'route-flow']) if (map.getLayer(id) && map.getPaintProperty(id, 'line-offset')) map.setPaintProperty(id, 'line-offset', 0);
 }
 /* Smooth corners: the route comes as straight pieces between road points, so each bend is rounded into a curve
    (up to 7 m before and after a turn, less on short pieces), like a real car's path. */
@@ -1420,10 +1423,14 @@ function glide(now) {
   meEl.style.visibility = pr.park ? 'hidden' : ''; // waiting at a station: the blue dot is you (depot.js)
   if (car3d && pr.wait) car3d.hide(); else if (car3d && use3d()) car3d.setPose(GL.disp[0], GL.disp[1], GL.hdg, true);
   if (S.follow && !LOOK.held) {
-    GL.z = GL.z == null ? map.getZoom() : GL.z + (GL.zoom - GL.z) * (1 - Math.exp(-dt / 1.2));
     // chase camera: locked behind the car (heading up), or north up when chosen with the compass button
-    const tp = S.northUp ? 35 : 60 + sideTilt(); GL.p = GL.p == null ? tp : GL.p + (tp - GL.p) * (1 - Math.exp(-dt / 0.6));
     fitMap(); const pad = drivePad(); pad.top = Math.round(pad.top * (S.northUp ? 0.45 : 1)); // from the screen as it is now, never a stored value (see the resize note above)
+    let tp = S.northUp ? 35 : 60 + sideTilt(), tz = GL.zoom;
+    // a turn is coming: the camera steps back to show all of it (turnview.js)
+    const far = window.gpsTurnView?.view(now, GL.disp, S.northUp ? 0 : GL.hdg, tz, pad, tp); if (far) { tz = far.zoom; tp = far.pitch; }
+    GL.top = (GL.top || 0) + ((far ? (far.top - pad.top) / innerHeight : 0) - (GL.top || 0)) * (1 - Math.exp(-dt / 1)); pad.top = Math.round(pad.top + GL.top * innerHeight);
+    GL.z = GL.z == null ? map.getZoom() : Math.abs(tz - GL.z) < 0.01 ? tz : GL.z + (tz - GL.z) * (1 - Math.exp(-dt / 1.2));
+    GL.p = GL.p == null ? tp : GL.p + (tp - GL.p) * (1 - Math.exp(-dt / 0.6));
     const brg = S.northUp ? 0 : GL.hdg, q = GL.sent, room = [pad.top, pad.left, pad.right, innerWidth, innerHeight].join();
     // standing still, nothing moves on screen: let the map (and the phone) rest instead of drawing the same picture again
     if (LOOK.back || !q || gDist(q.at, GL.disp) > 0.02 || Math.abs(((brg - q.brg + 540) % 360) - 180) > 0.05 || Math.abs(q.z - GL.z) > 0.001 || Math.abs(q.p - GL.p) > 0.05 || q.room !== room) {
