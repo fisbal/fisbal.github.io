@@ -163,9 +163,11 @@ public class WakeService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         channel(nm, OPEN, say(this, "Open when you say “Kelali”", "Ouvrir quand vous dites « Kelali »"), NotificationManager.IMPORTANCE_HIGH);
         PendingIntent p = PendingIntent.getActivity(this, 2, go, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification.Builder n = card(this, OPEN); if (Build.VERSION.SDK_INT >= 26) n.setTimeoutAfter(10000); // a card left there would light the screen each time it is turned off
+        Notification.Builder n = card(this, OPEN); if (Build.VERSION.SDK_INT >= 26) n.setTimeoutAfter(10000);
+        // Full screen only from a dark one: with the screen on Android shows the card, and would open it later, when the owner turns the screen off.
+        if (!((PowerManager) getSystemService(POWER_SERVICE)).isInteractive()) n.setFullScreenIntent(p, true);
         nm.notify(ID_OPEN, n.setContentTitle(say(this, "I heard “Kelali”", "J’ai entendu « Kelali »")).setContentText(say(this, "Tap to open Kelali OS", "Touchez pour ouvrir Kelali OS"))
-                .setContentIntent(p).setFullScreenIntent(p, true).setAutoCancel(true).setCategory(Notification.CATEGORY_REMINDER).build());
+                .setContentIntent(p).setAutoCancel(true).setCategory(Notification.CATEGORY_REMINDER).build());
     }
 
     /** The notification that stays. It must be there within seconds of the start, or Android ends the app. */

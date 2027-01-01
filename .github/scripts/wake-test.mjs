@@ -96,7 +96,7 @@ try {
   check(!/mWakefulness=Awake/.test(sh('dumpsys power')), 'screen turned off afterwards, nothing said: it stays dark'); sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); await wait(1500);
   launch(); await wait(2500); mouth(YES); await other(); await until('a card', () => new RegExp(`${PKG}\\|7413`).test(notes()), 12); photo('8-card');
   check(!mine() && new RegExp(`${PKG}\\|7413`).test(notes()), 'another app, not allowed over it: a card to tap'); mouth(null);
-  await wait(8000); sh('input keyevent SLEEP'); await wait(6000); check(!/mWakefulness=Awake/.test(sh('dumpsys power')), 'the card goes away by itself and does not light the screen later'); sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); await wait(1500);
+  await wait(1000); sh('input keyevent SLEEP'); await wait(12000); check(!/mWakefulness=Awake/.test(sh('dumpsys power')) && !new RegExp(`${PKG}\\|7413`).test(notes()), 'the card goes away by itself and does not light the screen later'); sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); await wait(1500);
 
   // locked with a code: never around the lock
   sh('locksettings set-pin 1234'); sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW allow`); launch(); await wait(3000); mouth(YES); sh('input keyevent SLEEP'); await wait(1000);
