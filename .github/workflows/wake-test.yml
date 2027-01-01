@@ -1,0 +1,92 @@
+name: Wake word test
+
+# Kelali OS on virtual phones: "Kelali" is said (a sound file takes the place of the microphone's sound, the microphone itself is
+# really opened) and the app must open: from another app, from a dark screen, and after a restart. Nothing is published.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - gps-os/android/**
+      - gps-os/wake.js
+      - gps-os/wake/**
+      - factory/gps-wake/**
+      - .github/scripts/wake-test.mjs
+      - .github/workflows/wake-test.yml
+
+permissions:
+  contents: read
+
+env:
+  PKG: com.martinb.gpsos.test
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: The listener alone, on a computer
+        run: |
+          javac -d cls gps-os/android/java/com/martinb/shell/WakeNet.java factory/gps-wake/WakeCheck.java
+          T=factory/gps-wake/test
+          # any voice first, then after learning the voice in teach.raw
+          java -cp cls com.martinb.shell.WakeCheck gps-os/wake/kelali.bin $T/yes*.raw $T/no*.raw teach=$T/teach.raw $T/yes*.raw $T/no*.raw | tee out.txt
+          grep -q 'teach.raw: 4 words learned' out.txt
+          [ "$(grep -c '^factory/gps-wake/test/yes[^:]*: [0-9]' out.txt)" = "$((2 * $(ls $T/yes*.raw | wc -l)))" ]
+          ! grep '^factory/gps-wake/test/no[^:]*: [0-9]' out.txt
+      - name: Build the trial app
+        run: |
+          pip install --quiet pillow
+          MB_TEST=1 python3 factory/build.py source gps-os src && python3 factory/build.py android gps-os src build-android
+          cd build-android && gradle assembleRelease --no-daemon -q && cp app/build/outputs/apk/release/app-release.apk ../app.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: trial-app, path: app.apk, retention-days: 3 }
+
+  phone:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 34, 35] # not 30: the untouched web part of that virtual phone is too old for the whole app (see gps-test.mjs)
+    env:
+      API: ${{ matrix.api }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: trial-app }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Say the word
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -audio none -no-boot-anim -camera-back none
+          script: node .github/scripts/wake-test.mjs
+      - name: Report
+        if: always()
+        run: |
+          [ -f wake-result.txt ] && echo "::notice title=Wake result Android API ${{ matrix.api }}::$(tail -c 3900 wake-result.txt | sed -e ':a' -e 'N' -e '$!ba' -e 's/%/%25/g' -e 's/\n/%0A/g')" || echo "::notice title=Wake result::(none)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wake-${{ matrix.api }}
+          path: |
+            wake-*.png
+            wake-*.txt
