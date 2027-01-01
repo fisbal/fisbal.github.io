@@ -1225,7 +1225,9 @@ function ENGINE() {
     const inner = offClosed(SA, -0.35);
     const K = inter(diff(SA, inner), circle(R - 2));
     const { walk: FW, wall: FB } = flatRails(FL, SA, R, ...[msg.walks, msg.bwalks].map(q => (q || []).map(l => l.map(c => toM(c[0], c[1])))));
-    if (LOT.length) LOT = inter(LOT, inner);
+    // the lanes between the rows of a lot, where OpenStreetMap has them: same surface, same height, in the darker grey of the road,
+    // as on the flat picture (Martin, 2027-01-01: clear on the Pixel, one plain grey field on the S25)
+    let AISLE = []; if (LOT.length) { LOT = inter(LOT, inner); const w = S.filter(s => s.rank === 5); if (w.length) { AISLE = clean(inter(offClosed(offClosed(union([].concat(...w.map(s => s.strip))), 0.8), -0.8), LOT)).filter(r => Math.abs(C.Clipper.Area(r)) > 2 * SC * SC); if (AISLE.length) LOT = diff(LOT, AISLE); } }
     A = inter(A, inner); // asphalt stops where the kerb starts, so the two never overlap (no flicker)
     // 4. markings, generated per road and cut out where they enter other roads
     const yellow = [], white = [];
@@ -1365,7 +1367,7 @@ function ENGINE() {
         const L = offset(seg, w / 2), Rr = offset(seg, -w / 2), ring = L.concat(Rr.reverse()).map(toLL); ring.push(ring[0]); out.push([ring]); }
       return out; };
     const Yp = stripes(yellow, 0.12).concat(flatY), Wp = stripes(white, 0.15).concat(flatW, stripes(stalls.filter(l => l.every(p => p[0] * p[0] + p[1] * p[1] < R2)), 0.1));
-    const fc = (paths, k, raw) => { const ps = raw ? paths : polys(paths); return ps.length ? [{ type: 'Feature', properties: { k }, geometry: { type: 'MultiPolygon', coordinates: ps } }] : []; };
+    const fc = (paths, k, raw) => { const ps = raw ? paths : polys(paths); const pr = { k }; return ps.map(c => ({ type: 'Feature', properties: pr, geometry: { type: 'Polygon', coordinates: c } })); }; // one shape each: in one big MultiPolygon a sliver at the edge of a map square turned that whole square inside out (every block grey, no streets)
     // 5. live traffic painted onto the road itself: the slow part of the lane turns orange, a jam red, a closure dark red.
     //    TomTom's lines are not OSM's, so each slow stretch is matched to our road (within 9 m, same heading) and
     //    drawn along that road's own edge: on the side TomTom gives, on the right of a one-way road, else on both edges.
@@ -1399,7 +1401,7 @@ function ENGINE() {
         flush();
       });
     }
-    return { type: 'FeatureCollection', marks, decks: DK.meta, rails: TOPS, names: D.names.concat(FL.map(s => ({ low: 1, c: [toLL(s.a), toLL(s.b)], w: +(halfW(s.cls, s.one, s.ramp) + 1.5).toFixed(1) }))), features: [...DK.out, ...fc(MASK, 'gm'), ...fc(VERGE, 'gv'), ...fc(GRAVEL, 'gg'), ...fc(UNDER, 'gu'), ...fc(WALK, 'gp'), ...fc(WET, 'gw'), ...fc(A, 'a'), ...fc(LOT, 'l'), ...fc(M, 'm'), ...fc(MG, 'mg'), ...fc(FW.length ? union(K.concat(FW)) : K, 'k'), ...fc(FB, 'mb'), ...fc(stripes(wall, 0.6), 'mb', true), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
+    return { type: 'FeatureCollection', marks, decks: DK.meta, rails: TOPS, names: D.names.concat(FL.map(s => ({ low: 1, c: [toLL(s.a), toLL(s.b)], w: +(halfW(s.cls, s.one, s.ramp) + 1.5).toFixed(1) }))), features: [...DK.out, ...fc(MASK, 'gm'), ...fc(VERGE, 'gv'), ...fc(GRAVEL, 'gg'), ...fc(UNDER, 'gu'), ...fc(WALK, 'gp'), ...fc(WET, 'gw'), ...fc(A, 'a'), ...fc(LOT, 'l'), ...fc(AISLE, 'la'), ...fc(M, 'm'), ...fc(MG, 'mg'), ...fc(FW.length ? union(K.concat(FW)) : K, 'k'), ...fc(FB, 'mb'), ...fc(stripes(wall, 0.6), 'mb', true), ...fc(T.ts, 'ts', true), ...fc(T.tj, 'tj', true), ...fc(T.tc, 'tc', true), ...fc(Wp, 'w', true), ...fc(Yp, 'y', true)] };
   }
   if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope)
     self.onmessage = e => { let gj = null, err = null; try { gj = compute(e.data); } catch (x) { err = String(x && x.stack || x); } self.postMessage({ id: e.data.id, gj, err }); };
@@ -1432,7 +1434,7 @@ function ENGINE() {
       window.gpsWater?.under?.(low); // the same waves on it (water.js): nothing cuts the river
       map.addLayer({ id: 'r3d-walk', type: 'fill', source: SRC, minzoom: 15, filter: ['==', ['get', 'k'], 'gp'], paint: { 'fill-color': N ? '#141c30' : '#e6e3dc', 'fill-antialias': false } }, low);
       ex('r3d-asph', 'a', N ? '#161d2e' : '#45494f', 0, H, true);
-      ex('r3d-lot', 'l', N ? '#1f273b' : '#5c6066', 0, H, true);
+      ex('r3d-lot', 'l', N ? '#1f273b' : '#5c6066', 0, H, true); ex('r3d-aisle', 'la', N ? '#161d2e' : '#45494f', 0, H, true);
       ex('r3d-median', 'm', N ? '#0f1a22' : '#bdbab1', 0, H + 0.1, true);
       ex('r3d-lawn', 'mg', N ? '#0f2b26' : '#8fae6b', 0, H + 0.1, true); // grass in the middle of a divided street
       ex('r3d-barrier', 'mb', N ? '#3b4a7a' : '#d9d6cf', H, H + 0.8, true);
@@ -1473,7 +1475,7 @@ function ENGINE() {
   function setVisible(v) {
     if (on !== v) setTimeout(() => routeTop(), 0);
     const was = on; on = v; window.gpsRoadLift = v ? H : 0; if (was !== v) dispatchEvent(new Event('gps-roads3d'));
-    for (const id of ['r3d-mask', 'r3d-verge', 'gpsos-verge', 'r3d-gravel', 'r3d-under', 'r3d-shade', 'gpsos-water-under', 'r3d-walk', 'r3d-asph', 'r3d-lot', 'r3d-median', 'r3d-lawn', 'r3d-barrier', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...nameLayers, ...BRIDGE_IDS]) show(id, v && !(styleName() === 'hybrid' && /^(r3d-(mask|verge|gravel|under|shade|walk)|gpsos-water-under)$/.test(id)));
+    for (const id of ['r3d-mask', 'r3d-verge', 'gpsos-verge', 'r3d-gravel', 'r3d-under', 'r3d-shade', 'gpsos-water-under', 'r3d-walk', 'r3d-asph', 'r3d-lot', 'r3d-aisle', 'r3d-median', 'r3d-lawn', 'r3d-barrier', 'r3d-kerb', 'r3d-tslow', 'r3d-tjam', 'r3d-tclosed', 'r3d-white', 'r3d-yellow', ...nameLayers, ...BRIDGE_IDS]) show(id, v && !(styleName() === 'hybrid' && /^(r3d-(mask|verge|gravel|under|shade|walk)|gpsos-water-under)$/.test(id)));
     // the flat ground roads stay underneath as a fallback far away, but their kerb and curb lines would show as
     // extra lines beside the raised slab, so those step aside while the 3D roads are up
     // the flat band drawn under the route is hidden too: it lay on top of the slab and hid its lane lines and kerbs
