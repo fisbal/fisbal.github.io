@@ -8,8 +8,8 @@
 const Z = 16384, OPEN = new Map(), DONE = new Set(); let index = null;
 const list = () => index ||= fetch('world/city/index.json').then(r => { if (!r.ok) throw Error('cities missing'); return r.json(); }).catch(e => { console.warn('cities', e); setTimeout(() => { index = null; }, 30000); return {}; });
 function open(id) {
-  let c = OPEN.get(id); if (c) return c.wait;
-  c = { at: null }; OPEN.set(id, c); if (OPEN.size > 2) OPEN.delete(OPEN.keys().next().value); // two cities in memory at most
+  let c = OPEN.get(id); if (c) { OPEN.delete(id); OPEN.set(id, c); return c.wait; }
+  c = { at: null }; OPEN.set(id, c); if (OPEN.size > 4) OPEN.delete(OPEN.keys().next().value); // four at most, the one not needed for longest goes first: four areas can meet in one corner of the map
   return c.wait = fetch(`world/city/${id}.pack`).then(r => { if (!r.ok) throw Error('city missing'); return r.arrayBuffer(); }).then(buf => {
     const b = new Uint8Array(buf), v = new DataView(buf); if (String.fromCharCode(...b.subarray(0, 4)) !== 'GCT1') throw Error('city damaged');
     const n = v.getUint32(4, true), at = new Map(); let p = 8 + n * 12;

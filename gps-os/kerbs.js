@@ -8,7 +8,7 @@ const tile = (lng, lat) => [(lng + 180) / 360 * Z, (1 - Math.asinh(Math.tan(lat 
 const geo = (x, y) => [x / Z * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * y / Z))) * 180 / Math.PI];
 const list = () => index ||= fetch('world/city/index.json').then(r => { if (!r.ok) throw Error('cities missing'); return r.json(); }).then(l => { known = Object.entries(l).filter(e => e[1][5]); }).catch(e => { console.warn('kerbs', e); setTimeout(() => { index = null; }, 30000); });
 function open(id) {
-  if (OPEN.has(id)) return; const c = { at: null }; OPEN.set(id, c); if (OPEN.size > 2) OPEN.delete(OPEN.keys().next().value);
+  if (OPEN.has(id)) return; const c = { at: null }; OPEN.set(id, c); if (OPEN.size > 4) OPEN.delete(OPEN.keys().next().value);
   fetch(`world/city/${id}.kerbs`).then(r => { if (!r.ok) throw Error('missing'); return r.arrayBuffer(); }).then(buf => {
     const b = new Uint8Array(buf), v = new DataView(buf); if (String.fromCharCode(...b.subarray(0, 4)) !== 'GKB3') throw Error('damaged');
     const n = v.getUint32(4, true), at = new Map(); let p = 8 + n * 8; for (let i = 0; i < n; i++) { const l = v.getUint32(12 + i * 8, true); at.set(v.getUint32(8 + i * 8, true), [p, l]); p += l; }
@@ -52,15 +52,17 @@ list();
 const inside = (lng, lat) => { if (!known) { list(); return false; } const [x, y] = tile(lng, lat); return known.some(([, [a, b, c, d]]) => x >= a && x < c && y >= b && y < d); };
 // the round turning spaces at the end of dead-end streets: [lng, lat, radius m, radius of the green island or 0]
 const TURN = new Map();
-function turns(lng, lat, r) {
-  if (!known) { list(); return []; } const [x, y] = tile(lng, lat), id = known.find(([, [a, b, c, d]]) => x >= a && x < c && y >= b && y < d)?.[0]; if (!id) return [];
+// the measured areas within r of a place: neighbours meet without a gap
+function around(lng, lat, r) { const dx = r / (Math.cos(lat * Math.PI / 180) * 111320), dy = r / 110540, [x0, y0] = tile(lng - dx, lat + dy), [x1, y1] = tile(lng + dx, lat - dy); return known.filter(([, [a, b, c, d]]) => x1 >= a && x0 < c && y1 >= b && y0 < d).map(e => e[0]); }
+function turns(lng, lat, r) { if (!known) { list(); return []; } return around(lng, lat, r).flatMap(id => turnsOf(id, lng, lat, r)); }
+function turnsOf(id, lng, lat, r) {
   if (!TURN.has(id)) { TURN.set(id, []); fetch(`world/city/${id}.turns.json`).then(q => { if (!q.ok) throw Error('missing'); return q.json(); }).then(l => { TURN.set(id, l); dispatchEvent(new Event('gps-kerbs')); }).catch(e => { console.warn('turns', id, e); setTimeout(() => TURN.delete(id), 60000); }); }
   const dx = r / (Math.cos(lat * Math.PI / 180) * 111320), dy = r / 110540; return TURN.get(id).filter(t => Math.abs(t[0] - lng) < dx && Math.abs(t[1] - lat) < dy);
 }
 // the strips in the middle of divided streets as they really are: { g: grass 1 or concrete 0, c: outline }
 const ISLE = new Map();
-function isles(lng, lat, r) {
-  if (!known) { list(); return []; } const [x, y] = tile(lng, lat), id = known.find(([, [a, b, c, d]]) => x >= a && x < c && y >= b && y < d)?.[0]; if (!id) return [];
+function isles(lng, lat, r) { if (!known) { list(); return []; } return around(lng, lat, r).flatMap(id => islesOf(id, lng, lat, r)); }
+function islesOf(id, lng, lat, r) {
   if (!ISLE.has(id)) { ISLE.set(id, []); fetch(`world/city/${id}.isles.json`).then(q => { if (!q.ok) throw Error('missing'); return q.json(); }).then(l => {
     ISLE.set(id, l.map(q => { let X = q[1], Y = q[2]; const c = [[X / 1e6, Y / 1e6]]; for (let i = 3; i < q.length; i += 2) { X += q[i]; Y += q[i + 1]; c.push([X / 1e6, Y / 1e6]); } return { g: q[0], c }; })); dispatchEvent(new Event('gps-kerbs')); }).catch(e => { console.warn('isles', id, e); setTimeout(() => ISLE.delete(id), 60000); }); }
   const dx = r / (Math.cos(lat * Math.PI / 180) * 111320), dy = r / 110540; return ISLE.get(id).filter(t => t.c.some(p => Math.abs(p[0] - lng) < dx && Math.abs(p[1] - lat) < dy));

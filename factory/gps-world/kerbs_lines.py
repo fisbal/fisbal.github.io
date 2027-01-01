@@ -38,6 +38,9 @@ def fits(s, noise, h): # for every number of lanes and every place of their midd
             e = np.where(abs(OFF[None, :, None] - x[:, None, :]).min(2) > .5, g, 0)[:, inn] # bright lines this would leave unexplained
             sc = v - 1.6 * (n + 1) - (1.05 * np.sort(e, 1)[:, -6:].mean(1) if e.shape[1] > 6 else 0) - .25 * abs(lw - 3.5); m = sc > S[n - 1, k]; S[n - 1, k[m]] = sc[m]; LW[n - 1, k[m]] = lw
     return S, LW
+def three(s, noise, h, c, lw): # the middle line and both edge lines are clearly there, thin and without breaks, and no fourth line one lane further: a street of two lanes, however wide the asphalt beside them
+    p = ni.maximum_filter1d(s - ni.grey_opening(s, 7), 3) / noise; p = np.where(abs(OFF) < h - .2, p, 0); v = [np.interp(c + k * lw + np.arange(-.4, .41, .2), OFF, p, left=0, right=0).max() if abs(k) < 2 or abs(c + k * lw) < h - .9 else 0 for k in (-1, 0, 1, -2, 2)]
+    return min(v[:3]) > 4 and min(v[:3]) > .4 * max(v[:3]) and max(v[3:]) < .4 * min(v[:3])
 def path(E): # the best (lanes, middle) from place to place along a whole street: the middle does not jump, and the number of lanes seldom changes
     D = 3 * abs(C0[:, None] - C0[None]); J = 8 + 1.5 * abs(C0[:, None] - C0[None]); T = E[0].copy(); B = []
     for e in E[1:]:
@@ -60,18 +63,20 @@ def work(a):
         z = [(s[0][abs(OFF) < 1.3].max() / s[1]) >= 4 for _, s in at if s[1] < .06]; w[:] = 0 if z and np.mean(z) > .5 else 1 # a residential street has a centre line only where one is seen
         return c, w, odd, old, got
     if not at: return c, w, odd, old, got
-    k = np.array([q for q, _ in at]); F = [fits(*s) for _, s in at]; H = np.array([s[2] for _, s in at]); E = []; bad = np.zeros(len(k), bool)
-    for i, (S, _) in enumerate(F):
+    k = np.array([q for q, _ in at]); F = [fits(*s) for _, s in at]; H = np.array([s[2] for _, s in at]); E = []; bad = np.zeros(len(k), bool); clear = np.zeros(len(k), bool)
+    for i, (S, LW) in enumerate(F):
         m = N[k[i]]; e = np.full(S.shape, -99.); best = S.max(1); b = int(best.argmax()) + 1
-        if m == 0 and not one: e[1:4] = np.clip(S[1:4], -20, 14) - 1.2 * abs(C0)
+        q = S[1].argmax(); clear[i] = m == 0 and not one and LW[1][q] > 0 and three(*at[i][1], C0[q], LW[1][q]) # the bright grass beside the kerb looks like more lanes
+        if clear[i]: e[1] = np.clip(S[1], -20, 14) - 3 * abs(C0 - C0[q])
+        elif m == 0 and not one: e[1:4] = np.clip(S[1:4], -20, 14) - 1.2 * abs(C0)
         else:
             m = min(m or 1, 6); e[m - 1] = np.clip(S[m - 1], -20, 14) - .8 * abs(C0)
             if b != m and best[b - 1] > 7 and best[b - 1] > best[m - 1] + 5 or not N[k[i]]: bad[i] = True; e[m - 1] = -2 * abs(C0) # the lines say another number: nothing to learn here about the middle
             if bad[i] and N[k[i]]: odd.append((int(k[i]), int(m), b, round(float(best[b - 1]), 1), round(H[i] * 2, 1)))
         E.append(np.maximum(e, -99))
-    way = path(E); num = np.array([q + 1 for q, _ in way]); mid = np.array([C0[q] for _, q in way]); val = np.array([F[i][0][q] for i, q in enumerate(way)]); lw = np.array([F[i][1][q] for i, q in enumerate(way)]); ok = (val > 3) & ~bad & (lw > 0)
+    way = path(E); num = np.array([q + 1 for q, _ in way]); mid = np.array([C0[q] for _, q in way]); val = np.array([F[i][0][q] for i, q in enumerate(way)]); lw = np.array([F[i][1][q] for i, q in enumerate(way)]); ok = ((val > 3) | clear & (num == 2)) & ~bad & (lw > 0)
     for i in range(len(k)): # no lane count on the map: a number is believed only along a good stretch
-        if N[k[i]] or one: continue
+        if N[k[i]] or one or clear[i] and num[i] == 2: continue
         run = num == num[i]; a = b = i
         while a and run[a - 1] and not N[k[a - 1]]: a -= 1
         while b + 1 < len(k) and run[b + 1] and not N[k[b + 1]]: b += 1
@@ -84,7 +89,8 @@ def work(a):
         if got[k[-1]]: got[k[-1]:] = np.where(N[k[-1]:] == 0, 4, 0)
     if ok.sum() >= 2 or ok.all():
         kk = k[ok]; x = np.arange(n); d = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(P, axis=0).T))]); far_ = abs(d[:, None] - d[kk][None]).min(1); near = far_ < 160; f = np.clip((160 - far_) / 80, 0, 1)
-        c = np.where(near, ni.gaussian_filter1d(np.interp(d, d[kk], mid[ok]), 3, mode='nearest') * f, 0); w = np.where(near, np.interp(d, d[kk], ni.median_filter(lw[ok], min(5, len(kk)), mode='nearest')), 0)
+        # between two places where it is seen the line keeps its distance from the map's line, not from an edge that opens for a parking lot
+        m = (L - R) / 2; at_ = mid[ok] + np.array([m[max(0, q - 8):q + 9].mean() for q in kk]); c = np.where(near, (ni.gaussian_filter1d(np.interp(d, d[kk], at_), 3, mode='nearest') - m) * f, 0); w = np.where(near, np.interp(d, d[kk], ni.median_filter(lw[ok], min(5, len(kk)), mode='nearest')), 0)
     return c, w, odd, old, got
 def grow(a): # where the edge found is much nearer than on the rest of the same street, and the asphalt goes on just as dark up to a clear bright edge further out: that one is the edge
     i, P, L, R, far = a; n = len(P); hit = np.zeros(n, bool); seen = ~far
