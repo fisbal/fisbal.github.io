@@ -3,7 +3,6 @@ package com.martinb.shell;
 import android.app.Activity;
 import android.app.KeyguardManager;
 import android.app.NotificationManager;
-import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -38,7 +37,7 @@ public class WakeActivity extends Activity {
         if (done) return;
         done = true;
         WakeService.heardAt = android.os.SystemClock.elapsedRealtime();
-        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        startActivity(WakeService.app(this));
         finish();
     }
 }

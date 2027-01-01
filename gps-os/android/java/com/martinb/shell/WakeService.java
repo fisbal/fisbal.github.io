@@ -49,6 +49,8 @@ public class WakeService extends Service {
     private final Object bell = new Object();
     private final BroadcastReceiver power = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { look(); } };
 
+    /** Opens the app itself, as its icon does. */
+    static Intent app(Context c) { return c.getPackageManager().getLaunchIntentForPackage(c.getPackageName()).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP); }
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, MODE_PRIVATE); }
     static boolean wanted(Context c) { return prefs(c).getBoolean("on", false); }
     static boolean mic(Context c) { return c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED; }
@@ -172,7 +174,7 @@ public class WakeService extends Service {
         if (t.equals(shown)) return true;
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         channel(nm, QUIET, say(this, "Listening for “Kelali”", "Écoute du mot « Kelali »"), NotificationManager.IMPORTANCE_LOW);
-        PendingIntent p = PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent p = PendingIntent.getActivity(this, 1, app(this), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = card(this, QUIET).setContentTitle(t).setContentText(say(this, "Only on this phone. Nothing is kept or sent.", "Seulement sur ce téléphone. Rien n’est gardé ni envoyé.")).setContentIntent(p).setOngoing(true).build();
         if (!shown.isEmpty()) { nm.notify(ID, n); shown = t; return true; }
         try {
