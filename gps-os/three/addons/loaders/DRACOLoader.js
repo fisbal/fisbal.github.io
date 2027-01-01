@@ -10,7 +10,7 @@ import {
 	InterleavedBuffer,
 	InterleavedBufferAttribute,
 	LoaderUtils
-} from 'three';
+} from '../../three.module.js'; // no import map: iOS before 16.4 has none
 
 const _taskCache = new WeakMap();
 

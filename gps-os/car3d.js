@@ -19,10 +19,10 @@
      white and yellow; its bogies come from the coach above, its pantograph from the locomotive above.
    - models/plane.glb: the MartinB Air airliner of our own Sky Control 3D.
    Exposes window.Car3D once loaded and fires a 'car3d-ready' event. */
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as THREE from './three/three.module.js'; // plain addresses, no import map: iOS before 16.4 has none
+import { GLTFLoader } from './three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from './three/addons/loaders/DRACOLoader.js';
+import { RoomEnvironment } from './three/addons/environments/RoomEnvironment.js';
 
 const KINDS = {
   // one entry per style; paint = its first colour, the person can choose another (setColour). flip = made in metres and mirrored for the map

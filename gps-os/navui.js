@@ -3,7 +3,7 @@
    and a live junction view drawn on a canvas before exits, forks and lane choices (blue glowing lane arrows,
    green highway sign). Speed limit (OSM maxspeed via Overpass) and speedometer. Bottom bar with arrival time,
    minutes and distance left. Everything is drawn in code: no images, no keys. */
-{
+(() => { // a function, not a bare { }: Safari up to iOS 16 loses sight of the constants in there ("Can't find variable: store") and the app stayed on its first screen
 const $ = id => document.getElementById(id);
 const map = window.gpsMap;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -630,7 +630,7 @@ addEventListener('gps-follow', e => {
 });
 
 window.gpsHud = { limitOf, lookupLimit, drawSpeed, SPD, start, stop, update, alerts: () => AL.list, paint: () => PAINT, topPad: () => ($('hud').hidden ? 260 : $('hudTop').offsetHeight + 60), arrowSVG, maneuverSVG };
-}
+})();
 
 /* Every real traffic light on the map (OpenStreetMap highway=traffic_signals), not only along a route:
    loaded from Overpass for each ~2.4 km map square you look at up close, kept for the session, and drawn as an

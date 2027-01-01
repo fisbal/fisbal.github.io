@@ -7,7 +7,7 @@ import {
 	SkeletonHelper,
 	Vector3,
 	VectorKeyframeTrack
-} from 'three';
+} from '../../three.module.js'; // no import map: iOS before 16.4 has none
 
 /**
  * @module SkeletonUtils

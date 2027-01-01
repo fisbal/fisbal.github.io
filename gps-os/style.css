@@ -16,7 +16,7 @@ html,body{height:100%;margin:0}
 body{font:16px/1.45 Figtree,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg);overflow:hidden;-webkit-tap-highlight-color:transparent}
 #map{position:fixed;inset:0;background:linear-gradient(#8fbaf0,#cfe3fb 30%,#eef3f8 60%)}
 body.neon #map{background:linear-gradient(#03060f,#1b2f66 30%,#060a16 60%)}
-button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;margin:0}
 button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 a{color:var(--blue)}
 .muted{color:var(--muted)}
@@ -25,7 +25,8 @@ a{color:var(--blue)}
 /* search */
 #top{position:fixed;z-index:5;top:calc(12px + var(--safe-t));left:12px;right:12px;max-width:420px}
 #top form{display:flex;align-items:center;border-radius:28px;padding:0 6px 0 18px;height:52px}
-#q{flex:1;border:0;background:none;font:inherit;font-size:16px;color:var(--ink);height:100%;outline:none}
+#q{-webkit-appearance:none;appearance:none;border-radius:0;flex:1;border:0;background:none;font:inherit;font-size:16px;color:var(--ink);height:100%;outline:none}
+#q::-webkit-search-cancel-button{display:none} /* the app has its own × */
 #clearQ{width:44px;height:44px;font-size:26px;color:var(--muted)}
 #results{list-style:none;margin:8px 0 0;padding:6px;border-radius:var(--r);max-height:50vh;overflow:auto}
 #results li{padding:10px 12px;border-radius:10px;cursor:pointer}
@@ -34,7 +35,7 @@ a{color:var(--blue)}
 #results small{color:var(--muted)}
 
 /* buttons on map */
-#tools{position:fixed;z-index:4;right:12px;top:calc(76px + var(--safe-t));display:flex;flex-direction:column;flex-wrap:wrap-reverse;align-content:flex-end;justify-content:flex-end;gap:10px}
+#tools{position:fixed;z-index:4;right:12px;top:calc(76px + var(--safe-t));display:flex;flex-direction:column;flex-wrap:wrap-reverse;align-content:flex-start;justify-content:flex-end;gap:10px}
 .fab{width:48px;height:48px;border-radius:50%;display:grid;place-items:center}
 .fab svg{width:24px;height:24px;fill:currentColor}
 .fab.primary{background:var(--blue);color:#fff}

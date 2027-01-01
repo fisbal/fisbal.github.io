@@ -10,7 +10,7 @@ import {
 	TriangleStripDrawMode,
 	TrianglesDrawMode,
 	Vector3,
-} from 'three';
+} from '../../three.module.js'; // no import map: iOS before 16.4 has none
 
 /**
  * @module BufferGeometryUtils

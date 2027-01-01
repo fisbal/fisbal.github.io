@@ -34,6 +34,7 @@ function guess() {
   } catch {}
   if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) return 2;
   if (/Adreno \(TM\) [3-5]\d\d|Adreno \(TM\) 6[01]\d|Mali-(4|T|G3|G5[127])|PowerVR/i.test(gpu)) return 2;
+  if (/iPhone OS (9|1[0-6])_/.test(navigator.userAgent)) return 2; // iPhone X and older (2-3 GB): Safari tells neither memory nor chip, and closes a page that takes too much
   return (navigator.deviceMemory || 8) <= 3 || (navigator.hardwareConcurrency || 8) <= 2 ? 2 : 0;
 }
 let mode = store.get('quality', 'auto'); if (mode !== 'auto' && !(mode in MANUAL)) mode = 'auto';

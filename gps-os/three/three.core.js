@@ -3029,7 +3029,7 @@ const MathUtils = {
  */
 class Vector2 {
 
-	static {
+	// a static field and no static block: iOS before 16.4 cannot read those
 
 		/**
 		 * This flag can be used for type testing.
@@ -3038,9 +3038,7 @@ class Vector2 {
 		 * @readonly
 		 * @default true
 		 */
-		this.prototype.isVector2 = true;
-
-	}
+	static _isVector2 = ( this.prototype.isVector2 = true );
 
 	/**
 	 * Constructs a new 2D vector.
@@ -4800,7 +4798,7 @@ class Quaternion {
  */
 class Vector3 {
 
-	static {
+	// a static field and no static block: iOS before 16.4 cannot read those
 
 		/**
 		 * This flag can be used for type testing.
@@ -4809,9 +4807,7 @@ class Vector3 {
 		 * @readonly
 		 * @default true
 		 */
-		this.prototype.isVector3 = true;
-
-	}
+	static _isVector3 = ( this.prototype.isVector3 = true );
 
 	/**
 	 * Constructs a new 3D vector.
@@ -6062,7 +6058,7 @@ const _quaternion$5 = /*@__PURE__*/ new Quaternion();
  */
 class Matrix3 {
 
-	static {
+	// a static field and no static block: iOS before 16.4 cannot read those
 
 		/**
 		 * This flag can be used for type testing.
@@ -6071,9 +6067,7 @@ class Matrix3 {
 		 * @readonly
 		 * @default true
 		 */
-		this.prototype.isMatrix3 = true;
-
-	}
+	static _isMatrix3 = ( this.prototype.isMatrix3 = true );
 
 	/**
 	 * Constructs a new 3x3 matrix. The arguments are supposed to be
@@ -8086,7 +8080,7 @@ Texture.DEFAULT_ANISOTROPY = 1;
  */
 class Vector4 {
 
-	static {
+	// a static field and no static block: iOS before 16.4 cannot read those
 
 		/**
 		 * This flag can be used for type testing.
@@ -8095,9 +8089,7 @@ class Vector4 {
 		 * @readonly
 		 * @default true
 		 */
-		this.prototype.isVector4 = true;
-
-	}
+	static _isVector4 = ( this.prototype.isVector4 = true );
 
 	/**
 	 * Constructs a new 4D vector.
@@ -10043,7 +10035,7 @@ class WebGL3DRenderTarget extends WebGLRenderTarget {
  */
 class Matrix4 {
 
-	static {
+	// a static field and no static block: iOS before 16.4 cannot read those
 
 		/**
 		 * This flag can be used for type testing.
@@ -10052,9 +10044,7 @@ class Matrix4 {
 		 * @readonly
 		 * @default true
 		 */
-		this.prototype.isMatrix4 = true;
-
-	}
+	static _isMatrix4 = ( this.prototype.isMatrix4 = true );
 
 	/**
 	 * Constructs a new 4x4 matrix. The arguments are supposed to be
@@ -57772,7 +57762,7 @@ class Cylindrical {
  */
 class Matrix2 {
 
-	static {
+	// a static field and no static block: iOS before 16.4 cannot read those
 
 		/**
 		 * This flag can be used for type testing.
@@ -57781,9 +57771,7 @@ class Matrix2 {
 		 * @readonly
 		 * @default true
 		 */
-		this.prototype.isMatrix2 = true;
-
-	}
+	static _isMatrix2 = ( this.prototype.isMatrix2 = true );
 
 	/**
 	 * Constructs a new 2x2 matrix. The arguments are supposed to be

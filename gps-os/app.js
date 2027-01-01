@@ -1,7 +1,7 @@
 /* GPS OS: free, open-source navigation for phone, tablet and PC.
    Map: MapLibre GL JS + OpenStreetMap (OpenFreeMap tiles), EOX Sentinel-2 imagery, AWS Terrain Tiles.
    Routing: FOSSGIS OSRM. Search: Photon. No keys, no accounts. */
-{
+(() => { // a function, not a bare { }: Safari up to iOS 16 loses sight of the constants in there ("Can't find variable: store") and the app stayed on its first screen
 const $ = id => document.getElementById(id);
 const store = {
   get(k, d) { try { const v = localStorage.getItem('gpsos.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -1340,7 +1340,7 @@ function followCam() {
 /* Smooth driving: GPS gives about one fix a second, so between fixes the car keeps rolling along the route at its
    measured speed (dead reckoning, 1.5 s ahead, 6 s when a fix is late) and the car, its marker and the camera are moved every
    frame, easing out small corrections from each new fix, like the car glides in Google Maps or Waze. */
-var GL = { disp: null, hdg: 0, zoom: 18, z: null, last: 0 };
+const GL = window.GL = { disp: null, hdg: 0, zoom: 18, z: null, last: 0 };
 function gliding() { return !!(onRoad() && smooth() && S.pos && GL && GL.disp); }
 function gDist(a, b) { const k = Math.cos(a[1] * Math.PI / 180) * 111320; return Math.hypot((b[0] - a[0]) * k, (b[1] - a[1]) * 110540); }
 function gBrg(a, b) { const k = Math.cos(a[1] * Math.PI / 180); return (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180 / Math.PI + 360) % 360; }
@@ -1436,7 +1436,7 @@ function glide(now) {
 /* Look around during a trip: the driving camera moves the map every frame, which cancels a finger's drag before it
    starts. So the camera rests while a finger or the mouse is down, and a real drag, pinch or wheel lets the map go free.
    "Re-center" (or the blue button) brings it back, and so do 20 s without a touch once the car is moving. */
-var LOOK = { held: false, back: null, at: 0, free: false };
+const LOOK = window.LOOK = { held: false, back: null, at: 0, free: false };
 window.gpsFollow = setFollow;
 function setFollow(on) {
   if (on && !S.follow && onRoad() && smooth()) { // glide back to the car instead of jumping
@@ -2388,7 +2388,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 // (the Android app's web view often can't answer the permission question, so a past success counts too)
 if (store.get('locOk', false)) startLocation();
 else navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') startLocation(); }).catch(() => {});
-}
+window.showStep = showStep; // depot.js calls it
+})();
 
 /* The round buttons on the right never run into the bottom card: when the card is up, their column gets only the
    room above it and the extra buttons move into a second column to the left (they used to cover the address and
@@ -2396,14 +2397,19 @@ else navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.sta
 (function fitTools() {
   const tools = document.getElementById('tools'), sheet = document.getElementById('sheet');
   if (!tools || !sheet) return;
+  const safari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|CriOS|Android/.test(navigator.userAgent) || /iPhone|iPad/.test(navigator.userAgent);
   let last = '';
   const fit = () => {
-    if (document.body.classList.contains('hudOn')) { if (last) { tools.style.maxHeight = ''; last = ''; } return; }
+    if (document.body.classList.contains('hudOn')) { if (last) { tools.style.maxHeight = tools.style.height = ''; last = ''; } return; }
     const r = sheet.getBoundingClientRect(), vis = !sheet.hidden && r.height > 0 && r.top < innerHeight - 4;
     const top = tools.getBoundingClientRect().top, room = vis ? Math.max(120, r.top - top - 10) : 0;
     tools.classList.toggle('tight', !!room && room < 280 && innerHeight > 500); // short phones: five smaller buttons in the first column, so that the second stays under the places row
     const v = room ? room + 'px' : '';
     if (v !== last) { tools.style.maxHeight = v; last = v; }
+    // Safari: with two columns it needs the height itself, or the second one starts at the top, over the places row
+    if (!safari) return;
+    const xs = new Set(); for (const b of tools.children) if (b.offsetWidth) xs.add(b.offsetLeft);
+    const h = v && xs.size > 1 ? v : ''; if (tools.style.height !== h) tools.style.height = h;
   };
   addEventListener('resize', fit); setInterval(fit, 600); fit();
 })();
