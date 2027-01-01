@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 
@@ -27,6 +28,8 @@ final class Alerts implements Phone.Ui {
     private String buzzed = "", carded = "";
     /** True while the app itself is on the screen. */
     boolean visible;
+    private long asked; // when the phone asked to open the app
+    private boolean came; // and it has been on the screen since
 
     static Alerts get(Context c) {
         if (one == null) { one = new Alerts(c.getApplicationContext()); Phone.I.add(one); }
@@ -67,7 +70,15 @@ final class Alerts implements Phone.Ui {
     @Override
     public void changed(String what) {
         Phone p = Phone.I;
-        if (what.equals("open")) { p.main.removeCallbacks(knock); p.main.postDelayed(knock, 4000); return; }
+        if (what.equals("open")) {
+            p.main.removeCallbacks(knock);
+            asked = SystemClock.elapsedRealtime();
+            came = visible;
+            // screen off: the card opens the app at once (Android's full-screen card), while the phone's link waits until the wrist moves
+            PowerManager pm = app.getSystemService(PowerManager.class);
+            if (pm != null && !pm.isInteractive()) knock(); else p.main.postDelayed(knock, 4000);
+            return;
+        }
         if (what.equals("end") || what.equals("arrived")) {
             buzzed = carded = "";
             shown();
@@ -87,7 +98,7 @@ final class Alerts implements Phone.Ui {
         if (!k.equals(carded)) { carded = k; card(p); }
     }
 
-    /** The phone has asked Wear OS to open the app (kelali://trip). Still not on the screen after 4 seconds: a card with a buzz, one tap opens it. */
+    /** The phone has asked Wear OS to open the app (kelali://trip). Screen off, or still not there after 4 seconds: a card with a buzz, one tap opens it. */
     private final Runnable knock = this::knock;
 
     @SuppressLint("MissingPermission")
@@ -106,6 +117,11 @@ final class Alerts implements Phone.Ui {
                 .setFullScreenIntent(open, true) // screen off: Android opens the app itself
                 .build());
     }
+
+    void came() { came = true; }
+
+    /** A sleeping watch can hand over the phone's link a minute late. Already opened for this trip and closed by hand: it stays closed. */
+    boolean late() { return !visible && came && asked > 0 && SystemClock.elapsedRealtime() - asked < 600000; }
 
     /** The app is on the screen, or the trip is over: no card needed. */
     void shown() { Phone.I.main.removeCallbacks(knock); nm.cancel(OPEN); }
