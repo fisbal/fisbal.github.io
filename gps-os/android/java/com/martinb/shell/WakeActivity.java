@@ -7,11 +7,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.view.WindowManager;
 
 /** Kelali OS only: "Kelali" was heard (WakeService). Lights the screen, lets the owner unlock a locked phone, then opens the app. It never goes around the lock. */
 public class WakeActivity extends Activity {
-    private boolean done;
+    private boolean done; private int tries;
 
     @SuppressWarnings("deprecation")
     @Override
@@ -33,8 +34,10 @@ public class WakeActivity extends Activity {
         new Handler(Looper.getMainLooper()).postDelayed(this::finish, 30000);
     }
 
+    /** The screen lights up only for a screen of ours that is still there: so wait for the light (at most 3 s) before handing over. */
     private void go() {
-        if (done) return;
+        if (done || isFinishing()) return;
+        if (!((PowerManager) getSystemService(POWER_SERVICE)).isInteractive() && tries++ < 30) { new Handler(Looper.getMainLooper()).postDelayed(this::go, 100); return; }
         done = true;
         WakeService.heardAt = android.os.SystemClock.elapsedRealtime();
         startActivity(WakeService.app(this));

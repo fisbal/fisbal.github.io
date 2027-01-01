@@ -9,7 +9,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const say = (s) => (console.log(s), fs.appendFileSync('wake-result.txt', s + '\n'));
 const photo = (name) => { try { fs.writeFileSync(`wake-${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26 })); } catch {} };
 let bad = 0;
-const check = (ok, what) => { say((ok ? 'ok: ' : 'NOT OK: ') + what); if (!ok) bad++; };
+const check = (ok, what) => { say((ok ? 'ok: ' : 'NOT OK: ') + what); if (!ok) { bad++; why(); } };
 async function until(what, fn, s = 30) {
   const end = Date.now() + s * 1000; let last;
   while (Date.now() < end) { try { if ((last = await fn())) return last; } catch (e) { last = e.message; } await wait(500); }
@@ -29,7 +29,9 @@ async function page() {
       open.set(id, (m) => { clearTimeout(t); const r = m.result; if (m.error || r.exceptionDetails) no(new Error(m.error?.message || r.exceptionDetails.exception?.description)); else ok(r.result.value); });
       ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: code, returnByValue: true, awaitPromise: true } }));
     });
-    return (await run(`location.href.includes('/www/')&&document.readyState==='complete'&&!!window.gpsS&&!!window.MBWake`)) && { run };
+    const r = await run(`location.href.includes('/www/')&&document.readyState==='complete'&&!!window.gpsS&&!!window.MBWake`);
+    if (r) return { run };
+    throw Error(await run(`[location.href,document.readyState,document.visibilityState,typeof gpsS,typeof MBWake,navigator.userAgent].join(' ')`));
   }, 180);
 }
 const launch = () => sh(`am start -n ${PKG}/com.martinb.shell.MainActivity`);
@@ -37,6 +39,12 @@ const other = async () => { sh('am start -a android.settings.SETTINGS'); await w
 const top = () => (sh('dumpsys activity activities').match(/(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:].*/) || [''])[0];
 const mine = () => top().includes(`${PKG}/com.martinb.shell.MainActivity`);
 const state = async (p) => JSON.parse(await p.run('MBWake.state()'));
+// what the phone was doing when something went wrong, in the job's log (the files can't be read from everywhere)
+const why = (p) => { try {
+  const pw = sh('dumpsys power'), g = (t, r) => (t.match(r) || ['?'])[0].trim();
+  say('   why: ' + [g(pw, /mWakefulness=\w+/), 'top ' + top(), g(sh('dumpsys window'), /mCurrentFocus=.*/), g(sh('dumpsys activity activities'), /KeyguardShowing=\w+/i), g(sh('dumpsys activity services ' + PKG), /isForeground=\w+/)].join(' | '));
+  say(adb('logcat', '-d', '-v', 'time').split('\n').filter((l) => /MBWake|AndroidRuntime|ackground activity|ActivityTaskManager: START|BackgroundStart|fullScreenIntent|Waking up|Going to sleep|RecordActivity|chromium.*rror/i.test(l)).slice(-22).map((l) => '     ' + l.slice(0, 260)).join('\n'));
+} catch (e) { say('   why: ' + e.message); } };
 const notes = () => sh('dumpsys notification --noredact');
 // the sound file lies there the moment the microphone opens: silence, the word, silence
 const DIR = `/sdcard/Android/data/${PKG}/files`;
@@ -47,7 +55,7 @@ const plug = (on) => sh(on ? 'dumpsys battery set ac 1' : 'dumpsys battery unplu
 try {
   adb('wait-for-device'); await until('the phone', () => sh('getprop sys.boot_completed').trim() === '1', 60);
   plug(true); sh('dumpsys battery set level 80');
-  adb('install', '-r', 'app.apk');
+  adb('install', '-r', 'app.apk'); sh('settings put system screen_off_timeout 1800000');
   for (const x of ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'POST_NOTIFICATIONS']) try { sh(`pm grant ${PKG} android.permission.${x}`); } catch {}
   launch(); let p = await page(); if (!p) throw Error('no page');
   let s = await state(p); check(!s.on && !s.running && !s.mic, 'new install: off, no microphone asked or used');
@@ -88,17 +96,18 @@ try {
   check(!mine() && /wake_open/.test(notes()), 'another app, not allowed over it: a card to tap'); mouth(null);
 
   // locked with a code: never around the lock
-  sh('locksettings set-pin 1234'); sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW allow`); launch(); await wait(3000); mouth(YES); sh('input keyevent SLEEP'); await wait(14000); photo('9-locked');
-  check(!mine() && /mWakefulness=Awake/.test(sh('dumpsys power')), 'locked phone: lights up and asks for the code, the app is not shown before'); mouth(null);
+  sh('locksettings set-pin 1234'); sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW allow`); launch(); await wait(3000); mouth(YES); sh('input keyevent SLEEP'); await wait(1000);
+  let seen = false; const lit = await until('light', () => { seen ||= mine() && /KeyguardShowing=false/i.test(sh('dumpsys activity activities')); return /mWakefulness=Awake/.test(sh('dumpsys power')); }, 20); await wait(1500); photo('9-locked');
+  check(!!lit && !seen, 'locked phone: lights up and asks for the code, the app is not shown before'); mouth(null);
   sh('input keyevent WAKEUP'); sh('input text 1234'); sh('input keyevent ENTER'); await wait(3000); photo('10-unlocked'); check(mine(), 'after the code the app is there');
   sh('locksettings clear --old 1234');
 
   // an update ends the service: one tap brings it back
-  adb('install', '-r', 'app.apk'); await wait(6000); check(/wake_ask/.test(notes()), 'after an update: a card asks for one tap'); photo('11-ask');
-  launch(); p = await page(); await wait(2000); check((await state(p)).running, 'opening the app is enough too');
+  sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); adb('install', '-r', 'app.apk'); await wait(6000); check(/wake_ask/.test(notes()), 'after an update: a card asks for one tap'); photo('11-ask');
+  launch(); p = await page(); if (!p) { why(); throw Error('no page after the update'); } await wait(2000); check((await state(p)).running, 'opening the app is enough too');
   await p.run(`document.getElementById('optWake').click();0`); await wait(2000); s = await state(p);
   check(!s.on && !s.running && !/WakeService/.test(sh(`dumpsys activity services ${PKG}`)), 'turned off: the service is gone');
   const crash = adb('logcat', '-d', '-b', 'crash').split('\n').filter((l) => l.includes(PKG)); check(!crash.length, 'no crash ' + crash.slice(0, 3).join(' | '));
-} catch (e) { say('STOPPED: ' + e.message); photo('stopped'); bad++; }
+} catch (e) { say('STOPPED: ' + e.message); why(); photo('stopped'); bad++; }
 fs.writeFileSync('wake-log.txt', adb('logcat', '-d').split('\n').filter((l) => /MBWake|AndroidRuntime|BackgroundActivity|Background activity|ActivityTaskManager: START|Foreground service/.test(l)).slice(-400).join('\n'));
 say(bad ? `${bad} NOT OK` : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -79,7 +79,7 @@ jobs:
       - name: Report
         if: always()
         run: |
-          [ -f wake-result.txt ] && echo "::notice title=Wake result Android API ${{ matrix.api }}::$(tail -60 wake-result.txt | sed -e ':a' -e 'N' -e '$!ba' -e 's/%/%25/g' -e 's/\n/%0A/g')" || echo "::notice title=Wake result::(none)"
+          [ -f wake-result.txt ] && echo "::notice title=Wake result Android API ${{ matrix.api }}::$(tail -c 3900 wake-result.txt | sed -e ':a' -e 'N' -e '$!ba' -e 's/%/%25/g' -e 's/\n/%0A/g')" || echo "::notice title=Wake result::(none)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
