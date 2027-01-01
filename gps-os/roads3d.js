@@ -1709,7 +1709,7 @@ function ENGINE() {
     // the real lanes, crosswalks and stop signs around here
     const lanes = window.gpsLanes ? gpsLanes.near(c.lng, c.lat, radius + 60) : null;
     if (lanes) { const kx = 111320 * Math.cos(c.lat * Math.PI / 180); lanes.x = lanes.x.map(p => [...p, window.gpsStops?.word(p) === 'ARRÊT' ? 1 : 0]); // Québec paints them yellow where there are no lights
-      lanes.stops = window.gpsStops ? gpsStops.list().filter(s => s.dir != null && !s.hidden && Math.abs(s.p[0] - c.lng) * kx < radius && Math.abs(s.p[1] - c.lat) * 110540 < radius).map(s => [s.p[0], s.p[1], s.dir]) : []; }
+      lanes.stops = window.gpsStops ? gpsStops.list().filter(s => (s.dir ?? s.way) != null && !s.hidden && Math.abs(s.p[0] - c.lng) * kx < radius && Math.abs(s.p[1] - c.lat) * 110540 < radius).map(s => [s.p[0], s.p[1], s.dir ?? s.way]) : []; }
     busy = true; lastRun = performance.now(); origin = c;
     const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow, lanes, kerbs: lanes && window.gpsKerbs ? gpsKerbs.near(c.lng, c.lat, radius + 60) : null, isles: lanes && window.gpsKerbs?.isles ? gpsKerbs.isles(c.lng, c.lat, radius) : [], turns: lanes && window.gpsKerbs?.turns ? gpsKerbs.turns(c.lng, c.lat, radius) : [], quiet: !!window.gpsKerbs?.inside(c.lng, c.lat), walks, bwalks, water, green, lots: window.gpsLots ? gpsLots.near(c.lng, c.lat, radius).map(l => ({ k: l.k, c: l.c })) : [], bs: bridgeTypes(c) }; window.gpsRoads3d && (window.gpsRoads3d.types = msg.bs.length);
     pending = { id: msg.id, t: performance.now() };
