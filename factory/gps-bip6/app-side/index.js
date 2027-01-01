@@ -53,7 +53,7 @@ AppSideService(
     onRun() {},
     onDestroy() { clearTimeout(this.timer); this.dead = true },
 
-    /** The background part's question. The answer waits up to 50 seconds for a trip: known quickly, with one short message a minute. */
+    /** The background part's question. The answer waits up to 50 seconds for a trip: known quickly, with about one short message a minute. */
     onRequest(q, answer) {
       if (q && q.method === 'did') { this.did = q.params.what; return answer(null, {}) }
       if (!q || q.method !== 'peek') return answer(null, {})
@@ -67,7 +67,7 @@ AppSideService(
           this.saw = trip ? 'trip' : j.s === 'yes' ? 'none' : 'no'
         } catch (e) { this.saw = 'closed' } // Kelali OS is closed on the phone
         if (trip || this.dead || turn !== this.turn || this.awake() || Date.now() > until) return answer(null, { trip })
-        setTimeout(look, 4000)
+        setTimeout(look, 2000)
       }
       look()
     },

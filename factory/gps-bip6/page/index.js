@@ -71,7 +71,7 @@ Page(
 
     onInit(param) {
       const s = this.state
-      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.town = {}; s.asked2 = 0; s.me = null; s.born = Date.now(); s.woken = param === 'trip'
+      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.town = {}; s.sought = {}; s.me = null; s.born = Date.now(); s.woken = param === 'trip'
       try { P.lang = getLanguage() === 6 ? 'fr' : 'en' } catch (e) { P.lang = 'en' } // 6 = fr-FR, until the phone says its own
       try { ui.setStatusBarVisible(false) } catch (e) {}
       try { setWakeUpRelaunch({ relaunch: true }) } catch (e) {}
@@ -374,7 +374,7 @@ Page(
     town(c, px, a, my) {
       const s = this.state, k = RINGS[s.zoom] > 200 ? 'far' : 'near', o = s.town[k], kx = Math.cos(rad(P.lat)) * 111320
       const mx = o ? (P.lng - o.lng) * kx : 1e9, mY = o ? (o.lat - P.lat) * 110540 : 1e9
-      if (Math.hypot(mx, mY) > (k === 'far' ? 700 : 170) && Date.now() - s.asked2 > 5000 && !lost()) { s.asked2 = Date.now(); this.ask('streets', { k, lat: P.lat, lng: P.lng }) }
+      if (Math.hypot(mx, mY) > (k === 'far' ? 700 : 170) && Date.now() - (s.sought[k] || 0) > 5000 && !lost()) { s.sought[k] = Date.now(); this.ask('streets', { k, lat: P.lat, lng: P.lng }) }
       if (!o) return
       const t = Date.now(), cos = Math.cos(a) * px, sin = Math.sin(a) * px, level = s.level || 0, X = [], Y = []
       for (const l of o.s) { // all points first: both passes use them

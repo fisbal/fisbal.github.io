@@ -85,6 +85,8 @@ const answer = (q, fr) => {
     heard = []; await p.evaluate(() => perMinute()); await wait(300); ok('rests while the app is open', !heard.includes('peek'))
     await p.evaluate(() => page.onDestroy()); await wait(2200); heard = []; await wait(2500); ok('closed: the phone is left alone ' + heard, !heard.length)
     await p.evaluate(() => { perMinute() }); await wait(600); ok('closed: one look, no trip', heard.join() === 'peek' && !(await log()).length)
+    const first = await p.evaluate(() => { const n = Date.now.bind(Date); Date.now = () => n() + 55000; return service.asked })
+    ok('asks again at once after an empty answer', await until(() => p.evaluate((t) => service.asked > t + 50000, first), 6000))
     trip = 't1'; ok('a trip opens the app', await until(async () => (await p.evaluate(() => log.join())) === 'alarm page/index trip', 6000)); await log()
     await p.evaluate(() => { perMinute() }); await wait(300); ok('not opened: a buzz with a button', /^notify (Your trip has started|Votre trajet commence)$/.test((await log()).join()))
     await p.evaluate(() => { perMinute() }); await wait(300); ok('then quiet', !(await log()).length)

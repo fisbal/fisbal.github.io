@@ -5,8 +5,8 @@ import { notify } from '@zos/notification'
 import { getLanguage } from '@zos/settings'
 import { LocalStorage } from '@zos/storage'
 
-// The small part that stays awake after Kelali OS is closed on the watch. Once a minute it asks the phone "has a trip begun?";
-// the part in the Zepp app waits with its answer (app-side/index.js, peek), so a trip that begins is known a few seconds later.
+// The small part that stays awake after Kelali OS is closed on the watch. It asks the phone "has a trip begun?";
+// the part in the Zepp app waits with its answer (app-side/index.js, peek), so a trip that begins is known a few seconds later; after an empty answer it asks again at once. The clock's minute starts it again if the phone was away.
 // No app may come to the front of a Bip 6 by itself: an alarm clock of the app, two seconds ahead, may open its page.
 AppService(
   BasePage({
@@ -18,10 +18,18 @@ AppService(
     },
 
     look() {
+      if (Date.now() - (this.asked || 0) < 58000) return // the phone still holds a question
       let up = 0
       try { up = +new LocalStorage('up.json').getItem('up') || 0 } catch (e) {} // opened again each time: the page writes it, and a kept copy would be old
       if (Date.now() - up < 90000) return // the app is open: it talks to the phone itself
-      try { this.request({ method: 'peek', params: {} }).then((r) => this.begun((r && r.trip) || '')).catch(() => {}) } catch (e) {}
+      const t = (this.asked = Date.now())
+      const over = (trip) => {
+        if (t !== this.asked) return
+        this.asked = 0
+        this.begun(trip)
+        if (!trip && Date.now() - t > 20000) this.look() // not after a quick answer: that would never stop
+      }
+      try { this.request({ method: 'peek', params: {} }).then((r) => over((r && r.trip) || '')).catch(() => over('')) } catch (e) { this.asked = 0 }
     },
 
     /** Kept by the phone half, for the link screen: what was done about the last trip. */
