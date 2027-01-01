@@ -12,11 +12,11 @@ const type = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css
 const web = http.createServer((q, r) => { const p = join(root, q.url.split("?")[0].replace(/\/$/, "/index.html")); if (!existsSync(p)) { r.writeHead(404); return r.end(); }
   let b = readFileSync(p); if (p.endsWith("account-config.js")) b = 'window.VF_ACCOUNT={url:"https://fake.supabase.co",key:"sb_publishable_test",officer:"Test Person",contact:"privacy@example.com"};'; r.writeHead(200, { "content-type": type[extname(p)] || "text/plain" }); r.end(b); });
 await new Promise((r) => web.listen(0, r)); const home = `http://localhost:${web.address().port}/`;
-const browser = await chromium.launch(); let offline = false, n = 0; const errors = [];
+const browser = await chromium.launch(); let offline = false, paused = false, n = 0; const errors = [];
 async function open(kind, size, lang) {
   const c = await browser.newContext({ viewport: size, deviceScaleFactor: 2, locale: lang || "en-CA" }), page = await c.newPage();
   page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => { if (/Content Security/.test(m.text())) errors.push(m.text()); });
-  await page.route("https://fake.supabase.co/**", async (route) => { if (offline) return route.abort(); const q = route.request(), r = await s.front(new Request(q.url(), { method: q.method(), headers: q.headers(), body: ["GET", "OPTIONS"].includes(q.method()) ? undefined : q.postData() || "{}" })); await route.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() }); });
+  await page.route("https://fake.supabase.co/**", async (route) => { if (offline) return route.abort(); if (paused) return route.fulfill({ status: 540, headers: { "access-control-allow-origin": "*" }, body: "project paused" }); const q = route.request(), r = await s.front(new Request(q.url(), { method: q.method(), headers: q.headers(), body: ["GET", "OPTIONS"].includes(q.method()) ? undefined : q.postData() || "{}" })); await route.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() }); });
   await page.addInitScript((k) => {
     if (k === "android") { window.ownerAnswer = { ok: true }; window.TechFixAndroid = {}; window.VirusFixAndroid = { state: () => JSON.stringify({ count: 700000, date: 1766600000000, background: true, notifications: true }), limits: () => JSON.stringify({ model: "SM-S938W", android: "16" }), language() {}, background() {}, owner() { setTimeout(() => window.VFAndroidEvent("owner", window.ownerAnswer), 10); } }; }
     else { const cbs = []; window.fire = (a, b) => cbs.forEach((f) => f(a, b)); const st = { platform: "windows", on: true, running: true, lang: "en", layers: { downloads: true }, available: ["downloads"], schedule: "weekly", trapDirs: [], stats: { files: 5, links: 1, blocked: 0, vaccines: 0 }, events: [], signatures: { count: 700000, date: 1766600000000 }, quarantine: [], lastScan: { at: Date.now(), files: 9 } }; window.VFNative = { call: async () => st, on: (f) => cbs.push(f) }; window.pcState = st; }
@@ -47,6 +47,11 @@ await test("a protected action and a failed proof each send an email; repeats do
 await test("offline: the warning waits, survives a restart, and leaves with its real time", async () => {
   offline = true; await a.evaluate(() => VFAccount.warn("trusted", "Free Game")); await a.reload(); await a.waitForTimeout(200); assert.equal(s.mails.length, 3);
   offline = false; await a.evaluate(() => dispatchEvent(new Event("online"))); assert.match((await mails(4)).text, /Free Game/);
+});
+await test("server paused: said plainly, the warning waits, and all comes back by itself", async () => {
+  const k = s.mails.length; paused = true; await a.reload(); await a.getByText("server is not answering").waitFor(); assert.ok(!(await a.evaluate(() => VFAccount.full()))); await shot(a, "5b-paused");
+  await a.evaluate(() => VFAccount.warn("restored", "b.exe")); assert.equal(s.mails.length, k); await a.locator(".acc-card button").click(); await a.getByText("Email warnings are waiting").waitFor(); await a.locator("[data-go=home]").click();
+  paused = false; await a.evaluate(() => dispatchEvent(new Event("online"))); await mails(k + 1); await a.getByText("Full protection", { exact: true }).waitFor(); s.mails.pop(); await s.sql("delete from vf_sent"); // the hourly limit is for the tests below
 });
 await test("an expired session renews itself, once, even with several requests at a time", async () => {
   await a.evaluate(() => { const x = JSON.parse(localStorage.getItem("vf:account")); x.until = 0; localStorage.setItem("vf:account", JSON.stringify(x)); }); await a.reload();

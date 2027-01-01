@@ -7,6 +7,7 @@ Optional sign-in with email and password, and an email to the owner when someone
 | `schema.sql` | Two small tables and the sending limits. Closed to everyone but the function |
 | `function/` | The `account` function: warnings on or off, sending, account deletion |
 | `setup.mjs` | Creates or updates everything at Supabase, in Canada (Central). Run by `.github/workflows/virusfix-server.yml`, by hand |
+| `awake.mjs` | Checks several times a day that the server answers. Run by `.github/workflows/virusfix-awake.yml`, with the public key only |
 | `../account.js` | The screens and the queue of warnings, in the app |
 | `../account-config.js` | Public address and key of the server. Empty = the account is not offered |
 
@@ -25,7 +26,7 @@ Never put the token, the app password or a `sb_secret_` key in a file here: this
 
 ## Limits (December 2026)
 
-- Supabase Free: 50,000 people a month, 500,000 function calls, but **the project is paused after a week without use**, and then no warning leaves. Before selling VirusFix, use the paid plan (from US$25 a month).
+- Supabase Free: 50,000 people a month, 500,000 function calls, but **a project with little database activity for a week is paused**, and then nobody can sign in and no warning leaves (the app says so and keeps protecting). The daily check is activity, which is usually enough, but Supabase guarantees it only on the paid plan. A paused project comes back with "Resume project" in the dashboard, within a year. Before selling VirusFix, use the paid plan (from US$25 a month).
 - Gmail: about 500 emails a day, and it is meant for a person, not for a product. This server stops at 400 warnings a day. Before selling, use a sending service with an own domain.
 - Each person: 10 warnings an hour, 30 a day.
 - A thief who keeps the device offline, erases it or uninstalls VirusFix sends no warning.

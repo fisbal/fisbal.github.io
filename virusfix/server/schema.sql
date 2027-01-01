@@ -38,3 +38,13 @@ begin
 end $$;
 revoke all on function public.vf_take(uuid, text, int, int, int) from public, anon, authenticated;
 grant execute on function public.vf_take(uuid, text, int, int, int) to service_role;
+
+-- One fixed row that says nothing about anyone. awake.mjs reads it with the public key, to see that the database answers.
+create table if not exists public.vf_awake (id int primary key check (id = 1));
+insert into public.vf_awake values (1) on conflict do nothing;
+alter table public.vf_awake enable row level security;
+drop policy if exists vf_awake_read on public.vf_awake;
+create policy vf_awake_read on public.vf_awake for select to anon using (true);
+revoke all on public.vf_awake from public, anon, authenticated;
+grant select on public.vf_awake to anon;
+notify pgrst, 'reload schema';

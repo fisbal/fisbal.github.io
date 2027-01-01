@@ -49,4 +49,8 @@ await test("deleting erases the person and everything about them", async () => {
 await test("a signed-in person's own key cannot read or write the tables", async () => {
   for (const role of ["anon", "authenticated"]) for (const q of ["select * from vf_alerts", "insert into vf_sent (user_id, kind) values (gen_random_uuid(), 'x')", "select vf_take(gen_random_uuid(), 'x', 1, 1, 1)"]) await assert.rejects(s.as(role, q), /permission denied/);
 });
+await test("the public key reads the one fixed row of vf_awake, and can change nothing there", async () => {
+  assert.deepEqual((await s.as("anon", "select * from vf_awake")).rows, [{ id: 1 }]);
+  for (const q of ["insert into vf_awake values (1)", "update vf_awake set id = 1", "delete from vf_awake"]) await assert.rejects(s.as("anon", q), /permission denied/);
+});
 console.log(`${n} tests passed`); process.exit(0);
