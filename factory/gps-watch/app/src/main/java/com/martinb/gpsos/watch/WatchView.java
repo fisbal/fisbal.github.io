@@ -331,7 +331,7 @@ final class WatchView extends View {
         c.drawCircle(225, 146, 92, p);
         arrow(c, ph.type, ph.mod, 225, 146, 122, 0xff1a0616, 19);
         line(c, Words.turn(ph, ph.type, ph.mod), 246, 56, 62, W8, -1);
-        line(c, ph.l("now", "maintenant"), 308, 40, 44, W8, col);
+        line(c, Alerts.here(ph) || ph.dist.isEmpty() ? ph.l("now", "maintenant") : ph.l("in ", "dans ") + ph.dist, 308, 40, 44, W8, col);
         then(c, 379);
         tap(0, 0, 450, 450, () -> go(screen == Screen.TURN ? Screen.MAP : Screen.TURN));
     }
