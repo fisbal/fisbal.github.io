@@ -70,7 +70,7 @@ Page(
 
     onInit(param) {
       const s = this.state
-      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.me = null; s.woken = param === 'trip'
+      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.me = null; s.born = Date.now(); s.woken = param === 'trip'
       try { P.lang = getLanguage() === 6 ? 'fr' : 'en' } catch (e) { P.lang = 'en' } // 6 = fr-FR, until the phone says its own
       try { ui.setStatusBarVisible(false) } catch (e) {}
       try { setWakeUpRelaunch({ relaunch: true }) } catch (e) {}
@@ -85,6 +85,7 @@ Page(
       this.go('start')
       this.ask('hello')
       this.up()
+      this.ask('state')
       this.state.soon = setTimeout(() => this.stay(), 2500)
       this.state.beat = setInterval(() => this.tick(), 1000)
     },
@@ -101,15 +102,15 @@ Page(
     up() { try { localStorage.setItem('up', Date.now()) } catch (e) {} },
 
     /** The background part, with the owner's yes: the watch itself asks for it. After two refusals the app stops asking. */
-    stay() {
+    stay(again) {
       try {
         const permissions = ['device:os.bg_service', 'device:os.notification']
-        const go = () => { if (!(getAllAppServices() || []).some((n) => String(n).includes(BACK))) start({ file: BACK, complete_func: () => {} }) }
+        const go = () => { if (!(getAllAppServices() || []).some((n) => String(n).includes(BACK))) this.state.svc = start({ file: BACK, complete_func: (i) => { this.state.svc = i && i.result ? 'on' : 'refused' } }) }
         if (queryPermission({ permissions })[0] === 2) return go()
         const n = +localStorage.getItem('stay') || 0
-        if (n > 1 || this.state.screen !== 'start') return
+        if (!again && (n > 1 || this.state.screen !== 'start')) return
         localStorage.setItem('stay', n + 1)
-        requestPermission({ permissions, callback: (r) => { if (r && r[0] === 2) go() } })
+        requestPermission({ permissions, callback: (r) => { if (r && r[0] === 2) go(); if (this.state.screen === 'link') this.go('link') } })
       } catch (e) {}
     },
 
@@ -131,6 +132,7 @@ Page(
         }
         case 'way': s.way = j; if (s.screen === 'map') this.update(); return
         case 'list': s.answer = Date.now(); P.list = j.l || []; P.title = j.t || ''; s.page = 0; return this.go('list')
+        case 'state': s.st = j; s.stAt = Date.now(); if (s.screen === 'start') this.update(); if (s.screen === 'link') this.go('link'); return
         case 'msg': s.answer = Date.now(); return this.note(j.t || '')
         case 'ok': s.answer = Date.now(); s.ok = true; return
         case 'link': s.link = j.s; if (s.screen === 'wait' || j.s === 'ask') this.linkNote(); return
@@ -170,6 +172,7 @@ Page(
         if (ms > (s.ok ? 30000 : 9000)) return this.note(L('Open Kelali OS on your phone', 'Ouvrez Kelali OS sur votre téléphone'))
       }
       if (s.screen === 'lost' || s.screen === 'mark') this.place()
+      if ((s.screen === 'start' || s.screen === 'link') && Date.now() - (s.ping || 0) > 5000) { s.ping = Date.now(); this.ask('state') }
       const c = this.time()
       if (c !== s.last && s.last) { this.up(); this.ask('here') }
       if (c !== s.last || lost() !== s.gone) { s.last = c; s.gone = lost(); this.update() }
@@ -266,9 +269,40 @@ Page(
       this.tile(23, 180, 168, 114, 'home', L('Home', 'Maison'), WHITE, BUTTON, 23, () => this.want(L('Finding the way home', 'Je cherche le chemin de la maison'), 'home'))
       this.tile(199, 180, 168, 114, 'work', L('Work', 'Travail'), WHITE, BUTTON, 23, () => this.want(L('Finding the way to work', 'Je cherche le chemin du travail'), 'work'))
       this.tile(23, 304, 168, 114, 'near', L('Nearby', 'Autour'), WHITE, BUTTON, 23, () => this.want(L('Looking around you', 'Je regarde autour de vous'), 'near'))
+      s.w.link = this.line('', 421, 20, 24, false, SOFT, { w: 250 })
+      this.area(70, 418, 250, 32, () => this.go('link'))
       this.tile(199, 304, 168, 114, 'back', L('Go back', 'Retour'), WHITE, BUTTON, 23, () => this.go(s.start ? 'lost' : 'mark'))
     },
-    startLive() { this.clockLive() },
+    startLive() { this.clockLive(); this.set(this.state.w.link, this.linkWord(), 20, false, 250) },
+
+    /** Is the phone there, and may the app open by itself? One line under the start screen; a tap tells more. */
+    linkWord() {
+      const s = this.state, t = s.st && Date.now() - s.stAt < 20000 ? s.st.phone : ''
+      if (!t) return Date.now() - s.born < 8000 ? '…' : L('Zepp does not answer', 'Zepp ne répond pas')
+      if (t === 'closed') return L('Phone: open Kelali OS', 'Téléphone : ouvrez Kelali')
+      if (t === 'old') return L('Phone: update Kelali OS', 'Téléphone : mise à jour')
+      if (t === 'ask') return L('Phone: tap Yes', 'Téléphone : touchez Oui')
+      if (t === 'no') return L('Phone: said No', 'Téléphone : a dit Non')
+      return this.allowed() ? L('Phone connected', 'Téléphone relié') : L('Auto-open is off', 'Ouverture auto éteinte')
+    },
+    allowed() { try { return queryPermission({ permissions: ['device:os.bg_service'] })[0] === 2 } catch (e) { return false } },
+
+    /** For a photo when something does not work. */
+    linkScreen() {
+      const s = this.state, o = s.st || {}, on = this.allowed(), row = (y, a, b, good) => { this.line(a, y, 22, 26, false, SOFT); this.line(b, y + 26, 26, 32, true, good ? GREEN : AMBER) }
+      let run = false
+      try { run = (getAllAppServices() || []).some((n) => String(n).includes(BACK)) } catch (e) {}
+      const ago = o.ago >= 0 ? (o.ago < 100 ? o.ago + ' s' : Math.round(o.ago / 60) + ' min') : ''
+      const saw = { trip: L('trip', 'trajet'), none: L('no trip', 'aucun trajet'), closed: L('phone closed', 'téléphone fermé'), no: L('not allowed', 'refusé') }[o.saw] || ''
+      this.line('Kelali OS 0.3.1', 30, 22, 26, false, SOFT)
+      row(66, L('Phone', 'Téléphone'), (o.phone === 'yes' ? L('connected', 'relié') : this.linkWord().replace(/^[^:]*: /, '')) + (o.err ? ' (' + o.err.slice(0, 14) + ')' : ''), o.phone === 'yes')
+      row(136, L('Opens by itself', 'Ouverture automatique'), !on ? L('not allowed', 'pas autorisée') : run || s.svc === 'on' ? L('on', 'active') : L('stopped ', 'arrêtée ') + (s.svc == null ? '' : s.svc), on && (run || s.svc === 'on'))
+      row(206, L('Last look at the phone', 'Dernier regard au téléphone'), o.looks ? ago + ', ' + saw : L('not yet', 'pas encore'), !!o.looks)
+      row(276, L('Last opening', 'Dernière ouverture'), o.did || L('none yet', 'aucune'), !!o.did)
+      const ok = () => (on ? this.go(P.nav ? 'turn' : 'start') : this.stay(true))
+      this.box(MID - 90, 352, 180, 66, 33, BUTTON, ok)
+      this.line(on ? 'OK' : L('Allow', 'Autoriser'), 352, 28, 66, true, WHITE, { w: 160 }).addEventListener(event.CLICK_UP, ok)
+    },
 
     /** The watch's own voice input writes the words; the phone finds the place. */
     speak() {

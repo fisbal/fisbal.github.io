@@ -5,8 +5,8 @@
     "appName": "Kelali OS",
     "appType": "app",
     "version": {
-      "code": 5,
-      "name": "0.3.0"
+      "code": 6,
+      "name": "0.3.1"
     },
     "icon": "icon.png",
     "vender": "MartinB",

@@ -22,7 +22,7 @@ const answer = (q, fr) => {
   const srv = http.createServer((q, r) => {
     const u = q.url.split('?')[0], fr = /fr/.test(q.headers.referer || q.url)
     if (u === '/') { r.setHeader('content-type', 'text/html'); return r.end(html(/fr/.test(q.url))) }
-    if (u === '/k') { let b = ''; q.on('data', (d) => (b += d)); return q.on('end', () => { if (mode === 'off') return r.destroy(); if (!/^[a-z0-9]{32}$/.test(q.headers['x-kelali'])) { r.statusCode = 403; return r.end('{}') } if (mode !== 'yes') return r.end(JSON.stringify({ s: mode })); const j = JSON.parse(b); if (j.c === 'peek') { heard.push('peek'); return r.end(JSON.stringify({ s: 'yes', trip })) } if (j.c) answer(j, fr); r.end(JSON.stringify({ s: 'yes', m: queue })); queue = [] }) }
+    if (u === '/k') { let b = ''; q.on('data', (d) => (b += d)); return q.on('end', () => { if (mode === 'off') return r.destroy(); if (!/^[a-z0-9]{32}$/.test(q.headers['x-kelali'])) { r.statusCode = 403; return r.end('{}') } const j = JSON.parse(b); if (j.c === 'peek') { heard.push('peek'); return r.end(JSON.stringify(mode === 'old' ? { s: 'yes', m: [] } : mode === 'yes' ? { s: 'yes', trip } : { s: 'no' })) } if (mode !== 'yes') return r.end(JSON.stringify({ s: mode === 'old' ? 'yes' : mode, m: [] })); if (j.c) answer(j, fr); r.end(JSON.stringify({ s: 'yes', m: queue })); queue = [] }) }
     let f = path.join(root, u); if (!fs.existsSync(f)) f += '.js'; if (!fs.existsSync(f)) { r.statusCode = 404; return r.end() }
     r.setHeader('content-type', f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream'); r.end(fs.readFileSync(f))
   })
@@ -42,6 +42,10 @@ const answer = (q, fr) => {
     ok('asks for a yes on the phone', await until(async () => (await at()) === 'note')); await shot('01-connect')
     mode = 'yes'; await tap(195, 380); await wait(1300)
     ok('start', (await at()) === 'start' && heard.includes('hello')); await shot('02-start')
+    const says = (r) => until(() => p.evaluate((r) => new RegExp(r).test(w.textContent), r), 8000)
+    ok('the start screen says what is missing', await says('Auto-open is off|Ouverture auto éteinte'))
+    await tap(195, 432); ok('link screen', (await at()) === 'link' && await says('connected|relié')); await shot('02-link-off')
+    await p.evaluate(() => swipe()); mode = 'old'; ok('old phone app', await says('update Kelali|mise à jour')); mode = 'off'; ok('phone app closed', await says('open Kelali OS|ouvrez Kelali')); await shot('02-start-closed'); mode = 'yes'
     await tap(107, 360); ok('nearby waits', (await at()) === 'wait'); await shot('03-wait')
     ok('nearby', await until(async () => (await at()) === 'list')); await shot('04-nearby')
     await tap(195, 405); await shot('05-nearby-more')
@@ -82,6 +86,8 @@ const answer = (q, fr) => {
     await p.evaluate(() => { perMinute() }); await wait(300); ok('not opened: a buzz with a button', /^notify (Your trip has started|Votre trajet commence)$/.test((await log()).join()))
     await p.evaluate(() => { perMinute() }); await wait(300); ok('then quiet', !(await log()).length)
     trip = 't2'; await p.evaluate(() => { perMinute() }); await wait(300); ok('the next trip opens it again', (await log()).join() === 'alarm page/index trip')
+    await p.evaluate(() => { page.onInit(); page.build() }); ok('connected', await says('Phone connected|Téléphone relié')); await shot('26-start-linked'); await tap(195, 432); await wait(400); await shot('27-link-on')
+    ok('the link screen tells what was done', await says('alarm 1') && await says(' s, (trip|trajet)')); await p.evaluate(() => page.onDestroy())
     trip = ''; await p.evaluate(() => { page.onInit('trip'); page.build() }); await wait(200); await log(); await live({}); ok('opened by the alarm: the turn, and a buzz', (await at()) === 'turn' && (await log()).includes('buzz l')); await shot('25-opened')
     const cut = await p.evaluate(() => window.cut || []), most = await p.evaluate(() => bytes)
     ok('nothing cut off ' + cut, !cut.length); ok('largest message ' + most + ' bytes', most < 8000); ok('no errors ' + bad.join(' | '), !bad.length)
