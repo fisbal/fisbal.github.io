@@ -45,6 +45,7 @@ def look(l, d0, d1, strict=False):
     for h in np.arange(1.5, r - 2.9, .5):
         m = (dd < h) & ok
         if m.sum() > 6 and a[m].mean() < .35: isl = float(h)
+    if 0 < isl <= 2.5 and np.nanmedian(v[(dd < isl) & ok]) < 1.5 * base: isl = 0 # a worn or brighter middle, not an island of grass
     if strict and (r < 9.5 or ok[dd < r - .5].mean() < .9 or isl > .6 * r): return None # 125 looked at from above: smaller ones were gardens and parked cars, half hidden ones houses
     m = (dd < r - .5) & (dd > (isl + .5 if isl else 0)) & ok
     if a[m].mean() < .84 or np.nanstd(v[m]) > .3 * base: return None # even grey: asphalt, not a dark garden

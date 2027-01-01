@@ -222,7 +222,7 @@ if __name__ == '__main__':
         for i, L, R, far, k in kerbs_lines.grown([(i, *res[i][:3], res[i][4]) for i in order if not res[i][3].any()], f'{out}/{name}-kerbs'): res[i] = res[i][0], L, R, res[i][3], far; g += k
         print(g, 'places where the usual width was right'); neck(res); share(res, C, LN); neck(res); meet(res, G, C); houses(res, FL, out, name, T); pickle.dump(res, open(half, 'wb'))
     kerbs_aside.put(res, G, C, tree, T, f'{out}/{name}-kerbs') # where the map's line lies metres beside the street
-    J = []
+    J = []; V = line_kind.limits(out, name, s)
     ONE = oneway(out, name, s); add = []
     for ch in chains(res, G, C, ONE): # a whole street at once, so that its middle line runs on from piece to piece
         ch_ = []
@@ -239,6 +239,10 @@ if __name__ == '__main__':
         for k, a, b, sc, wd in o: q = T.transform(*P[k], direction='INVERSE'); odd.append((round(q[0], 6), round(q[1], 6), C[ch[0][0]], a, b, sc, wd))
         T_ = (L - R) / 2 + np.where(w >= 2, c, 0); gone = far | old
         if main: T_, L, R, gone, w = straight(P, L, R, far, c, w, np.where(got > 0, got, m), one, fb, old, br); seen['filled in, m'] += int(5 * ((far | old) & ~gone).sum())
+        if main and not one and max(V[i] for i, _ in ch) >= 60: # a fast road does not get narrow for a few metres and wide again (parked cars and wide kerbs do that, in town)
+            e = []
+            for S in (L, R): S2 = ni.grey_closing(S, 15, mode='nearest'); k = (S2 - S > .8) & ~br; seen['narrow places filled, m'] += int(5 * k.sum()); e.append(np.where(ni.binary_dilation(k, iterations=3) & ~br, ni.gaussian_filter1d(np.where(k, S2, S), 1.5, mode='nearest'), S))
+            L, R = e
         LL, RR = L, R
         z = 0
         for i, back in ch:
@@ -250,11 +254,17 @@ if __name__ == '__main__':
     meet(res, G, C, True)
     json.dump(add, open(f'{out}/{name}-lanes-add.json', 'w'))
     json.dump(odd, open(f'{out}/{name}-lanes.json', 'w')); print(len(odd), 'places where the lines say another number of lanes'); print(dict(seen))
-    V = line_kind.limits(out, name, s); K = {} # one line, double or dashed
+    K = {} # one line, double or dashed
     for i in res:
         if C[i] in CLS: K[i] = np.zeros(len(res[i][0]), int) if ONE[i] else None
     J = sorted((i for i in K if K[i] is None), key=lambda i: (res[i][0][0, 0] // 1000, res[i][0][0, 1] // 1000))
     for i, k in zip(J, line_kind.run([(res[i][0], res[i][5], C[i], V[i]) for i in J], f'{out}/{name}-kerbs')): K[i] = k
+    if name in line_kind.BARE: # streets with no middle line in real life
+        W = [[(i, back) for i, back in ch] for ch in chains(res, G, C, ONE) if C[ch[0][0]] == 'tertiary' and not ONE[ch[0][0]]]; m = 0
+        big = lambda i: (lambda P, u: np.array([count(LN, P[k], u[k], 2)[0] > 2 if k % 4 == 0 else False for k in range(len(P))])[np.arange(len(P)) // 4 * 4])(res[i][0], head(G[i], shapely.line_locate_point(G[i], shapely.points(res[i][0]))))
+        for ch, o in zip(W, line_kind.none([[(res[i][0], res[i][5], V[i], back, big(i)) for i, back in ch] for ch in W], f'{out}/{name}-kerbs')):
+            for (i, _), b in zip(ch, o): r = list(res[i]); r[6] = np.where(b, 1., r[6]); r[5] = np.where(b, 0, r[5]); res[i] = tuple(r); K[i] = np.where(b, 1, K[i]); m += int(5 * b.sum())
+        print(m, 'm of through streets without a middle line')
     n = collections.Counter(); [n.update({k: int(5 * (K[i] == k).sum()) for k in (1, 2, 3)}) for i in J]; print('metres with one line, double, dashed', dict(n))
     pickle.dump(res, open(f'{out}/{name}-kerbs.clean', 'wb')); print(len(res), 'streets', dict(why)); Z = 16384; cells = collections.defaultdict(list)
     for i, (P, L, R, sh, far, mc, lw) in res.items():

@@ -7,7 +7,7 @@ from concurrent.futures import ProcessPoolExecutor
 from scipy import ndimage as ni
 import kerbs_lines
 BRIGHT, GRASS = False, 1.75 # see SURVEY
-SURVEY = dict.fromkeys(('montreal', 'rivenord', 'rivesudest', 'vaudreuil', 'rivesud', 'sherbrooke', 'magog'), (True, 1.95)) # the paint shines there, and grass is brighter against its asphalt (looked at from above, 20 places)
+SURVEY = dict.fromkeys(('montreal', 'rivenord', 'rivesudest', 'vaudreuil', 'rivesud', 'sherbrooke', 'magog', 'ottawa', 'gatineau'), (True, 1.95)) # the paint shines there, and grass is brighter against its asphalt (looked at from above, 20 places)
 def way(L, d): a = shapely.get_coordinates(shapely.line_interpolate_point(L, np.maximum(d - 2, 0))); b = shapely.get_coordinates(shapely.line_interpolate_point(L, np.minimum(d + 2, L.length))); u = b - a; return u / np.maximum(np.hypot(*u.T), 1e-9)[:, None]
 def zone(A, B): # the ground between two directions of the same street: from where to where along the first one, and how far over the other one lies
     d = np.arange(0, A.length + .5, 1.).clip(0, A.length); P = shapely.get_coordinates(shapely.line_interpolate_point(A, d)); u = way(A, d); t = shapely.line_locate_point(B, shapely.points(P)); Q = shapely.get_coordinates(shapely.line_interpolate_point(B, t)); v = way(B, t)
