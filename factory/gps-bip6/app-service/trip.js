@@ -3,7 +3,7 @@ import { Time } from '@zos/sensor'
 import { set } from '@zos/alarm'
 import { notify } from '@zos/notification'
 import { getLanguage } from '@zos/settings'
-import { localStorage } from '@zos/storage'
+import { LocalStorage } from '@zos/storage'
 
 // The small part that stays awake after Kelali OS is closed on the watch. Once a minute it asks the phone "has a trip begun?";
 // the part in the Zepp app waits with its answer (app-side/index.js, peek), so a trip that begins is known a few seconds later.
@@ -19,7 +19,7 @@ AppService(
 
     look() {
       let up = 0
-      try { up = +localStorage.getItem('up') || 0 } catch (e) {}
+      try { up = +new LocalStorage('up.json').getItem('up') || 0 } catch (e) {} // opened again each time: the page writes it, and a kept copy would be old
       if (Date.now() - up < 90000) return // the app is open: it talks to the phone itself
       try { this.request({ method: 'peek', params: {} }).then((r) => this.begun((r && r.trip) || '')).catch(() => {}) } catch (e) {}
     },

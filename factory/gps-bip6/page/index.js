@@ -7,7 +7,7 @@ import { start, getAllAppServices } from '@zos/app-service'
 import { launchApp, SYSTEM_APP_PHONE } from '@zos/router'
 import { Vibrator, VIBRATOR_SCENE_SHORT_STRONG, VIBRATOR_SCENE_DURATION, Compass, Geolocation, Time } from '@zos/sensor'
 import { getLanguage } from '@zos/settings'
-import { localStorage } from '@zos/storage'
+import { localStorage, LocalStorage } from '@zos/storage'
 import { WIDE } from './widths'
 
 // Kelali OS on the Amazfit Bip 6: the approved square screens. What they show comes from Kelali OS on the phone,
@@ -84,7 +84,7 @@ Page(
       this.state.bg = createWidget(widget.FILL_RECT, { x: 0, y: 0, w: W, h: H, color: 0 })
       this.go('start')
       this.ask('hello')
-      this.up()
+      this.up(Date.now())
       this.ask('state')
       this.state.soon = setTimeout(() => this.stay(), 2500)
       this.state.beat = setInterval(() => this.tick(), 1000)
@@ -93,13 +93,13 @@ Page(
     onDestroy() {
       const s = this.state
       this.ask('bye')
-      try { localStorage.setItem('up', 0) } catch (e) {}
+      this.up(0)
       clearInterval(s.beat); clearTimeout(s.hold); clearTimeout(s.soon); this.sensors(false); this.bright(false)
       try { offGesture() } catch (e) {}
     },
 
     /** Told to the background part, which rests while the app is open, and to the phone half. */
-    up() { try { localStorage.setItem('up', Date.now()) } catch (e) {} },
+    up(at) { try { new LocalStorage('up.json').setItem('up', at) } catch (e) {} },
 
     /** The background part, with the owner's yes: the watch itself asks for it. After two refusals the app stops asking. */
     stay(again) {
@@ -174,7 +174,7 @@ Page(
       if (s.screen === 'lost' || s.screen === 'mark') this.place()
       if ((s.screen === 'start' || s.screen === 'link') && Date.now() - (s.ping || 0) > 5000) { s.ping = Date.now(); this.ask('state') }
       const c = this.time()
-      if (c !== s.last && s.last) { this.up(); this.ask('here') }
+      if (c !== s.last && s.last) { this.up(Date.now()); this.ask('here') }
       if (c !== s.last || lost() !== s.gone) { s.last = c; s.gone = lost(); this.update() }
     },
 
