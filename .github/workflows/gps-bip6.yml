@@ -42,5 +42,4 @@ jobs:
           git clone --quiet --depth 1 --branch bip6-builds "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" /tmp/out 2>/dev/null || { mkdir /tmp/out && cd /tmp/out && git init -q -b bip6-builds && git remote add origin "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY"; }
           cd "$GITHUB_WORKSPACE/factory/gps-bip6"
           python3 tools/pack.py dist/*.zab /tmp/out $n "raw.githubusercontent.com/$GITHUB_REPOSITORY/bip6-builds"
-          cp tools/ground720.png /tmp/out/
           cd /tmp/out && git add -A && git commit -qm "Kelali OS for the Bip 6: $n" && git push -q origin bip6-builds

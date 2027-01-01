@@ -24,7 +24,7 @@ import java.util.zip.GZIPOutputStream;
 
 /**
  * Kelali OS only: window.MBWear, the line to the app on a Wear OS watch (factory/gps-watch), over Google's own watch link.
- * Nothing goes to a server. On a phone without Google (Huawei) or without a watch every call quietly does nothing.
+ * An Amazfit watch gets the same messages through ZeppLink. Nothing goes to a server. On a phone without Google (Huawei) or without a watch every call quietly does nothing.
  *
  *   MBWear.ready()               is a watch with the app in reach?
  *   MBWear.send(path, json)      "/k/live", "/k/trip", "/k/list", "/k/msg", "/k/done"
@@ -38,11 +38,13 @@ public final class WearLink implements MessageClient.OnMessageReceivedListener, 
     private final WebView web;
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private volatile String[] nodes = {};
+    private final ZeppLink zepp;
     private boolean gone;
 
     public WearLink(Activity act, WebView web) {
         this.act = act;
         this.web = web;
+        zepp = new ZeppLink(act, this::tell);
         try {
             Wearable.getMessageClient(act).addListener(this);
             Wearable.getCapabilityClient(act).addListener(this, WATCH);
@@ -68,15 +70,21 @@ public final class WearLink implements MessageClient.OnMessageReceivedListener, 
         if (!Arrays.asList(nodes).contains(from)) { String[] n = Arrays.copyOf(nodes, nodes.length + 1); n[nodes.length] = from; nodes = n; }
         String json;
         try { json = new JSONObject(new String(e.getData(), StandardCharsets.UTF_8)).toString(); } catch (org.json.JSONException x) { return; }
+        tell(json);
+    }
+
+    private void tell(String json) {
         act.runOnUiThread(() -> { if (!gone) web.evaluateJavascript("window.__mbWear&&__mbWear(" + json.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029") + ")", null); });
     }
 
     @JavascriptInterface
-    public boolean ready() { return nodes.length > 0; }
+    public boolean ready() { return nodes.length > 0 || zepp.ready(); }
 
     @JavascriptInterface
     public void send(String path, String json) {
-        if (path != null && path.startsWith("/k/")) out(path, json.getBytes(StandardCharsets.UTF_8));
+        if (path == null || !path.startsWith("/k/")) return;
+        out(path, json.getBytes(StandardCharsets.UTF_8));
+        zepp.put(path, json);
     }
 
     @JavascriptInterface
@@ -102,6 +110,7 @@ public final class WearLink implements MessageClient.OnMessageReceivedListener, 
     public void onActivityDestroyed(Activity a) {
         if (a != act) return;
         gone = true;
+        zepp.close();
         try {
             Wearable.getMessageClient(act).removeListener(this);
             Wearable.getCapabilityClient(act).removeListener(this, WATCH);
