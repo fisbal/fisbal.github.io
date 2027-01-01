@@ -8,4 +8,31 @@
         <package android:name="com.google.android.wearable.app" />
         <package android:name="com.samsung.android.app.watchmanager" />
     </queries>
+
+    <!-- "Open when I say Kelali" (WakeService.java): off until the owner turns it on; the microphone is asked for then, not before. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Opens the app while another one is on the screen. Android's own page, only if the owner allows it there. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Without that: opens it from a screen that is off, or shows a card to tap. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <application>
+        <service android:name="com.martinb.shell.WakeService" android:exported="false" android:foregroundServiceType="microphone" />
+        <activity
+            android:name="com.martinb.shell.WakeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver android:name="com.martinb.shell.WakeReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
 </manifest>

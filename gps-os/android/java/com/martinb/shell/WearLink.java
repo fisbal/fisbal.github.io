@@ -48,6 +48,7 @@ public final class WearLink implements MessageClient.OnMessageReceivedListener, 
         this.act = act;
         this.web = web;
         zepp = new ZeppLink(act, this::tell);
+        web.addJavascriptInterface(new WakeBridge(act), "MBWake"); // "open when I say Kelali" (WakeService)
         try {
             Wearable.getMessageClient(act).addListener(this);
             Wearable.getCapabilityClient(act).addListener(this, WATCH);
