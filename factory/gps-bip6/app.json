@@ -1,0 +1,30 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1098461,
+    "appName": "Kelali OS",
+    "appType": "app",
+    "version": { "code": 1, "name": "0.1.0" },
+    "icon": "icon.png",
+    "vender": "MartinB",
+    "description": "Kelali OS on your wrist, with Kelali OS on your phone"
+  },
+  "permissions": ["data:os.device.info", "device:os.local_storage"],
+  "runtime": { "apiVersion": { "compatible": "3.0.0", "target": "3.0.0", "minVersion": "3.0" } },
+  "targets": {
+    "bip-6": {
+      "module": {
+        "page": { "pages": ["page/index"] },
+        "app-side": { "path": "app-side/index" }
+      },
+      "platforms": [
+        { "name": "bip-6", "deviceSource": 9765120 },
+        { "name": "bip-6-1", "deviceSource": 9765121 },
+        { "name": "bip-6-2", "deviceSource": 10158337 }
+      ],
+      "designWidth": 390
+    }
+  },
+  "i18n": { "en-US": { "appName": "Kelali OS" }, "fr-FR": { "appName": "Kelali OS" } },
+  "defaultLanguage": "en-US"
+}
