@@ -39,6 +39,7 @@ public class WakeActivity extends Activity {
         if (done || isFinishing()) return;
         if (!((PowerManager) getSystemService(POWER_SERVICE)).isInteractive() && tries++ < 30) { new Handler(Looper.getMainLooper()).postDelayed(this::go, 100); return; }
         done = true;
+        if (Build.VERSION.SDK_INT >= 27) { setTurnScreenOn(false); setShowWhenLocked(false); } // used once: never lights the screen again by itself
         WakeService.heardAt = android.os.SystemClock.elapsedRealtime();
         startActivity(WakeService.app(this));
         finish();

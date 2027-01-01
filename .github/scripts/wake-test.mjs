@@ -92,6 +92,8 @@ try {
     sh('input keyevent SLEEP'); check(!!(await until('open', () => mine() && /mWakefulness=Awake/.test(sh('dumpsys power')), 30)), `dark screen, ${over ? 'allowed over other apps' : 'not allowed over other apps'}: lights up and opens`); photo(over ? '6-dark' : '7-dark'); mouth(null);
     sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); await wait(1500);
   }
+  launch(); await wait(3000); sh('input keyevent SLEEP'); await wait(8000);
+  check(!/mWakefulness=Awake/.test(sh('dumpsys power')), 'screen turned off afterwards, nothing said: it stays dark'); sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); await wait(1500);
   launch(); await wait(2500); mouth(YES); await other(); await wait(9000); photo('8-card');
   check(!mine() && /wake_open/.test(notes()), 'another app, not allowed over it: a card to tap'); mouth(null);
 
@@ -99,8 +101,11 @@ try {
   sh('locksettings set-pin 1234'); sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW allow`); launch(); await wait(3000); mouth(YES); sh('input keyevent SLEEP'); await wait(1000);
   let seen = false; const lit = await until('light', () => { seen ||= mine() && /KeyguardShowing=false/i.test(sh('dumpsys activity activities')); return /mWakefulness=Awake/.test(sh('dumpsys power')); }, 20); await wait(1500); photo('9-locked');
   check(!!lit && !seen, 'locked phone: lights up and asks for the code, the app is not shown before'); mouth(null);
-  sh('input keyevent WAKEUP'); sh('input text 1234'); sh('input keyevent ENTER'); await wait(3000); photo('10-unlocked'); check(mine(), 'after the code the app is there');
-  sh('locksettings clear --old 1234');
+  const open = () => !/KeyguardShowing=true/i.test(sh('dumpsys activity activities'));
+  sh('input keyevent WAKEUP'); await wait(1000); sh('input text 1234'); sh('input keyevent ENTER'); await wait(3000); photo('10-unlocked');
+  if (!open()) { sh('wm dismiss-keyguard'); await wait(2000); sh('input text 1234'); sh('input keyevent ENTER'); await wait(3000); }
+  check(mine() && open(), 'after the code the app is there');
+  sh('locksettings clear --old 1234'); sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); await wait(1000);
 
   // an update ends the service: one tap brings it back
   sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); adb('install', '-r', 'app.apk'); await wait(6000); check(/wake_ask/.test(notes()), 'after an update: a card asks for one tap'); photo('11-ask');
