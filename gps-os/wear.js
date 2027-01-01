@@ -42,12 +42,12 @@ function begin() {
 setInterval(() => { try { begin(); } catch {} try { if (B.ready()) live(); } catch {} }, 1000);
 
 /* The line, with the points a watch can't show left out (within 2 m; more on a very long trip), as an encoded polyline. */
-function thin(c, tol) {
+function thin(c, tol, flat) { // flat: the points are metres already
   const keep = new Uint8Array(c.length), todo = [[0, c.length - 1]]; keep[0] = keep[c.length - 1] = 1;
   while (todo.length) {
     const [a, b] = todo.pop(); let far = 0, at = 0;
-    const k = Math.cos(c[a][1] * Math.PI / 180) * 111320, bx = (c[b][0] - c[a][0]) * k, by = (c[b][1] - c[a][1]) * 110540, n = bx * bx + by * by;
-    for (let i = a + 1; i < b; i++) { const x = (c[i][0] - c[a][0]) * k, y = (c[i][1] - c[a][1]) * 110540, t = n ? Math.max(0, Math.min(1, (x * bx + y * by) / n)) : 0, e = Math.hypot(x - t * bx, y - t * by); if (e > far) { far = e; at = i; } }
+    const k = flat || Math.cos(c[a][1] * Math.PI / 180) * 111320, h = flat || 110540, bx = (c[b][0] - c[a][0]) * k, by = (c[b][1] - c[a][1]) * h, n = bx * bx + by * by;
+    for (let i = a + 1; i < b; i++) { const x = (c[i][0] - c[a][0]) * k, y = (c[i][1] - c[a][1]) * h, t = n ? Math.max(0, Math.min(1, (x * bx + y * by) / n)) : 0, e = Math.hypot(x - t * bx, y - t * by); if (e > far) { far = e; at = i; } }
     if (far > tol) { keep[at] = 1; todo.push([a, at], [at, b]); }
   }
   return c.filter((_, i) => keep[i]);
@@ -64,17 +64,87 @@ function trip() {
 }
 
 /* ---------- one piece of the map ---------- */
+async function piece(x, y) {
+  const tpl = map.getSource('openmaptiles')?.tiles?.[0]?.replace('gpsos://', 'https://') || 'https://tiles.openfreemap.org/planet/_/{z}/{x}/{y}.pbf';
+  return window.gpsWorld.load(tpl.replace('{z}', 14).replace('{x}', x).replace('{y}', y), AbortSignal.timeout?.(15000));
+}
 async function tile(x, y) {
   if (!(x >= 0 && y >= 0 && x < 16384 && y < 16384) || T.busy > 3) return;
   T.busy++;
   try {
-    const tpl = map.getSource('openmaptiles')?.tiles?.[0]?.replace('gpsos://', 'https://') || 'https://tiles.openfreemap.org/planet/_/{z}/{x}/{y}.pbf';
-    let b = await window.gpsWorld.load(tpl.replace('{z}', 14).replace('{x}', x).replace('{y}', y), AbortSignal.timeout?.(15000));
+    let b = await piece(x, y);
     if (window.gpsCity) b = await gpsCity.fix(x, y, b); // the same checked houses as on the phone
     b = new Uint8Array(b); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
     B.tile(x, y, btoa(s));
   } catch (e) { console.warn('watch tile', x, y, e); } finally { T.busy--; }
 }
+
+/* The streets around a point for an Amazfit watch, which can only draw lines: [rank, x, y, x, y...] in metres from that point,
+   x to the east, y to the south. Rank 3 = highway and main road, 2 = middle, 1 = small street, 0 = path. */
+const RANK = { motorway: 3, trunk: 3, primary: 3, secondary: 2, tertiary: 2, minor: 1, street: 1, street_limited: 1, pedestrian: 0, path: 0 }, WAYS = new Map();
+function ways(b) { // the roads of one map piece: [rank, [x, y, x, y...], ramp?] in parts of it
+  let p = 0; const out = [], td = new TextDecoder(), v = () => { let n = 0, m = 1, c; do { c = b[p++]; n += (c & 127) * m; m *= 128; } while (c >= 128); return n; };
+  const skip = w => { if (w === 0) v(); else if (w === 1) p += 8; else if (w === 2) { const l = v(); p += l; } else p += 4; }, zz = n => (n >>> 1) ^ -(n & 1);
+  const each = (end, f) => { while (p < end) { const t = v(), s = p; f(t >> 3, t & 7); if (p === s) skip(t & 7); } }, part = () => { const l = v(); return p + l; };
+  each(b.length, f => {
+    if (f !== 3) return; const le = part(), keys = [], vals = [], feats = []; let name = '', ext = 4096;
+    each(le, f2 => { const e = f2 < 5 ? part() : 0; if (f2 === 1) name = td.decode(b.subarray(p, e)); else if (f2 === 3) keys.push(td.decode(b.subarray(p, e))); else if (f2 === 2) feats.push([p, e]); else if (f2 === 4) { let s = null; each(e, f3 => { if (f3 === 1) { const q = part(); s = td.decode(b.subarray(p, q)); p = q; } else if (f3 > 3 && f3 < 8) s = v(); }); vals.push(s); } else if (f2 === 5) ext = v(); if (e) p = e; });
+    if (name === 'transportation') for (const [s, e] of feats) {
+      p = s; let c = '', ramp = false, lines = [];
+      each(e, f4 => {
+        if (f4 === 2) { const q = part(); while (p < q) { const k = v(), w = v(); if (keys[k] === 'class') c = vals[w]; if (keys[k] === 'ramp') ramp = !!vals[w]; } }
+        else if (f4 === 4) { const q = part(); let x = 0, y = 0; while (p < q) { const m = v(); if ((m & 7) === 7) continue; for (let i = m >> 3; i--;) { x += zz(v()); y += zz(v()); if ((m & 7) === 1) lines.push([]); lines[lines.length - 1].push(x / ext, y / ext); } } }
+        else if (f4 === 3 && v() !== 2) lines = null;
+        if (!lines) p = e;
+      });
+      if (lines && RANK[c] != null) for (const l of lines) if (l.length > 3) out.push([RANK[c], l, ramp]);
+    }
+    p = le;
+  });
+  return out;
+}
+async function streets(j) {
+  const lat = +j.lat, lng = +j.lng, far = j.k === 'far', R = far ? 2000 : 500; if (!(Math.abs(lat) < 85 && Math.abs(lng) <= 180)) return;
+  const n = 16384, fx = (lng + 180) / 360 * n, fy = (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n, m = 40075016.7 * Math.cos(lat * Math.PI / 180) / n, r = R / m, all = [], low = far ? 2 : S.mode === 'foot' ? 0 : 1;
+  for (let x = Math.floor(fx - r); x <= fx + r; x++) for (let y = Math.floor(fy - r); y <= fy + r; y++) {
+    const k = x + '/' + y;
+    if (!WAYS.has(k)) { try { WAYS.set(k, ways(new Uint8Array(await piece(x, y)))); } catch { continue; } if (WAYS.size > 16) WAYS.delete(WAYS.keys().next().value); }
+    for (const [c, l, ramp] of WAYS.get(k)) {
+      if (c < low || far && ramp) continue;
+      let run = null;
+      for (let i = 0; i + 3 < l.length; i += 2) {
+        const out = (a, b) => Math.max(a, b) < 0 || Math.min(a, b) > 1; // the margin of a piece is drawn by its neighbour
+        const q = [l[i], l[i + 1], l[i + 2], l[i + 3]].map((v, h) => (h % 2 ? y + v - fy : x + v - fx) * m);
+        if (out(l[i], l[i + 2]) || out(l[i + 1], l[i + 3]) || Math.min(q[0], q[2]) > R || Math.max(q[0], q[2]) < -R || Math.min(q[1], q[3]) > R || Math.max(q[1], q[3]) < -R) { run = null; continue; }
+        if (!run) { run = [c, [[q[0], q[1]]]]; all.push(run); } run[1].push([q[2], q[3]]);
+      }
+    }
+  }
+  // the map cuts a street at every crossing: put the pieces together again, so bends and not crossings cost room
+  const ends = new Map(), at = (c, q) => c + ':' + Math.round(q[0]) + ':' + Math.round(q[1]);
+  let whole = [];
+  for (let w of all) {
+    for (let go = true; go;) {
+      go = false;
+      for (const [k, tail] of [[at(w[0], w[1][0]), false], [at(w[0], w[1][w[1].length - 1]), true]]) {
+        const o = ends.get(k); if (!o || o === w) continue;
+        for (const e of [o[1][0], o[1][o[1].length - 1]]) ends.delete(at(o[0], e));
+        whole = whole.filter(x => x !== o);
+        const a = tail ? w[1] : w[1].slice().reverse(), b = at(o[0], o[1][0]) === k ? o[1] : o[1].slice().reverse();
+        w = [w[0], a.concat(b.slice(1))]; go = true; break;
+      }
+    }
+    for (const e of [w[1][0], w[1][w[1].length - 1]]) ends.set(at(w[0], e), w);
+    whole.push(w);
+  }
+  // at most about 6 KB for the watch's slow link: straighter lines first, then the smallest streets left out
+  for (let tol = far ? 10 : 3, min = low; ; tol *= 1.5) {
+    const s = whole.filter(w => w[0] >= min).map(([c, l]) => { const o = [c]; for (const q of thin(l, tol, 1)) o.push(Math.round(q[0]), Math.round(q[1])); return o; });
+    if (JSON.stringify(s).length < 6000) return send('streets', { k: far ? 'far' : 'near', lat, lng, s });
+    if (tol > (far ? 40 : 12) && min < 3) { min++; tol = far ? 10 : 3; }
+  }
+}
+
 
 /* ---------- what the watch asks ---------- */
 let found = [], asked = 0;
@@ -133,6 +203,7 @@ window.__mbWear = j => {
   if (c === 'hello') return live(true);
   if (c === 'trip') return trip();
   if (c === 'tile') return tile(+j.x, +j.y);
+  if (c === 'streets') return streets(j).catch(e => console.warn('watch streets', e));
   if (c === 'sound') { if (!!S.voice !== !!j.on) $('hudMute').click(); return; }
   if (c === 'end') { asked++; if (S.nav) window.gpsEndRoute(); T.was = true; return live(); }
   // a new trip can only begin with the app open: Android does not let a hidden app start following the position

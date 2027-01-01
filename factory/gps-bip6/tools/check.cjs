@@ -4,6 +4,7 @@ const { chromium } = require('playwright'), http = require('http'), fs = require
 const root = path.join(__dirname, '..'), out = process.argv[2] || root + '/dist/shots', scenes = fs.readFileSync(root + '/../gps-watch/app/src/shared/java/com/martinb/gpsos/watch/Scenes.java', 'utf8')
 fs.mkdirSync(out, { recursive: true })
 const LINE = JSON.parse('"' + scenes.match(/LINE = "(.*)";/)[1] + '"')
+const STREETS = JSON.parse(fs.readFileSync(__dirname + '/streets.json', 'utf8')) // what wear.js sent for the real streets of Québec City
 const fake = ['@zeppos/zml/base-page', '@zeppos/zml/base-side', '@zos/ui', '@zos/display', '@zos/interaction', '@zos/router', '@zos/sensor', '@zos/settings', '@zos/storage', '@zos/app', '@zos/app-service', '@zos/alarm', '@zos/notification']
 const html = (fr) => `<meta charset=utf-8><style>@font-face{font-family:B;src:url(/assets/bip-6/fonts/b.ttf)}@font-face{font-family:M;src:url(/assets/bip-6/fonts/m.ttf)}body{margin:0;background:#333}#w{position:relative;width:390px;height:450px;overflow:hidden;border-radius:90px;background:#000;user-select:none}</style><div id=w></div>
 <script type=importmap>{"imports":{${fake.map((f) => `"${f}":"/tools/fakewatch.js"`).join()},"./widths":"/page/widths.js"}}</script>
@@ -13,6 +14,7 @@ let mode = 'yes', queue = [], heard = [], trip = ''
 const put = (p, o) => queue.push(['/k/' + p, o])
 const answer = (q, fr) => {
   heard.push(q.c)
+  if (q.c === 'streets') put('streets', STREETS[q.k])
   if (q.c === 'trip') put('trip', { id: 'r1', g: LINE })
   if (q.c === 'near' || q.c === 'say') { put('ok', {}); put('list', { t: q.q || (fr ? 'Autour' : 'Nearby'), l: [['Café Krieghoff', '40 m', 'cafe', 46.8042, -71.2252], ['Boulangerie Artisanale Saint-Jean-Baptiste', '60 m', 'bakery', 46.8039, -71.2254], ['Brunet', '60 m', 'pharmacy', 46.8048, -71.226], ['Brasserie Cartier', '90 m', 'restaurant', 46.805, -71.226]].map(([n, s, k, la, lo]) => ({ n, s, k, la, lo })) }) }
   if (q.c === 'home') put('msg', { t: fr ? 'La maison n’est pas enregistrée. Ajoutez-la dans Mes lieux sur votre téléphone.' : 'Home is not saved yet. Add it in My places on your phone.' })
@@ -22,7 +24,7 @@ const answer = (q, fr) => {
   const srv = http.createServer((q, r) => {
     const u = q.url.split('?')[0], fr = /fr/.test(q.headers.referer || q.url)
     if (u === '/') { r.setHeader('content-type', 'text/html'); return r.end(html(/fr/.test(q.url))) }
-    if (u === '/k') { let b = ''; q.on('data', (d) => (b += d)); return q.on('end', () => { if (mode === 'off') return r.destroy(); if (!/^[a-z0-9]{32}$/.test(q.headers['x-kelali'])) { r.statusCode = 403; return r.end('{}') } if (mode !== 'yes') return r.end(JSON.stringify({ s: mode })); const j = JSON.parse(b); if (j.c === 'peek') { heard.push('peek'); return r.end(JSON.stringify({ s: 'yes', trip })) } if (j.c) answer(j, fr); r.end(JSON.stringify({ s: 'yes', m: queue })); queue = [] }) }
+    if (u === '/k') { let b = ''; q.on('data', (d) => (b += d)); return q.on('end', () => { if (mode === 'off') return r.destroy(); if (!/^[a-z0-9]{32}$/.test(q.headers['x-kelali'])) { r.statusCode = 403; return r.end('{}') } const j = JSON.parse(b); if (j.c === 'peek') { heard.push('peek'); return r.end(JSON.stringify(mode === 'old' ? { s: 'yes', m: [] } : mode === 'yes' ? { s: 'yes', trip } : { s: 'no' })) } if (mode !== 'yes') return r.end(JSON.stringify({ s: mode === 'old' ? 'yes' : mode, m: [] })); if (j.c) answer(j, fr); r.end(JSON.stringify({ s: 'yes', m: queue })); queue = [] }) }
     let f = path.join(root, u); if (!fs.existsSync(f)) f += '.js'; if (!fs.existsSync(f)) { r.statusCode = 404; return r.end() }
     r.setHeader('content-type', f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream'); r.end(fs.readFileSync(f))
   })
@@ -42,6 +44,10 @@ const answer = (q, fr) => {
     ok('asks for a yes on the phone', await until(async () => (await at()) === 'note')); await shot('01-connect')
     mode = 'yes'; await tap(195, 380); await wait(1300)
     ok('start', (await at()) === 'start' && heard.includes('hello')); await shot('02-start')
+    const says = (r) => until(() => p.evaluate((r) => new RegExp(r).test(w.textContent), r), 8000)
+    ok('the start screen says what is missing', await says('Auto-open is off|Ouverture auto éteinte'))
+    await tap(195, 432); ok('link screen', (await at()) === 'link' && await says('connected|relié')); await shot('02-link-off')
+    await p.evaluate(() => swipe()); mode = 'old'; ok('old phone app', await says('update Kelali|mise à jour')); mode = 'off'; ok('phone app closed', await says('open Kelali OS|ouvrez Kelali')); await shot('02-start-closed'); mode = 'yes'
     await tap(107, 360); ok('nearby waits', (await at()) === 'wait'); await shot('03-wait')
     ok('nearby', await until(async () => (await at()) === 'list')); await shot('04-nearby')
     await tap(195, 405); await shot('05-nearby-more')
@@ -49,7 +55,8 @@ const answer = (q, fr) => {
     await live({}); ok('trip starts', (await at()) === 'turn'); await shot('06-turn')
     await wait(1200); await tap(195, 200); ok('map', (await at()) === 'map'); await shot('07-map')
     ok('the line has come', heard.includes('trip') && (await p.evaluate(() => page.state.way.near.length)) > 20)
-    await tap(195, 300); ok('zoom out', (await p.evaluate(() => page.state.zoom)) === 2); await shot('08-map-200'); await tap(195, 120)
+    ok('the streets have come', await until(() => p.evaluate(() => page.state.town.near && page.state.town.near.s.length > 50))); await shot('07-map-100')
+    await tap(195, 300); ok('zoom out', (await p.evaluate(() => page.state.zoom)) === 2); await shot('08-map-200'); await tap(195, 300); ok('the bigger streets have come', await until(() => p.evaluate(() => page.state.town.far && page.state.town.far.s.length > 50), 8000)); await shot('08-map-500'); await tap(195, 120); await tap(195, 120)
     await tap(336, 384); ok('menu', (await at()) === 'menu'); await shot('09-menu')
     await tap(107, 140); await wait(100); ok('sound off', await until(() => heard.includes('sound'))); await shot('10-muted')
     await tap(283, 140); ok('full route', await p.evaluate(() => page.state.whole)); await shot('11-whole')
@@ -78,10 +85,14 @@ const answer = (q, fr) => {
     heard = []; await p.evaluate(() => perMinute()); await wait(300); ok('rests while the app is open', !heard.includes('peek'))
     await p.evaluate(() => page.onDestroy()); await wait(2200); heard = []; await wait(2500); ok('closed: the phone is left alone ' + heard, !heard.length)
     await p.evaluate(() => { perMinute() }); await wait(600); ok('closed: one look, no trip', heard.join() === 'peek' && !(await log()).length)
+    const first = await p.evaluate(() => { const n = Date.now.bind(Date); Date.now = () => n() + 55000; return service.asked })
+    ok('asks again at once after an empty answer', await until(() => p.evaluate((t) => service.asked > t + 50000, first), 6000))
     trip = 't1'; ok('a trip opens the app', await until(async () => (await p.evaluate(() => log.join())) === 'alarm page/index trip', 6000)); await log()
     await p.evaluate(() => { perMinute() }); await wait(300); ok('not opened: a buzz with a button', /^notify (Your trip has started|Votre trajet commence)$/.test((await log()).join()))
     await p.evaluate(() => { perMinute() }); await wait(300); ok('then quiet', !(await log()).length)
     trip = 't2'; await p.evaluate(() => { perMinute() }); await wait(300); ok('the next trip opens it again', (await log()).join() === 'alarm page/index trip')
+    await p.evaluate(() => { page.onInit(); page.build() }); ok('connected', await says('Phone connected|Téléphone relié')); await shot('26-start-linked'); await tap(195, 432); await wait(400); await shot('27-link-on')
+    ok('the link screen tells what was done', await says('alarm 1') && await says(' s, (trip|trajet)')); await p.evaluate(() => page.onDestroy())
     trip = ''; await p.evaluate(() => { page.onInit('trip'); page.build() }); await wait(200); await log(); await live({}); ok('opened by the alarm: the turn, and a buzz', (await at()) === 'turn' && (await log()).includes('buzz l')); await shot('25-opened')
     const cut = await p.evaluate(() => window.cut || []), most = await p.evaluate(() => bytes)
     ok('nothing cut off ' + cut, !cut.length); ok('largest message ' + most + ' bytes', most < 8000); ok('no errors ' + bad.join(' | '), !bad.length)

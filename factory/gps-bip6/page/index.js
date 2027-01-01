@@ -7,7 +7,7 @@ import { start, getAllAppServices } from '@zos/app-service'
 import { launchApp, SYSTEM_APP_PHONE } from '@zos/router'
 import { Vibrator, VIBRATOR_SCENE_SHORT_STRONG, VIBRATOR_SCENE_DURATION, Compass, Geolocation, Time } from '@zos/sensor'
 import { getLanguage } from '@zos/settings'
-import { localStorage } from '@zos/storage'
+import { localStorage, LocalStorage } from '@zos/storage'
 import { WIDE } from './widths'
 
 // Kelali OS on the Amazfit Bip 6: the approved square screens. What they show comes from Kelali OS on the phone,
@@ -17,6 +17,7 @@ const W = 390, H = 450, MID = 195, EDGE = 90
 const WHITE = 0xffffff, SOFT = 0xc7d2ee, AMBER = 0xffb257, BUTTON = 0x16213f, RED = 0xe5231d, GREEN = 0x3ddc84, GONE = 0x5b6684, DARK = 0x1a0616, PINK = 0xff4fd8
 const KIND = { foot: PINK, bike: 0x2fe6ff }, TAIL = { foot: 0x3a1636, bike: 0x0b3a42, car: 0x3a2008 }
 const ICON = { home: 'home', work: 'work', cafe: 'cafe', bakery: 'bakery', pharmacy: 'pharmacy', hospital: 'pharmacy', clinic: 'pharmacy', restaurant: 'food', fast_food: 'food', food_court: 'food', bar: 'food', pub: 'food', supermarket: 'bag', grocery: 'bag', convenience: 'bag', mall: 'bag' }
+const WIDTH = [3, 9, 12, 15], EDGES = [0x3a4c80, 0x5f7fd0, 0x7f9be6, 0x9db4f0], ROADS = [0x323c56, 0x2a3350, 0x323c56, 0x3b4766] // streets: metres wide, their edges and their inside
 const BACK = 'app-service/trip' // opens the app when a trip begins on the phone
 const RINGS = [50, 100, 200, 500, 1000]
 
@@ -70,7 +71,7 @@ Page(
 
     onInit(param) {
       const s = this.state
-      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.me = null; s.woken = param === 'trip'
+      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.town = {}; s.sought = {}; s.me = null; s.born = Date.now(); s.woken = param === 'trip'
       try { P.lang = getLanguage() === 6 ? 'fr' : 'en' } catch (e) { P.lang = 'en' } // 6 = fr-FR, until the phone says its own
       try { ui.setStatusBarVisible(false) } catch (e) {}
       try { setWakeUpRelaunch({ relaunch: true }) } catch (e) {}
@@ -84,7 +85,8 @@ Page(
       this.state.bg = createWidget(widget.FILL_RECT, { x: 0, y: 0, w: W, h: H, color: 0 })
       this.go('start')
       this.ask('hello')
-      this.up()
+      this.up(Date.now())
+      this.ask('state')
       this.state.soon = setTimeout(() => this.stay(), 2500)
       this.state.beat = setInterval(() => this.tick(), 1000)
     },
@@ -92,24 +94,24 @@ Page(
     onDestroy() {
       const s = this.state
       this.ask('bye')
-      try { localStorage.setItem('up', 0) } catch (e) {}
+      this.up(0)
       clearInterval(s.beat); clearTimeout(s.hold); clearTimeout(s.soon); this.sensors(false); this.bright(false)
       try { offGesture() } catch (e) {}
     },
 
     /** Told to the background part, which rests while the app is open, and to the phone half. */
-    up() { try { localStorage.setItem('up', Date.now()) } catch (e) {} },
+    up(at) { try { new LocalStorage('up.json').setItem('up', at) } catch (e) {} },
 
     /** The background part, with the owner's yes: the watch itself asks for it. After two refusals the app stops asking. */
-    stay() {
+    stay(again) {
       try {
         const permissions = ['device:os.bg_service', 'device:os.notification']
-        const go = () => { if (!(getAllAppServices() || []).some((n) => String(n).includes(BACK))) start({ file: BACK, complete_func: () => {} }) }
+        const go = () => { if (!(getAllAppServices() || []).some((n) => String(n).includes(BACK))) this.state.svc = start({ file: BACK, complete_func: (i) => { this.state.svc = i && i.result ? 'on' : 'refused' } }) }
         if (queryPermission({ permissions })[0] === 2) return go()
         const n = +localStorage.getItem('stay') || 0
-        if (n > 1 || this.state.screen !== 'start') return
+        if (!again && (n > 1 || this.state.screen !== 'start')) return
         localStorage.setItem('stay', n + 1)
-        requestPermission({ permissions, callback: (r) => { if (r && r[0] === 2) go() } })
+        requestPermission({ permissions, callback: (r) => { if (r && r[0] === 2) go(); if (this.state.screen === 'link') this.go('link') } })
       } catch (e) {}
     },
 
@@ -129,8 +131,10 @@ Page(
           if (P.nav && now() && buzzed !== key()) { buzzed = key(); this.buzz(/round|rotary/.test(P.t) || P.m === 'uturn' ? 3 : P.m.includes('left') ? 2 : 1); this.bright(true); if (s.screen !== 'turn' && s.screen !== 'map') s.screen = 'turn' }
           return this.update()
         }
+        case 'streets': s.town[j.k] = j; if (s.screen === 'map') this.update(); return
         case 'way': s.way = j; if (s.screen === 'map') this.update(); return
         case 'list': s.answer = Date.now(); P.list = j.l || []; P.title = j.t || ''; s.page = 0; return this.go('list')
+        case 'state': s.st = j; s.stAt = Date.now(); if (s.screen === 'start') this.update(); if (s.screen === 'link') this.go('link'); return
         case 'msg': s.answer = Date.now(); return this.note(j.t || '')
         case 'ok': s.answer = Date.now(); s.ok = true; return
         case 'link': s.link = j.s; if (s.screen === 'wait' || j.s === 'ask') this.linkNote(); return
@@ -170,8 +174,9 @@ Page(
         if (ms > (s.ok ? 30000 : 9000)) return this.note(L('Open Kelali OS on your phone', 'Ouvrez Kelali OS sur votre téléphone'))
       }
       if (s.screen === 'lost' || s.screen === 'mark') this.place()
+      if ((s.screen === 'start' || s.screen === 'link') && Date.now() - (s.ping || 0) > 5000) { s.ping = Date.now(); this.ask('state') }
       const c = this.time()
-      if (c !== s.last && s.last) { this.up(); this.ask('here') }
+      if (c !== s.last && s.last) { this.up(Date.now()); this.ask('here') }
       if (c !== s.last || lost() !== s.gone) { s.last = c; s.gone = lost(); this.update() }
     },
 
@@ -266,9 +271,40 @@ Page(
       this.tile(23, 180, 168, 114, 'home', L('Home', 'Maison'), WHITE, BUTTON, 23, () => this.want(L('Finding the way home', 'Je cherche le chemin de la maison'), 'home'))
       this.tile(199, 180, 168, 114, 'work', L('Work', 'Travail'), WHITE, BUTTON, 23, () => this.want(L('Finding the way to work', 'Je cherche le chemin du travail'), 'work'))
       this.tile(23, 304, 168, 114, 'near', L('Nearby', 'Autour'), WHITE, BUTTON, 23, () => this.want(L('Looking around you', 'Je regarde autour de vous'), 'near'))
+      s.w.link = this.line('', 421, 20, 24, false, SOFT, { w: 250 })
+      this.area(70, 418, 250, 32, () => this.go('link'))
       this.tile(199, 304, 168, 114, 'back', L('Go back', 'Retour'), WHITE, BUTTON, 23, () => this.go(s.start ? 'lost' : 'mark'))
     },
-    startLive() { this.clockLive() },
+    startLive() { this.clockLive(); this.set(this.state.w.link, this.linkWord(), 20, false, 250) },
+
+    /** Is the phone there, and may the app open by itself? One line under the start screen; a tap tells more. */
+    linkWord() {
+      const s = this.state, t = s.st && Date.now() - s.stAt < 20000 ? s.st.phone : ''
+      if (!t) return Date.now() - s.born < 8000 ? '…' : L('Zepp does not answer', 'Zepp ne répond pas')
+      if (t === 'closed') return L('Phone: open Kelali OS', 'Téléphone : ouvrez Kelali')
+      if (t === 'old') return L('Phone: update Kelali OS', 'Téléphone : mise à jour')
+      if (t === 'ask') return L('Phone: tap Yes', 'Téléphone : touchez Oui')
+      if (t === 'no') return L('Phone: said No', 'Téléphone : a dit Non')
+      return this.allowed() ? L('Phone connected', 'Téléphone relié') : L('Auto-open is off', 'Ouverture auto éteinte')
+    },
+    allowed() { try { return queryPermission({ permissions: ['device:os.bg_service'] })[0] === 2 } catch (e) { return false } },
+
+    /** For a photo when something does not work. */
+    linkScreen() {
+      const s = this.state, o = s.st || {}, on = this.allowed(), row = (y, a, b, good) => { this.line(a, y, 22, 26, false, SOFT); this.line(b, y + 26, 26, 32, true, good ? GREEN : AMBER) }
+      let run = false
+      try { run = (getAllAppServices() || []).some((n) => String(n).includes(BACK)) } catch (e) {}
+      const ago = o.ago >= 0 ? (o.ago < 100 ? o.ago + ' s' : Math.round(o.ago / 60) + ' min') : ''
+      const saw = { trip: L('trip', 'trajet'), none: L('no trip', 'aucun trajet'), closed: L('phone closed', 'téléphone fermé'), no: L('not allowed', 'refusé') }[o.saw] || ''
+      this.line('Kelali OS 0.4.0', 30, 22, 26, false, SOFT)
+      row(66, L('Phone', 'Téléphone'), (o.phone === 'yes' ? L('connected', 'relié') : this.linkWord().replace(/^[^:]*: /, '')) + (o.err ? ' (' + o.err.slice(0, 14) + ')' : ''), o.phone === 'yes')
+      row(136, L('Opens by itself', 'Ouverture automatique'), !on ? L('not allowed', 'pas autorisée') : run || s.svc === 'on' ? L('on', 'active') : L('stopped ', 'arrêtée ') + (s.svc == null ? '' : s.svc), on && (run || s.svc === 'on'))
+      row(206, L('Last look at the phone', 'Dernier regard au téléphone'), o.looks ? ago + ', ' + saw + (s.drew == null ? '' : ', ' + s.drew + ' ms') : L('not yet', 'pas encore'), !!o.looks)
+      row(276, L('Last opening', 'Dernière ouverture'), o.did || L('none yet', 'aucune'), !!o.did)
+      const ok = () => (on ? this.go(P.nav ? 'turn' : 'start') : this.stay(true))
+      this.box(MID - 90, 352, 180, 66, 33, BUTTON, ok)
+      this.line(on ? 'OK' : L('Allow', 'Autoriser'), 352, 28, 66, true, WHITE, { w: 160 }).addEventListener(event.CLICK_UP, ok)
+    },
 
     /** The watch's own voice input writes the words; the phone finds the place. */
     speak() {
@@ -334,6 +370,31 @@ Page(
       for (const y of [370, 382, 394]) this.box(322, y, 28, 5, 2, WHITE, menu)
       this.area(0, 0, W, 84, () => this.go('turn'))
     },
+    /** The streets under the route: small ones near you, only the bigger ones when the map shows a kilometre. */
+    town(c, px, a, my) {
+      const s = this.state, k = RINGS[s.zoom] > 200 ? 'far' : 'near', o = s.town[k], kx = Math.cos(rad(P.lat)) * 111320
+      const mx = o ? (P.lng - o.lng) * kx : 1e9, mY = o ? (o.lat - P.lat) * 110540 : 1e9
+      if (Math.hypot(mx, mY) > (k === 'far' ? 700 : 170) && Date.now() - (s.sought[k] || 0) > 5000 && !lost()) { s.sought[k] = Date.now(); this.ask('streets', { k, lat: P.lat, lng: P.lng }) }
+      if (!o) return
+      const t = Date.now(), cos = Math.cos(a) * px, sin = Math.sin(a) * px, level = s.level || 0, X = [], Y = []
+      for (const l of o.s) { // all points first: both passes use them
+        const x = [], y = []
+        for (let i = 1; i < l.length; i += 2) { const u = l[i] - mx, v = l[i + 1] - mY; x.push(Math.round(MID + u * cos + v * sin)); y.push(Math.round(my - u * sin + v * cos)) }
+        X.push(x); Y.push(y)
+      }
+      const pass = (add, color) => o.s.forEach((l, n) => {
+        const r = l[0], wide = Math.round(Math.max(WIDTH[r] * px, 2 + r)), x = X[n], y = Y[n]
+        if ((level > 1 && r < 1) || (level > 2 && r < 2) || (add < 0 && wide < 6)) return
+        c.setPaint({ color: color[r], line_width: wide + add })
+        for (let i = 1; i < x.length; i++) if (Math.max(x[i - 1], x[i]) > -9 && Math.min(x[i - 1], x[i]) < W + 9 && Math.max(y[i - 1], y[i]) > -9 && Math.min(y[i - 1], y[i]) < 295) c.drawLine({ x1: x[i - 1], y1: y[i - 1], x2: x[i], y2: y[i], color: color[r] })
+      })
+      pass(0, EDGES)
+      if (!level) pass(-4, ROADS) // the dark inside of a wide street
+      // a watch that needs too long draws less from now on
+      s.drew = Date.now() - t
+      if (s.drew > 250 && level < 3) s.level = level + 1
+    },
+
     mapLive() {
       const s = this.state, w = s.w, c = w.map, y0 = s.whole ? s.way : null
       this.set(w.dist, lost() ? '—' : P.ds, 50, true, 170); this.set(w.eta, P.eta, 34, true, 200); this.set(w.km, P.km, 24, false, 200)
@@ -349,6 +410,7 @@ Page(
       }
       const cos = Math.cos(a) * px, sin = Math.sin(a) * px, X = (x, y) => Math.round(MID + (x - cx) * cos + (y - cy) * sin), Y = (x, y) => Math.round(my - (x - cx) * sin + (y - cy) * cos)
       const col = lost() ? GONE : colour()
+      if (!s.whole) this.town(c, px, a, my)
       c.setPaint({ color: col, line_width: 9 })
       for (let i = 0; i + 3 < near.length; i += 2) {
         const x1 = X(near[i], near[i + 1]), y1 = Y(near[i], near[i + 1]), x2 = X(near[i + 2], near[i + 3]), y2 = Y(near[i + 2], near[i + 3])

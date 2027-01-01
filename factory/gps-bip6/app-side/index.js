@@ -53,20 +53,34 @@ AppSideService(
     onRun() {},
     onDestroy() { clearTimeout(this.timer); this.dead = true },
 
-    /** The background part's question. The answer waits up to 50 seconds for a trip: known quickly, with one short message a minute. */
+    /** The background part's question. The answer waits up to 50 seconds for a trip: known quickly, with about one short message a minute. */
     onRequest(q, answer) {
+      if (q && q.method === 'did') { this.did = q.params.what; return answer(null, {}) }
       if (!q || q.method !== 'peek') return answer(null, {})
+      this.looks = (this.looks || 0) + 1; this.looked = Date.now()
       const until = Date.now() + 50000, turn = (this.turn = (this.turn || 0) + 1)
       const look = async () => {
         let trip = ''
         try {
           const j = await this.post({ c: 'peek' })
           trip = (j.s === 'yes' && j.trip) || ''
-        } catch (e) {} // Kelali OS is closed on the phone
+          this.saw = trip ? 'trip' : j.s === 'yes' ? 'none' : 'no'
+        } catch (e) { this.saw = 'closed' } // Kelali OS is closed on the phone
         if (trip || this.dead || turn !== this.turn || this.awake() || Date.now() > until) return answer(null, { trip })
-        setTimeout(look, 4000)
+        setTimeout(look, 2000)
       }
       look()
+    },
+
+    /** What works and what does not, for the link screen of the watch. */
+    async report() {
+      const o = { looks: this.looks || 0, ago: this.looked ? Math.round((Date.now() - this.looked) / 1000) : -1, saw: this.saw || '', did: this.did || '' }
+      try {
+        const j = await this.post({ c: 'peek' })
+        // a phone app from before this question answers it like any other
+        o.phone = j.s === 'no' ? (this.state === 'yes' || this.state === '' ? 'ask' : this.state) : 'trip' in j ? 'yes' : 'old'
+      } catch (e) { o.phone = 'closed'; o.err = String((e && e.message) || e).slice(0, 40) }
+      this.tell('state', o)
     },
 
     /** The watch app is open: it says so once a minute, and goodbye when it closes. */
@@ -79,6 +93,7 @@ AppSideService(
 
     onCall(q) {
       if (!q || q.method !== 'cmd') return
+      if (q.params.c === 'state') return this.report()
       if (q.params.c === 'bye') { this.open = 0; return }
       this.open = Date.now()
       if (q.params.c === 'here') return this.ask()
@@ -118,7 +133,7 @@ AppSideService(
         this.at = o.nav && o.lat != null ? o : null
         if (o.nav && o.id !== this.trip) { this.trip = o.id; this.way = null; this.out.push({ c: 'trip' }) }
       }
-      if (n === 'live' || n === 'list' || n === 'msg' || n === 'done' || n === 'ok') this.tell(n, o)
+      if (n === 'streets' || n === 'live' || n === 'list' || n === 'msg' || n === 'done' || n === 'ok') this.tell(n, o)
       if (n === 'live') this.near()
     },
 

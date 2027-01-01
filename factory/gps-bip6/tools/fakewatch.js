@@ -13,6 +13,7 @@ export const launchApp = (o) => window.log.push('launch ' + o.appId)
 export const createKeyboard = (o) => o.onComplete(null, { data: window.spoken })
 export const getLanguage = () => (window.french ? 6 : 2)
 export const localStorage = { getItem: (k) => (k in window.kept ? window.kept[k] : null), setItem: (k, v) => { window.kept[k] = v } }
+export class LocalStorage { constructor(f) { this.f = f } getItem(k) { return localStorage.getItem(this.f + k) } setItem(k, v) { localStorage.setItem(this.f + k, v) } }
 window.kept = { stay: 2 } // check.cjs asks for the background part when it wants it
 export class Vibrator { setMode(o) { this.m = o.mode } start() { window.log.push('buzz ' + this.m) } stop() {} }
 export class Compass { start() {} stop() {} getStatus() { return true } getDirectionAngle() { return 20 } }
