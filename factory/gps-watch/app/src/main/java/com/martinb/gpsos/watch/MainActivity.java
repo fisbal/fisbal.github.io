@@ -45,6 +45,7 @@ public final class MainActivity extends ComponentActivity implements WatchView.H
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         ph.connect(this);
+        wake(getIntent());
         store = getSharedPreferences("kelali", MODE_PRIVATE);
         sensors = getSystemService(SensorManager.class);
         places = getSystemService(LocationManager.class);
@@ -73,6 +74,16 @@ public final class MainActivity extends ComponentActivity implements WatchView.H
         })); } catch (LinkageError ignored) { }
     }
 
+    @Override
+    protected void onNewIntent(Intent i) { super.onNewIntent(i); wake(i); }
+
+    /** Opened by the phone at the start of a trip: the screen lights up too. Only for that moment. */
+    private void wake(Intent i) {
+        if (i == null || !Intent.ACTION_VIEW.equals(i.getAction())) return;
+        setTurnScreenOn(true);
+        ph.main.postDelayed(() -> setTurnScreenOn(false), 5000);
+    }
+
     void ambient(boolean on) {
         view.ambient = on;
         if (on) quiet(); else if (sensing) { sensing = false; sensors(true); }
@@ -84,6 +95,7 @@ public final class MainActivity extends ComponentActivity implements WatchView.H
         super.onStart();
         ph.add(this);
         Alerts.get(this).visible = true;
+        Alerts.get(this).shown();
         ph.ask("hello");
         if (!ph.nav && view.screen == WatchView.Screen.TURN) view.go(WatchView.Screen.START);
         if (ph.nav && view.screen == WatchView.Screen.START) view.go(WatchView.Screen.TURN);

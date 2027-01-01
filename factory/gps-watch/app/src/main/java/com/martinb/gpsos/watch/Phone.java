@@ -96,6 +96,7 @@ final class Phone {
                 case "/k/list": places(j); break;
                 case "/k/msg": msg = j.optString("t"); tell("msg"); break;
                 case "/k/done": done(j); break;
+                case "/k/open": tell("open"); break;
                 default: break;
             }
         } catch (JSONException | RuntimeException ignored) {

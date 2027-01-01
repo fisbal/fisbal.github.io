@@ -1,6 +1,7 @@
 package com.martinb.gpsos.watch;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.Manifest;
@@ -102,6 +103,33 @@ public class WatchTest {
         shot("8-arrived");
         tap(225, 225);
         assertEquals(WatchView.Screen.START, v.screen);
+    }
+
+    private boolean onScreen(int seconds) { for (int i = 0; i < seconds * 5; i++) { if (Alerts.get(app).visible) return true; SystemClock.sleep(200); } return false; }
+
+    private void home() {
+        InstrumentationRegistry.getInstrumentation().getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME);
+        for (int i = 0; i < 50 && Alerts.get(app).visible; i++) SystemClock.sleep(200);
+        assertFalse("the watch face is back", Alerts.get(app).visible);
+    }
+
+    /** A trip begins on the phone while the watch shows its own face. */
+    @Test
+    public void aTripOpensTheApp() throws Exception {
+        home();
+        main(() -> Scenes.live(""));
+        InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand("am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d kelali://trip").close();
+        assertTrue("the phone's link opens the app", onScreen(15));
+        SystemClock.sleep(1500);
+        shot("11-opened-by-the-phone");
+        home();
+        main(() -> Scenes.tell("/k/open", "{}"));
+        SystemClock.sleep(6000);
+        boolean card = false;
+        for (android.service.notification.StatusBarNotification n : app.getSystemService(NotificationManager.class).getActiveNotifications()) card |= n.getId() == 2;
+        shot("12-card");
+        Log.i("KelaliTest", "without the link: card=" + card + " open=" + Alerts.get(app).visible);
+        assertTrue("without the link: a card, or the app itself", card || Alerts.get(app).visible);
     }
 
     @Test

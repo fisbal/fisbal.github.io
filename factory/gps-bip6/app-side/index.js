@@ -2,6 +2,7 @@ import { BaseSideService } from '@zeppos/zml/base-side'
 
 // The part that runs in the Zepp app on the phone, while Kelali OS is open on the watch. Once a second it asks Kelali OS
 // on the same phone (a small server only this phone can reach, ZeppLink.java) what is new, and passes it to the watch.
+// While it is closed on the watch, only its background part asks here, once a minute, if a trip has begun (peek).
 // Nothing goes to the internet. The phone asks its owner for a yes the first time; the key below is what it remembers.
 const PHONE = 'http://127.0.0.1:47130/k'
 
@@ -48,12 +49,39 @@ const flat = (p) => p.reduce((o, w) => (o.push(w[0], w[1]), o), [])
 
 AppSideService(
   BaseSideService({
-    onInit() { this.out = []; this.key = id(); this.fails = 0 },
+    onInit() { this.out = []; this.key = id(); this.fails = 0; this.open = 0 },
     onRun() {},
     onDestroy() { clearTimeout(this.timer); this.dead = true },
 
+    /** The background part's question. The answer waits up to 50 seconds for a trip: known quickly, with one short message a minute. */
+    onRequest(q, answer) {
+      if (!q || q.method !== 'peek') return answer(null, {})
+      const until = Date.now() + 50000, turn = (this.turn = (this.turn || 0) + 1)
+      const look = async () => {
+        let trip = ''
+        try {
+          const j = await this.post({ c: 'peek' })
+          trip = (j.s === 'yes' && j.trip) || ''
+        } catch (e) {} // Kelali OS is closed on the phone
+        if (trip || this.dead || turn !== this.turn || this.awake() || Date.now() > until) return answer(null, { trip })
+        setTimeout(look, 4000)
+      }
+      look()
+    },
+
+    /** The watch app is open: it says so once a minute, and goodbye when it closes. */
+    awake() { return Date.now() - this.open < 150000 },
+
+    async post(o) {
+      const r = await this.fetch({ url: PHONE, method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Kelali': this.key }, body: JSON.stringify(o), timeout: 4000 })
+      return typeof r.body === 'string' ? JSON.parse(r.body) : r.body
+    },
+
     onCall(q) {
       if (!q || q.method !== 'cmd') return
+      if (q.params.c === 'bye') { this.open = 0; return }
+      this.open = Date.now()
+      if (q.params.c === 'here') return this.ask()
       if (q.params.c === 'hello') { this.way = null; this.sent = null; this.state = '' }
       this.out.push(q.params)
       if (this.out.length > 8) this.out.shift()
@@ -63,14 +91,13 @@ AppSideService(
     tell(method, params) { try { const r = this.call({ method, params }); if (r && r.catch) r.catch(() => {}) } catch (e) {} },
 
     async ask() {
-      if (this.busy || this.dead) return
+      if (this.busy || this.dead || !this.awake()) return
       this.busy = true
       clearTimeout(this.timer)
       const c = this.out.shift()
       let wait = 1000
       try {
-        const r = await this.fetch({ url: PHONE, method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Kelali': this.key }, body: JSON.stringify(c || {}), timeout: 4000 })
-        const j = typeof r.body === 'string' ? JSON.parse(r.body) : r.body
+        const j = await this.post(c || {})
         this.fails = 0
         if (j.s !== this.state) { this.state = j.s; if (j.s !== 'yes') this.tell('link', { s: j.s }) }
         if (j.s === 'ask' && c) this.out.unshift(c) // asked again once the owner says yes

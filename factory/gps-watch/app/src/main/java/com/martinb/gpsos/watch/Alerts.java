@@ -19,8 +19,8 @@ import androidx.wear.ongoing.Status;
 
 /** The buzz at each turn and the trip's card, also while the watch shows its own face. */
 final class Alerts implements Phone.Ui {
-    private static final String LIVE = "trip";
-    private static final int ID = 1;
+    private static final String LIVE = "trip", BEGIN = "begin";
+    private static final int ID = 1, OPEN = 2;
     private static Alerts one;
     private final Context app;
     private final NotificationManager nm;
@@ -38,6 +38,9 @@ final class Alerts implements Phone.Ui {
         nm = app.getSystemService(NotificationManager.class);
         boolean fr = Phone.I.fr();
         NotificationChannel ch = new NotificationChannel(LIVE, fr ? "Trajet en cours" : "Trip in progress", NotificationManager.IMPORTANCE_LOW);
+        nm.createNotificationChannel(ch);
+        ch = new NotificationChannel(BEGIN, fr ? "Début d’un trajet" : "Start of a trip", NotificationManager.IMPORTANCE_HIGH);
+        ch.enableVibration(true);
         nm.createNotificationChannel(ch);
     }
 
@@ -64,8 +67,10 @@ final class Alerts implements Phone.Ui {
     @Override
     public void changed(String what) {
         Phone p = Phone.I;
+        if (what.equals("open")) { p.main.removeCallbacks(knock); p.main.postDelayed(knock, 4000); return; }
         if (what.equals("end") || what.equals("arrived")) {
             buzzed = carded = "";
+            shown();
             nm.cancel(ID);
             if (what.equals("arrived")) buzz(new long[]{0, 120, 90, 120, 90, 320});
             return;
@@ -81,6 +86,28 @@ final class Alerts implements Phone.Ui {
         }
         if (!k.equals(carded)) { carded = k; card(p); }
     }
+
+    /** The phone has asked Wear OS to open the app (kelali://trip). Still not on the screen after 4 seconds: a card with a buzz, one tap opens it. */
+    private final Runnable knock = this::knock;
+
+    @SuppressLint("MissingPermission")
+    private void knock() {
+        if (visible || Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
+        PendingIntent open = PendingIntent.getActivity(app, 0, new Intent(app, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        nm.notify(OPEN, new NotificationCompat.Builder(app, BEGIN)
+                .setSmallIcon(R.drawable.ic_arrow)
+                .setContentTitle(Phone.I.l("Your trip has started", "Votre trajet commence"))
+                .setContentText(Phone.I.l("Tap to see it here", "Touchez pour le voir ici"))
+                .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .setFullScreenIntent(open, true) // screen off: Android opens the app itself
+                .build());
+    }
+
+    /** The app is on the screen, or the trip is over: no card needed. */
+    void shown() { Phone.I.main.removeCallbacks(knock); nm.cancel(OPEN); }
 
     private void buzz(long[] t) {
         Vibrator v = app.getSystemService(Vibrator.class);

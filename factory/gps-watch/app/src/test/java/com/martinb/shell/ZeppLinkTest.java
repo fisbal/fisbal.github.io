@@ -49,6 +49,46 @@ public class ZeppLinkTest {
 
     private static void tap(int button) { ShadowAlertDialog.getLatestAlertDialog().getButton(button).performClick(); idle(); }
 
+    /** The watch app is closed: its background part hears of a trip that begins, and only once the watch has not shown it yet. */
+    @Test
+    public void aTripOpensTheWatch() throws Exception {
+        Activity a = Robolectric.buildActivity(Activity.class).setup().get();
+        List<String> got = Collections.synchronizedList(new ArrayList<>());
+        ZeppLink z = new ZeppLink(a, got::add);
+        Thread.sleep(400);
+        String peek = "{\"c\":\"peek\"}";
+        z.trip("abc");
+        assertTrue("an unknown watch learns nothing", ask("POST", HOST + ONE, peek).endsWith("{\"s\":\"no\"}"));
+        assertNull("and asks nothing", ShadowAlertDialog.getLatestAlertDialog());
+        a.getSharedPreferences("zepp-watch", 0).edit().putBoolean("a".repeat(32), true).apply();
+        assertTrue(ask("POST", HOST + ONE, peek).endsWith("{\"s\":\"yes\",\"trip\":\"abc\"}"));
+        assertFalse("looking is not being open", z.ready());
+        assertTrue("still not open: told again", ask("POST", HOST + ONE, peek).contains("\"abc\""));
+        ask("POST", HOST + ONE, "{\"c\":\"hello\"}");
+        assertTrue("the watch shows it now", ask("POST", HOST + ONE, peek).contains("\"trip\":\"\""));
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(20));
+        assertTrue("closed by hand during the trip: stays closed", ask("POST", HOST + ONE, peek).contains("\"trip\":\"\""));
+        z.trip("");
+        assertTrue(ask("POST", HOST + ONE, peek).contains("\"trip\":\"\""));
+        z.trip("def");
+        assertTrue("the next trip", ask("POST", HOST + ONE, peek).contains("\"def\""));
+        assertEquals("[{\"c\":\"hello\"}]", got.toString());
+        z.close();
+        Thread.sleep(200);
+    }
+
+    /** The message Google's RemoteActivityHelper 1.1.0 would send. */
+    @Test
+    public void theLinkForAGalaxyWatch() {
+        android.content.Intent i = WearLink.remote("node1", "com.samsung.android.app.watchmanager");
+        assertEquals("com.google.android.wearable.intent.action.REMOTE_INTENT", i.getAction());
+        assertEquals("com.samsung.android.app.watchmanager", i.getPackage());
+        assertEquals("node1", i.getStringExtra("com.google.android.wearable.intent.extra.NODE_ID"));
+        android.content.Intent t = i.getParcelableExtra("com.google.android.wearable.intent.extra.INTENT");
+        assertEquals("kelali://trip", t.getDataString());
+        assertTrue(t.hasCategory(android.content.Intent.CATEGORY_BROWSABLE));
+    }
+
     @Test
     public void onlyTheAllowedWatch() throws Exception {
         Activity a = Robolectric.buildActivity(Activity.class).setup().get();

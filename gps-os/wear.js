@@ -33,7 +33,13 @@ function live(force) {
   T.last = s; T.at = now; send('live', o);
 }
 function here() { const p = S.pos; return p ? { lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6), h: Math.round(S.heading ?? p.hdg ?? 0), kmh: Math.round((p.spd || 0) * 3.6) } : {}; }
-setInterval(() => { try { if (B.ready()) live(); } catch {} }, 1000);
+// a trip that begins opens the app on the watch by itself; a watch that is closed can't say ready, so this is told every time
+let told = '';
+function begin() {
+  const id = S.nav && S.route?.steps?.length ? told || Date.now().toString(36) : '';
+  if (id !== told) { told = id; B.trip?.(id); }
+}
+setInterval(() => { try { begin(); } catch {} try { if (B.ready()) live(); } catch {} }, 1000);
 
 /* The line, with the points a watch can't show left out (within 2 m; more on a very long trip), as an encoded polyline. */
 function thin(c, tol) {

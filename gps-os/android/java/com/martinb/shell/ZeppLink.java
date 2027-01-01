@@ -25,6 +25,7 @@ import java.util.function.Consumer;
 /**
  * Kelali OS only: the line to its app on an Amazfit watch (factory/gps-bip6). That app's phone half runs inside the Zepp app
  * on this same phone and can only speak HTTP, so it asks here, once a second while the watch app is open.
+ * While it is closed, the watch's background part only asks if a trip has begun, and opens the app then.
  *
  * Who can reach it: programs on this phone only (the address is 127.0.0.1). None of them learns anything before the owner
  * has tapped Yes for its key. A web page can't ask at all: the X-Kelali header makes the browser ask first, and that is refused.
@@ -42,6 +43,7 @@ final class ZeppLink {
     private volatile long seen = -60000;
     private volatile boolean asking;
     private String refused = "";
+    private volatile String trip = "", shown = "";
 
     /** `ask` gets what the watch wants, as JSON. */
     ZeppLink(Activity act, Consumer<String> ask) {
@@ -53,6 +55,9 @@ final class ZeppLink {
 
     /** A watch that was allowed has asked in the last 10 seconds. */
     boolean ready() { return SystemClock.elapsedRealtime() - seen < 10000; }
+
+    /** The trip that runs now, "" when none. The watch's small background part looks at it and opens the app (q "peek" below). */
+    void trip(String id) { trip = id; }
 
     void put(String path, String json) {
         if (!ready()) return;
@@ -106,14 +111,20 @@ final class ZeppLink {
         if (!first.startsWith("POST /k ") || !host.equals("127.0.0.1:" + PORT) || !key.matches("[a-z0-9]{32}") || size < 0 || size > 4000) { reply(c, "403 Forbidden", "{}"); return; }
         byte[] b = new byte[size];
         for (int at = 0; at < size; ) { int n = in.read(b, at, size - at); if (n < 0) return; at += n; }
+        JSONObject q;
+        try { q = new JSONObject(new String(b, StandardCharsets.UTF_8)); } catch (JSONException e) { q = new JSONObject(); }
+        if (q.optString("c").equals("peek")) { // never a question to the owner, never a sign that the watch app is open
+            boolean yes = keys.getBoolean(key, false);
+            if (ready()) shown = trip; // the watch already shows this trip: closed by hand, it stays closed
+            reply(c, "200 OK", yes ? "{\"s\":\"yes\",\"trip\":\"" + (trip.equals(shown) ? "" : trip) + "\"}" : "{\"s\":\"no\"}");
+            return;
+        }
         if (!keys.getBoolean(key, false)) { reply(c, "200 OK", "{\"s\":\"" + permission(key) + "\"}"); return; }
         boolean back = !ready();
         seen = SystemClock.elapsedRealtime();
+        shown = trip;
         if (back) synchronized (queue) { queue.clear(); live = null; }
-        try {
-            JSONObject q = new JSONObject(new String(b, StandardCharsets.UTF_8));
-            if (q.has("c")) ask.accept(q.toString());
-        } catch (JSONException ignored) { }
+        if (q.has("c")) ask.accept(q.toString());
         StringBuilder o = new StringBuilder("{\"s\":\"yes\",\"m\":[");
         synchronized (queue) {
             String comma = "";
