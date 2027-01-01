@@ -1,7 +1,7 @@
 /* Kelali OS · the app on your watch
    Talks to the Wear OS app (factory/gps-watch) through the Android shell's MBWear bridge: the next turn once a second,
    the line of the route, the map pieces around you (from the maps saved on the phone), and what the watch asks:
-   home, work, places nearby, a place said out loud, sound, end. Without the bridge or a watch this file does nothing. */
+   home, work, places nearby, a place said out loud (hear.js), sound, end. Without the bridge or a watch this file does nothing. */
 (() => {
 const S = window.gpsS, B = window.MBWear, map = window.gpsMap; if (!S || !B) return;
 const $ = id => document.getElementById(id), L = (en, fr) => gpsL(en, fr);
@@ -18,13 +18,13 @@ const T = { id: 0, geo: null, was: false, last: '', at: 0, from: 0, gone: 0, p: 
 function live(force) {
   const nav = !!(S.nav && S.route?.steps?.length);
   if (nav && !T.was) { T.from = Date.now(); T.gone = 0; T.p = null; }
-  if (!nav) { if (T.was) { T.was = false; T.last = ''; T.geo = null; send('done', {}); } if (force) send('live', { nav: false, lang: lang(), ...here() }); return; }
+  if (!nav) { if (T.was) { T.was = false; T.last = ''; T.geo = null; send('done', {}); } if (force) send('live', { nav: false, lang: lang(), ear: !!window.gpsHear?.state.ready, ...here() }); return; }
   T.was = true;
   if (S.route.geometry !== T.geo) { T.geo = S.route.geometry; T.id = Date.now().toString(36); }
   if (S.pos && !S.pos.est) { const q = [S.pos.lng, S.pos.lat]; if (!T.p) T.p = q; else { const d = dist(T.p, q); if (d > 8) { T.gone += d; T.p = q; } } }
   const r = S.route, i = Math.min(S.stepIdx ?? 1, r.steps.length - 1), st = r.steps[i], prev = r.steps[i - 1], nx = r.steps[i + 1], m = st.maneuver || {};
   const d = Math.round(window.gpsToTurn?.(r, i) ?? 0);
-  const o = { nav: true, lang: lang(), mode: S.mode, snd: !!S.voice, ...here(), id: T.id, i, t: m.type || '', m: m.modifier || '', ds: txt('hudDist'), d, leg: Math.round(prev?.distance || 0),
+  const o = { nav: true, lang: lang(), ear: !!window.gpsHear?.state.ready, mode: S.mode, snd: !!S.voice, ...here(), id: T.id, i, t: m.type || '', m: m.modifier || '', ds: txt('hudDist'), d, leg: Math.round(prev?.distance || 0),
     r: txt('hudRoad') === L('Start', 'Départ') ? '' : txt('hudRoad'), tw: txt('hudToward'), eta: txt('hudArr'), km: txt('hudKm') && txt('hudKm') + ' km' };
   if (S.toStep?.secs != null) o.s = Math.round(S.toStep.secs);
   if (nx && st.distance < 400) { o.nm = nx.maneuver?.type === 'arrive' ? 'arrive' : nx.maneuver?.modifier || 'straight'; o.nd = fmt(st.distance); }
@@ -198,9 +198,17 @@ async function spoken(q) {
   } catch { l = l.concat((await window.gpsOffline?.search(q, c).catch(() => []) || []).map(r => ({ name: r.name, town: String(r.addr || '').split(',')[0], lng: r.lng, lat: r.lat }))); }
   if (my === asked) offer(q, l);
 }
+/* A place said to the watch: 'mic' = the button was touched (the phone gets ready), 'ear' = the recorded voice, mu-law in base64. */
+async function heard(a) {
+  const my = ++asked, me = await place(); if (!me) return say(L('Turn on location on your phone', 'Activez la position sur votre téléphone'));
+  const b = atob(a), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  const l = await window.gpsHear.hear(u, me); if (my !== asked) return;
+  if (!l?.length) return say(L('I did not hear a place', 'Je n’ai pas entendu de lieu'));
+  offer(l[0].name, l.map(f => ({ name: f.name, kind: f.kind, town: f.l === 'transportation_name' ? L('Street', 'Rue') : f.l === 'place' ? L('Place', 'Lieu') : '', lng: f.lng, lat: f.lat })));
+}
 window.__mbWear = j => {
   const c = j?.c;
-  if (c === 'hello') return live(true);
+  if (c === 'hello') { if (j.ear) window.gpsHear?.get(); return live(true); }
   if (c === 'trip') return trip();
   if (c === 'tile') return tile(+j.x, +j.y);
   if (c === 'streets') return streets(j).catch(e => console.warn('watch streets', e));
@@ -212,6 +220,8 @@ window.__mbWear = j => {
   const oops = () => say(L('That did not work. Try again.', 'Cela n’a pas marché. Réessayez.'));
   if (c === 'home' || c === 'work') return Promise.resolve(own(c)).catch(oops);
   if (c === 'near') return near().catch(oops);
+  if (c === 'mic') return window.gpsHear?.warm(S.pos && [S.pos.lng, S.pos.lat]).catch(e => console.warn('watch mic', e));
+  if (c === 'ear') return heard(j.a).catch(e => { console.warn('watch ear', e); oops(); });
   if (c === 'say') return spoken(j.q).catch(oops);
   if (c === 'go' && found[j.i]) return go(found[j.i]).catch(oops);
 };

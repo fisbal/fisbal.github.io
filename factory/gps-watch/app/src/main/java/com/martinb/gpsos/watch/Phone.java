@@ -24,7 +24,7 @@ import java.util.Locale;
  *   /k/trip  the line of the route (when it changes, or when the watch asks)
  *   /k/list  places to choose from   /k/msg  one sentence   /k/done  the trip has ended
  *   /k/tile/x/y/i/n/r  piece i of n of a zoom 14 map tile (gzip), from the phone's saved maps
- * The watch sends /k/cmd only.
+ * The watch sends /k/cmd, and /k/ear: one spoken sentence, recorded by Ear.java.
  */
 final class Phone {
     interface Ui { void changed(String what); }
@@ -48,7 +48,7 @@ final class Phone {
     String mode = "foot", type = "", mod = "", dist = "", road = "", toward = "", eta = "", km = "", thenMod = "", thenDist = "", tid = "", phrase = "";
     double metres, leg, secs = -1, kmh = -1, lat = Double.NaN, lng, heading;
     int step = -1;
-    boolean sound = true, weak;
+    boolean sound = true, weak, ear; // ear: this phone can find a spoken place by itself (gps-os/hear.js)
     String lang = Locale.getDefault().getLanguage();
     long liveAt, heardAt;
     // its line, as Mercator numbers 0..1
@@ -112,6 +112,7 @@ final class Phone {
         lang = j.optString("lang", lang);
         mode = j.optString("mode", mode);
         sound = j.optBoolean("snd", true);
+        ear = j.optBoolean("ear", ear && nav);
         if (!Double.isNaN(j.optDouble("lat"))) { lat = j.optDouble("lat"); lng = j.optDouble("lng"); }
         heading = j.optDouble("h", heading);
         kmh = j.optDouble("kmh", -1);
@@ -184,6 +185,8 @@ final class Phone {
         byte[] b = j.toString().getBytes(StandardCharsets.UTF_8);
         if (out != null) out.send("/k/cmd", b);
     }
+
+    void voice(byte[] sound) { if (out != null) out.send("/k/ear", sound); }
 
     /** The real way out: the phone that has the app, and if Google's link can't name it, any phone in reach. */
     void connect(Context c) {

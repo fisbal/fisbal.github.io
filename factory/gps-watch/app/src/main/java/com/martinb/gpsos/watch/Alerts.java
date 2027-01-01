@@ -107,7 +107,7 @@ final class Alerts implements Phone.Ui {
         PendingIntent open = PendingIntent.getActivity(app, 0, new Intent(app, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         nm.notify(OPEN, new NotificationCompat.Builder(app, BEGIN)
                 .setSmallIcon(R.drawable.ic_logo)
-                .setContentTitle(Phone.I.l("Your trip has started", "Votre trajet commence"))
+                .setContentTitle(Phone.I.nav ? Phone.I.l("Your trip has started", "Votre trajet commence") : Phone.I.l("Kelali OS is open on your phone", "Kelali OS est ouvert sur votre téléphone"))
                 .setContentText(Phone.I.l("Tap to see it here", "Touchez pour le voir ici"))
                 .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
                 .setColor(0xffd9a941) // the gold of the logo
