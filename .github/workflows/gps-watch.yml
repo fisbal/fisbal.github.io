@@ -51,7 +51,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Build
         working-directory: factory/gps-watch
-        run: gradle assembleDebug assembleDebugAndroidTest --no-daemon
+        run: gradle assembleDebug assembleDebugAndroidTest --no-daemon && pip install --quiet pillow
       - name: Use it on a virtual round watch
         uses: reactivecircus/android-emulator-runner@v2
         with:

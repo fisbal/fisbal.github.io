@@ -56,7 +56,9 @@ public class WatchTest {
         e.recycle();
     }
 
-    private void tap(float x, float y) { long t = SystemClock.uptimeMillis(); finger(MotionEvent.ACTION_DOWN, t, x, y); SystemClock.sleep(60); finger(MotionEvent.ACTION_UP, t, x, y); SystemClock.sleep(700); }
+    private void tap(float x, float y) { long t = SystemClock.uptimeMillis(); finger(MotionEvent.ACTION_DOWN, t, x, y); SystemClock.sleep(60); finger(MotionEvent.ACTION_UP, t, x, y); SystemClock.sleep(700); note("tap " + x + "," + y); }
+
+    private void note(String what) { Log.i("KelaliTest", what + " -> " + v.screen + " ambient=" + v.ambient + " focus=" + v.hasWindowFocus() + " size=" + v.getWidth() + "x" + v.getHeight() + " shown=" + v.isShown()); }
 
     private void swipe() { long t = SystemClock.uptimeMillis(); finger(MotionEvent.ACTION_DOWN, t, 80, 225); for (int x = 120; x < 360; x += 40) { SystemClock.sleep(16); finger(MotionEvent.ACTION_MOVE, t, x, 228); } finger(MotionEvent.ACTION_UP, t, 360, 228); SystemClock.sleep(700); }
 
@@ -75,6 +77,7 @@ public class WatchTest {
         shot("2-turn");
         assertTrue("the trip's card", app.getSystemService(NotificationManager.class).getActiveNotifications().length > 0);
         tap(225, 200);
+        if (v.screen != WatchView.Screen.MAP) shot("90-first-tap"); // what was in the way?
         assertEquals(WatchView.Screen.MAP, v.screen);
         for (int i = 0; i < 8; i++) { main(() -> Scenes.live("")); SystemClock.sleep(500); }
         shot("3-map");
