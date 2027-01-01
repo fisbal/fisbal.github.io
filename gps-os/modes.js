@@ -122,7 +122,7 @@ if (map.isStyleLoaded?.()) ensureLayers(); else map.once('load', ensureLayers);
 function setData(fc) {
   data = fc; ensureLayers(); map.getSource('gpsos-trip')?.setData(fc);
   // while a trip is shown, hide the plain route line and its asphalt band
-  for (const id of ['route-line', 'route-casing', 'route-glow', 'route-flow', 'drv-route-asphalt']) if (map.getLayer(id)) try { map.setLayoutProperty(id, 'visibility', fc.features.length ? 'none' : 'visible'); } catch {}
+  for (const id of ['route-line', 'route-casing', 'route-glow', 'route-flash', 'route-flow', 'drv-route-asphalt']) if (map.getLayer(id)) try { map.setLayoutProperty(id, 'visibility', fc.features.length ? 'none' : 'visible'); } catch {}
 }
 const F = (k, coords, p = {}) => ({ type: 'Feature', properties: { k, ...p }, geometry: Array.isArray(coords[0]) ? { type: 'LineString', coordinates: coords } : { type: 'Point', coordinates: coords } });
 

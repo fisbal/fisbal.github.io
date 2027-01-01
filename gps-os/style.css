@@ -924,3 +924,6 @@ body.flyShow>*:not(#map):not(#flyShow):not(script):not(style){visibility:hidden!
 body.flyShow .maplibregl-marker{visibility:hidden!important}
 details.pkNote summary{cursor:pointer;list-style:none;padding:3px 0}details.pkNote summary::-webkit-details-marker{display:none}details.pkNote[open] summary u{display:none}details.pkNote ul{margin:6px 0;padding-left:18px}details.pkNote li{margin:4px 0}
 .pkRules a{color:light-dark(#0a5cff,#7db4ff);font-weight:700}
+
+/* turns seen from far (turnview.js): on an upright phone the junction picture steps aside so the road ahead shows, and comes back at the turn */
+@media (max-width:759px) and (orientation:portrait){body.turnFar #hudJV{display:none}}
