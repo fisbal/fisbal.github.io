@@ -39,6 +39,9 @@ public class WatchTest {
         Scenes.phone();
         s = ActivityScenario.launch(MainActivity.class);
         s.onActivity(a -> v = a.view);
+        // just after starting, Wear OS can still hold a screen of its own over the app: it would swallow the first tap
+        for (int i = 0; i < 300 && !v.hasWindowFocus(); i++) SystemClock.sleep(200);
+        assertTrue("the app can be touched", v.hasWindowFocus());
         SystemClock.sleep(1500);
     }
 
