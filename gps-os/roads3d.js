@@ -342,7 +342,7 @@ function ENGINE() {
       if (s.runs) { const c0 = new Float64Array(n), half = new Float64Array(n); // c0: where the middle line lies among the lanes, half: half of a centre turn lane
         for (const r of s.runs) { const q = r.sp; if (q.odd || q.single || q.one) continue; for (let i = r.i0; i <= r.i1; i++) { half[i] = q.m * q.lw / 2; c0[i] = q.W / 2 - q.b * q.lw - half[i]; } }
         const O = soft(c0.map((v, i) => m[i] + v + (pm[i] - v) * pk[i]), 6).map((v, i) => v - M[i]), /* the line itself is smoothed, not its distance from an edge that jumps */ C = soft(c0, 10), K = soft(half, 10); s.off = O.map((v, i) => v - C[i]); const r0 = s.ramp4 ? s.ramp4(c0) : c0, r1 = s.ramp4 ? soft(s.ramp4(half), 10) : K, Q = s.ramp4 ? soft(r0.map((v, i) => m[i] + v + (pm[i] - v) * pk[i]), 6).map((v, i) => v - M[i]) : O; s.mid = Q.map((v, i) => v + r1[i]); s.mid2 = Q.map((v, i) => v - r1[i]); }
-      s.hw = Math.min(...H); s.w = s.hw * 2; s.ex = Array.from(H, v => v - s.hw); s.away = [l[0], l[n - 1]]; s.s = s.sm = along(l, M, 0, n - 1, 3); s.bb = bbox(s.s); s.real = true; }
+      s.hw = Math.min(...H); s.w = s.hw * 2; s.ex = Array.from(H, v => v - s.hw); s.away = [l[0], l[n - 1]]; s.s = s.sm = along(l, M, 0, n - 1, 3); s.bb = bbox(s.s); s.real = true; s.aside = M.some(v => Math.abs(v) > 2.5); }
   }
   /* Where a street goes on as another stretch (another number of lanes, or it splits into its two directions) both kerbs go on
      without a step: the measured side stays, the other one comes over to it little by little. */
@@ -1233,7 +1233,7 @@ function ENGINE() {
     if (M.length && GREEN.length) { const lawn = M.filter(r => C.Clipper.Area(r) > 0 && inter(offClosed([r], 0.6), GREEN).reduce((t, q) => t + C.Clipper.Area(q), 0) > 3 * SC * SC && !(ISL.length && inter([r], ISL).length));
       if (lawn.length) { const g = inter(lawn, M); MG = MG.length ? union(MG.concat(g)) : g; M = diff(M, g); } }
     if (big.length) {
-      const strip = m => union([].concat(...big.map(s => offOpen([P(s.pts)], Math.max(s.hw, halfW(s.cls, s.one, s.ramp)) + m)))), wide = strip(6.5);
+      const strip = (m, both = true) => union([].concat(...big.map(s => offOpen(!s.aside ? [P(s.pts)] : both ? [P(s.s), P(s.pts)] : [P(s.s)], Math.max(s.hw, halfW(s.cls, s.one, s.ramp)) + m)))), wide = strip(6.5); // aside: the real road lies metres beside the map's line, and its shoulder goes with it
       let g = wide; if (GREEN.length) g = union(g.concat(inter(offClosed(offClosed(wide.concat(inter(GREEN, strip(22))), 5), -5), strip(14))));
       g = union(g.concat(offClosed(offClosed(wide, 7), -7))); // the ground between the two directions, and inside the loops of an exit
       // small pieces of land shut in between a highway and its ramps are grass as well (only when the highway runs along most of the edge)
@@ -1242,7 +1242,7 @@ function ENGINE() {
           if (big.some(s => p[0] > s.bb[0] - 20 && p[0] < s.bb[2] + 20 && p[1] > s.bb[1] - 20 && p[1] < s.bb[3] + 20 && s.s.some((c, ci) => ci % 4 === 0 && Math.hypot(c[0] - p[0], c[1] - p[1]) < s.hw + 10))) near0++; } }
         return near0 / n > 0.6; })()); if (shut.length) g = union(g.concat(shut.map(ccw)));
       const rest = S.filter(s => s.rank > 0), off = union([].concat(offClosed(SA, 0.05), ...rest.map(s => offOpen([P(s.pts)], s.hw + 1.3)), UNDER, WET, ...(msg.walks || []).map(l => offOpen([P(l.map(q => toM(q[0], q[1])))], 1.2)), ...(col.rg || []).map(r => offOpen([P([r.a, r.b])], 2.4)), RIVER));
-      GRAVEL = inter(diff(strip(1.7), off), disc); VERGE = inter(diff(g, union(off.concat(GRAVEL))), disc); MASK = diff(MASK, union(VERGE.concat(GRAVEL)));
+      GRAVEL = inter(diff(strip(1.7, false), off), disc); VERGE = inter(diff(g, union(off.concat(GRAVEL))), disc); MASK = diff(MASK, union(VERGE.concat(GRAVEL)));
     }
     // slivers thinner than 10 cm go, and rings that touch themselves come apart: the map filled one of those with a big pale triangle
     const clean = m => m.length ? offClosed(offClosed(m, -0.05), 0.04) : m;

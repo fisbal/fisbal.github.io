@@ -59,4 +59,4 @@ if __name__ == '__main__':
     NO = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'turns_no.json'))) # looked at from above: parking lots, yards, fields
     r = [q for q in r if not any(math.hypot((q[0] - z[0]) * 76000, (q[1] - z[1]) * 111000) < 6 for z in NO)]
     json.dump([q[:4] for q in r], open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f'../../gps-os/world/city/{NAME}.turns.json'), 'w'), separators=(',', ':'))
-    print(len(E), 'dead ends,', len(r), 'with a turning circle,', sum(q[3] > 0 for q in r), 'with an island; radius', np.percentile([q[2] for q in r], (5, 25, 50, 75, 95)))
+    print(len(E), 'dead ends,', len(r), 'with a turning circle,', sum(q[3] > 0 for q in r), 'with an island; radius', np.percentile([q[2] for q in r], (5, 25, 50, 75, 95)) if r else '')

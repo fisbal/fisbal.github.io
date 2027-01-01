@@ -16,8 +16,9 @@ def one(i): # light inside, light of the ring around it, width, part with paint,
     return i, float(np.median(A)), float(np.median(O)), 2 * p.area / p.length, float((A > 1.8 * np.median(A)).mean()), float((v[a] == 0).mean()), *p.centroid.coords[0], float(np.quantile(v[r & (v > 0)], .45)) if (r & (v > 0)).sum() > 7 else 0
 def part(k): kerbs_lines.start(f'{out}/{name}-kerbs'); return [one(i) for i in range(k * len(Q) // 48, (k + 1) * len(Q) // 48)]
 if __name__ == '__main__':
+    if not Q: print('no strips'); sys.exit()
     with ProcessPoolExecutor(4) as ex: R = np.array([r for p in ex.map(part, range(48)) for r in p], float)
-    pickle.dump(R, open(f'{out}/{name}-isles.look', 'wb')); K = R[R[:, 1] > 0]; street = np.median(K[:, 2][cKDTree(K[:, 6:8]).query(K[:, 6:8], 40)[1]], 1); x = K[:, 1] / street; w = K[:, 3]
+    pickle.dump(R, open(f'{out}/{name}-isles.look', 'wb')); K = R[R[:, 1] > 0]; street = np.median(K[:, 2][cKDTree(K[:, 6:8]).query(K[:, 6:8], min(40, len(K)))[1]], 1); x = K[:, 1] / street; w = K[:, 3]
     from kerbs_isles import SURVEY
     bad = SURVEY.get(name, (False,))[0] & (K[:, 4] >= .1) & ((K[:, 1] < 2.4 * K[:, 2]) | (w > 8)) & (w > 1.5) & ((x < 1.75) & (K[:, 5] < .35) | (w > 8)); piece = ~bad & (w > .9) & (K[:, 8] > street + .55 * (K[:, 1] - street)) & (x > 1.3); drop = {int(i) for i in K[bad | piece, 0]}
     json.dump([q for i, q in enumerate(Q) if i not in drop], open(F, 'w'), separators=(',', ':')); print(len(Q), 'strips,', len(drop), 'gone:', int(bad.sum()), 'only paint,', int(piece.sum()), 'a piece of a wider green place')

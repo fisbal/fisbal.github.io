@@ -10,7 +10,7 @@ import collections, glob, gzip, json, math, os, pickle, struct, sys, time, numpy
 from pyproj import Transformer
 from scipy import ndimage as ni, signal
 from trees import merc
-import kerbs_lines, line_kind
+import kerbs_lines, kerbs_aside, line_kind
 CLS = {'motorway': 0, 'trunk': 1, 'primary': 2, 'secondary': 3, 'tertiary': 4}
 def lanes(T): # the lane counts, from lanes.pack: one-way streets, or all
     b = gzip.decompress(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../gps-os/world/lanes.pack'), 'rb').read()); n, = struct.unpack_from('<I', b, 4); o = 8 + n * 12; G, N = [], []; p = 0
@@ -221,6 +221,7 @@ if __name__ == '__main__':
         order = sorted(res, key=lambda i: (res[i][0][0, 0] // 1000, res[i][0][0, 1] // 1000)); g = 0
         for i, L, R, far, k in kerbs_lines.grown([(i, *res[i][:3], res[i][4]) for i in order if not res[i][3].any()], f'{out}/{name}-kerbs'): res[i] = res[i][0], L, R, res[i][3], far; g += k
         print(g, 'places where the usual width was right'); neck(res); share(res, C, LN); neck(res); meet(res, G, C); houses(res, FL, out, name, T); pickle.dump(res, open(half, 'wb'))
+    kerbs_aside.put(res, G, C, tree, T, f'{out}/{name}-kerbs') # where the map's line lies metres beside the street
     J = []
     ONE = oneway(out, name, s); add = []
     for ch in chains(res, G, C, ONE): # a whole street at once, so that its middle line runs on from piece to piece

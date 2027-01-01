@@ -46,7 +46,9 @@ def run(G, C, one, folder, box=None): # one(line, metres along it)
         if O[x] and O[y]: J += zone(G[x], G[y])
     J.sort(key=lambda j: (j[0].bounds[0] // 1000, j[0].bounds[1] // 1000))
     with ProcessPoolExecutor(4, initializer=kerbs_lines.start, initargs=(folder,)) as ex: R = [r for q in ex.map(look, J, chunksize=8) for r in q]
-    print(len(J), 'stretches of divided street,', len(R), 'middle strips seen'); g = np.array([q for q, _ in R]); s = np.array([q for _, q in R]); u = [q for q in shapely.get_parts(shapely.union_all(g).buffer(.5).buffer(-.5)) if q.geom_type == 'Polygon']; t = shapely.STRtree(g)
+    print(len(J), 'stretches of divided street,', len(R), 'middle strips seen')
+    if not R: return []
+    g = np.array([q for q, _ in R]); s = np.array([q for _, q in R]); u = [q for q in shapely.get_parts(shapely.union_all(g).buffer(.5).buffer(-.5)) if q.geom_type == 'Polygon']; t = shapely.STRtree(g)
     return [(shapely.simplify(shapely.Polygon(q.exterior), .15), float(np.max(s[t.query(q, predicate='intersects')]))) for q in u]
 def save(R, T, f, keep=None): # brighter than GRASS times the asphalt = grass, below = concrete (looked at from above, 20 places of every brightness); a very thin one is concrete
     if keep: pickle.dump([(T.transform(*q.representative_point().coords[0], direction='INVERSE'), l, 2 * q.area / q.length, q.area) for q, l in R], open(keep, 'wb'))
