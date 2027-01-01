@@ -1,0 +1,26 @@
+name: VirusFix account server check
+
+# Reads one fixed row of the VirusFix account server every four hours, with the public key and nobody's data. A failure here means
+# that sign-in and email warnings are down. Supabase pauses a free project with little database activity; a few requests a day
+# are usually enough, without a guarantee: https://supabase.com/docs/guides/platform/free-project-pausing
+
+on:
+  schedule:
+    - cron: "47 1/4 * * *"
+  workflow_dispatch:
+  pull_request: # the sign-in only: a new table is not on the server yet
+    paths: [virusfix/server/**, virusfix/account-config.js, .github/workflows/virusfix-awake.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node virusfix/server/awake.mjs ${{ github.event_name == 'pull_request' && '--sign-in-only' || '' }}

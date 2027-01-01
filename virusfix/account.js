@@ -13,7 +13,7 @@ window.VFAccount = (() => {
   const get = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (_) { return d; } }, put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
   const fr = () => document.documentElement.lang === "fr", t = (en, f) => (fr() ? f : en), esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
   let S = ready ? get(KEY, null) : null; // { email, access, refresh, until, on, lost, device }
-  let el = null, step = "in", mailTo = "", msg = "", bad = false, busy = false;
+  let el = null, step = "in", mailTo = "", msg = "", bad = false, busy = false, down = false; // down: this device is online, the server does not answer (stopped or paused)
   const save = () => put(KEY, S);
 
   /* ------------------------------ the server ------------------------------ */
@@ -40,8 +40,14 @@ window.VFAccount = (() => {
   const lang = () => (fr() ? "fr" : "en"), zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (_) { return ""; } };
   async function ask(op, more, tok) {
     const send = (k) => http("/functions/v1/account", { op, lang: lang(), zone: zone(), device: S && S.device, ...more }, k);
-    const k = tok || (await token()); if (!k) return { status: S && S.lost ? 401 : 0, ok: false, d: {} };
+    const k = tok || (await token()); if (!k) return reach({ status: S && S.lost ? 401 : 0, ok: false, d: {} });
     let r = await send(k); if (r.status === 401 && !tok) { const n = await token(true); if (n) r = await send(n); }
+    return reach(r);
+  }
+  /** Says it on the screen when the server stops answering, and when it is back: "full protection" must stay true. */
+  function reach(r) {
+    const d = r.status ? r.status >= 500 && r.d.error !== "mail" : navigator.onLine !== false;
+    if (d !== down) { down = d; for (const e of document.querySelectorAll(".acc-card")) e.outerHTML = card(); if (mode() === "home" && !busy && !(el && el.contains(document.activeElement))) paint(); }
     return r;
   }
 
@@ -67,6 +73,7 @@ window.VFAccount = (() => {
   }
 
   /* ------------------------------ words ------------------------------ */
+  const DOWN = () => t("The VirusFix server is not answering, so email warnings cannot leave. They wait on this device for up to 7 days. Everything else keeps protecting it.", "Le serveur VirusFix ne répond pas, donc les avertissements par courriel ne peuvent pas partir. Ils attendent sur cet appareil jusqu'à 7 jours. Tout le reste continue de le protéger.");
   const OFFLINE = () => t("No connection to the VirusFix server. Try again in a moment.", "Pas de connexion au serveur VirusFix. Réessaie dans un instant.");
   function why(r) {
     const c = r.d.error_code || r.d.code || r.d.error || "";
@@ -97,7 +104,7 @@ window.VFAccount = (() => {
     code: () => form(t("Confirm", "Confirmer"), t("Check your email", "Regarde tes courriels"), t(`If ${esc(mailTo)} is new here, a code is on its way. Look in the spam folder too. No code? You may already have an account.`, `Si ${esc(mailTo)} est nouvelle ici, un code est en route. Regarde aussi dans les indésirables. Pas de code ? Tu as peut-être déjà un compte.`), code(), `<button type="button" class="sm" data-acc="resend">${t("Send a new code", "Renvoyer un code")}</button>` + link("in", t("Sign in", "Me connecter"))),
     forgot: () => form(t("Send me a code", "M'envoyer un code"), t("New password", "Nouveau mot de passe"), t("We send a code to your address.", "On envoie un code à ton adresse."), email(), link("in", t("Back", "Retour"))),
     reset: () => form(t("Change my password", "Changer mon mot de passe"), t("New password", "Nouveau mot de passe"), t(`If ${esc(mailTo)} has an account, a code is on its way.`, `Si ${esc(mailTo)} a un compte, un code est en route.`), code() + fresh() + show(), link("in", t("Back", "Retour"))),
-    home: () => `<h2>${S.on ? t("Full protection is on", "La protection complète est active") : t("One step left for full protection", "Encore une étape pour la protection complète")}</h2><p class="mute">${esc(S.email)}</p>
+    home: () => `<h2>${S.on && down ? t("Email warnings are waiting", "Les avertissements attendent") : S.on ? t("Full protection is on", "La protection complète est active") : t("One step left for full protection", "Encore une étape pour la protection complète")}</h2><p class="mute">${esc(S.email)}</p>${down ? `<p class="say no" role="alert">${DOWN()}</p>` : ""}
       <div class="list"><label class="item"><div><b>${t("Email warnings", "Avertissements par courriel")}</b><br><span class="mute">${t("When protection is turned off, a threat is let back in or trusted, VirusFix is closed, or someone cannot prove they are the owner.", "Quand la protection est coupée, qu'une menace est remise en place ou acceptée, que VirusFix est fermé, ou que quelqu'un ne peut pas prouver être le propriétaire.")}</span></div><input type="checkbox" data-acc="on"${S.on ? " checked" : ""}${busy ? " disabled" : ""}></label></div>
       <form class="acc" data-form><label class="fld">${t("Name of this device in the emails", "Nom de cet appareil dans les courriels")}<input id="va-device" maxlength="40" autocomplete="off" value="${esc(S.device)}"></label><p class="say${bad ? " no" : ""}" role="alert">${esc(msg)}</p><div class="row"><button class="sm">${t("Save the name", "Enregistrer le nom")}</button></div></form>
       <h3>${t("Account", "Compte")}</h3><div class="row">${link("out", t("Sign out", "Me déconnecter"))}<button type="button" class="sm no" data-acc="go" data-to="delete">${t("Delete my account", "Supprimer mon compte")}</button></div><p class="mute" style="margin-top:12px">${t("A thief who erases the device or keeps it offline can still stop a warning from leaving. Uninstalling VirusFix sends none.", "Un voleur qui efface l'appareil ou le garde hors ligne peut quand même empêcher un avertissement de partir. Désinstaller VirusFix n'en envoie aucun.")}</p>${privacy()}`,
@@ -151,15 +158,17 @@ window.VFAccount = (() => {
     // On a computer the owner's proof is asked by native/main.js, which tells how it went.
     const WHY = { ownOff: "protection_off", ownBack: "restored", ownSite: "protection_off", ownQuit: "quit" };
     if (window.VFNative) window.VFNative.on((kind, d) => { if (kind === "owner") warn(d.ok ? WHY[d.why] : "proof_failed"); });
-    if (S) flush(); addEventListener("online", flush); setInterval(() => { if (S && !document.hidden || S && window.VFNative) flush(); }, 300000);
+    const look = async () => { if (S && !S.lost && (await flush()) && (S && S.on || down)) await ask("status"); };
+    look(); addEventListener("online", look); let turn = 0; setInterval(() => { if (!S || document.hidden && !window.VFNative) return; if (down || ++turn % 72 === 0) look(); else flush(); }, 300000); // the state again every 6 hours, or every 5 minutes while the server is down
+  }
+  function card() {
+    if (!ready) return ""; const on = S && S.on && !S.lost && !down;
+    return `<div class="list acc-card"><div class="item"><span class="dot ${on ? "ok" : "warn"}"></span><div><b>${on ? t("Full protection", "Protection complète") : t("Basic protection", "Protection de base")}</b><br><span class="mute">${on ? t("Warnings go to ", "Les avertissements vont à ") + esc(S.email) : S && S.on && !S.lost ? DOWN() : S && S.lost ? t("Signed out: email warnings cannot leave.", "Déconnecté : les avertissements ne peuvent pas partir.") : S ? t("Turn on the email warnings to complete it.", "Active les avertissements par courriel pour la compléter.") : t("Sign in to be warned by email when someone weakens the protection.", "Connecte-toi pour être averti par courriel quand quelqu'un affaiblit la protection.")}</span></div><div class="row"><button class="sm${on ? "" : " pri"}" data-go="account">${S && !S.lost ? t("Account", "Compte") : t("Sign in", "Me connecter")}</button></div></div></div>`;
   }
   return {
     ready, warn,
-    full: () => !!(S && S.on && !S.lost),
-    card() {
-      if (!ready) return ""; const on = S && S.on && !S.lost;
-      return `<div class="list acc-card"><div class="item"><span class="dot ${on ? "ok" : "warn"}"></span><div><b>${on ? t("Full protection", "Protection complète") : t("Basic protection", "Protection de base")}</b><br><span class="mute">${on ? t("Warnings go to ", "Les avertissements vont à ") + esc(S.email) : S && S.lost ? t("Signed out: email warnings cannot leave.", "Déconnecté : les avertissements ne peuvent pas partir.") : S ? t("Turn on the email warnings to complete it.", "Active les avertissements par courriel pour la compléter.") : t("Sign in to be warned by email when someone weakens the protection.", "Connecte-toi pour être averti par courriel quand quelqu'un affaiblit la protection.")}</span></div><div class="row"><button class="sm${on ? "" : " pri"}" data-go="account">${S && !S.lost ? t("Account", "Compte") : t("Sign in", "Me connecter")}</button></div></div></div>`;
-    },
+    full: () => !!(S && S.on && !S.lost && !down),
+    card,
     mount(e) { el = e; step = S && !S.lost ? "home" : "in"; msg = ""; busy = false; paint(); if (S && !S.lost) ask("status").then((r) => { if (S && r.ok && !busy && mode() === "home" && S.on !== !!r.d.enabled) { S.on = !!r.d.enabled; save(); paint(); } }); }
   };
 })();
