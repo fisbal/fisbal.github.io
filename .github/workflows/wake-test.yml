@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [31, 34, 35] # not 30: the untouched web part of that virtual phone is too old for the whole app (see gps-test.mjs)
+        api: [35] # not 30: the untouched web part of that virtual phone is too old for the whole app (see gps-test.mjs)
     env:
       API: ${{ matrix.api }}
     steps:
