@@ -41,13 +41,23 @@ final class Alerts implements Phone.Ui {
         nm.createNotificationChannel(ch);
     }
 
-    /** How close counts as "turn now": on foot 25 m, by car the last 8 seconds. */
+    /**
+     * When the big turn screen and its buzz come: on foot at 25 m, by car in the last 8 seconds or 60 m.
+     * A car that stands still gets it only at the turn itself. Once shown, it stays until the turn is done or far again.
+     */
     static boolean now(Phone p) {
         if (!p.nav || p.lost() || p.type.equals("arrive") || p.type.equals("depart") || straight(p)) return false;
-        if (p.mode.equals("foot")) return p.metres <= 25;
-        if (p.mode.equals("bike")) return p.metres <= 45;
-        return p.metres <= 60 || p.secs >= 0 && p.secs <= 8;
+        boolean shown = one != null && key(p).equals(one.buzzed);
+        if (p.mode.equals("foot")) return p.metres <= (shown ? 40 : 25);
+        if (p.mode.equals("bike")) return p.metres <= (shown ? 65 : 45);
+        boolean still = p.kmh >= 0 && p.kmh < 5;
+        return here(p) || p.metres <= 60 && (shown || !still) || !still && p.secs >= 0 && p.secs <= 8;
     }
+
+    /** Close enough to say "now"; before that the turn screen gives the distance, the same as on the phone. */
+    static boolean here(Phone p) { return p.metres <= (p.mode.equals("foot") ? 12 : p.mode.equals("bike") ? 15 : 20); }
+
+    private static String key(Phone p) { return p.tid + "/" + p.step; }
 
     static boolean straight(Phone p) { return !p.type.contains("round") && !p.type.contains("rotary") && (p.mod.isEmpty() || p.mod.equals("straight")); }
 
@@ -61,7 +71,7 @@ final class Alerts implements Phone.Ui {
             return;
         }
         if (!p.nav) return;
-        String k = p.tid + "/" + p.step;
+        String k = key(p);
         if (now(p) && !k.equals(buzzed)) {
             buzzed = k;
             // two short = left, one long = right, three short = anything else (a roundabout, a U-turn)
