@@ -45,7 +45,7 @@ const YES = 'factory/gps-wake/test/' + fs.readdirSync('factory/gps-wake/test').f
 const plug = (on) => sh(on ? 'dumpsys battery set ac 1' : 'dumpsys battery unplug');
 
 try {
-  await wait(3000); adb('wait-for-device'); try { adb('root'); await wait(3000); adb('wait-for-device'); } catch {}
+  adb('wait-for-device'); await until('the phone', () => sh('getprop sys.boot_completed').trim() === '1', 60);
   plug(true); sh('dumpsys battery set level 80');
   adb('install', '-r', 'app.apk');
   for (const x of ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'POST_NOTIFICATIONS']) try { sh(`pm grant ${PKG} android.permission.${x}`); } catch {}
