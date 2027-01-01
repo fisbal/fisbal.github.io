@@ -71,6 +71,11 @@ try {
   const t = await until('the try-out', () => p.run(`document.getElementById('wakeEar').textContent.includes('✓')&&document.getElementById('wakeEar').textContent`), 20);
   check(!!t, 'the try-out in the settings hears it: ' + t); await p.run(`document.getElementById('wakeBox').scrollIntoView({block:'start'});0`); photo('3-tried'); mouth(null); await wait(1500);
 
+  // learning the owner's voice: four words of it; from here on only that voice counts
+  mouth('factory/gps-wake/test/teach.raw'); await p.run(`document.getElementById('btnWakeTeach').click();0`);
+  const le = await until('the lesson', () => p.run(`document.getElementById('wakeEar').textContent.includes('✓')&&document.getElementById('wakeEar').textContent`), 40);
+  s = await state(p); check(!!le && s.knows && !s.teaching, 'it learns the voice from four words: ' + le); await p.run(`document.getElementById('wakeBox').scrollIntoView({block:'start'});0`); photo('3-taught'); mouth(null); await wait(2500);
+
   sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW allow`);
   // over another app
   mouth(NO); await other(); await until('listening', async () => /RecordActivityMonitor/.test(sh('dumpsys audio')) && (await state(p)).listening, 15);
@@ -113,7 +118,7 @@ try {
   sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); adb('install', '-r', 'app.apk'); await wait(6000); check(there(7412), 'after an update: a card asks for one tap'); photo('11-ask');
   launch(); p = await page(); if (!p) { why(); throw Error('no page after the update'); } await wait(2000); check((await state(p)).running, 'opening the app is enough too');
   await p.run(`document.getElementById('optWake').click();0`); await wait(2000); s = await state(p);
-  check(!s.on && !s.running && !/WakeService/.test(sh(`dumpsys activity services ${PKG}`)), 'turned off: the service is gone');
+  check(!s.on && !s.knows && !s.running && !/WakeService/.test(sh(`dumpsys activity services ${PKG}`)), 'turned off: the service and the pattern of the voice are gone');
   const crash = adb('logcat', '-d', '-b', 'crash').split('\n').filter((l) => l.includes(PKG)); check(!crash.length, 'no crash ' + crash.slice(0, 3).join(' | '));
 } catch (e) { say('STOPPED: ' + e.message); why(); photo('stopped'); bad++; }
 fs.writeFileSync('wake-log.txt', adb('logcat', '-d').split('\n').filter((l) => /MBWake|AndroidRuntime|BackgroundActivity|Background activity|ActivityTaskManager: START|Foreground service/.test(l)).slice(-400).join('\n'));

@@ -23,6 +23,7 @@ import java.util.ArrayList;
  *   MBWake.set(on, always, lang)   asks for the microphone the first time
  *   MBWake.over()                  Android's page "Display over other apps", needed to open while another app is used
  *   MBWake.test(seconds)           listens for a moment with the app open, 0 = stop
+ *   MBWake.teach(seconds)          learns the owner's voice: state() has teaching, learned (of 4) and knows
  *   MBWake.take()                  true once, just after the word opened the app
  */
 public final class WakeBridge implements Application.ActivityLifecycleCallbacks {
@@ -35,7 +36,8 @@ public final class WakeBridge implements Application.ActivityLifecycleCallbacks 
     public String state() {
         try {
             return new JSONObject().put("on", WakeService.wanted(act)).put("always", WakeService.prefs(act).getBoolean("always", false)).put("mic", WakeService.mic(act))
-                    .put("over", Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(act)).put("running", WakeService.running).put("listening", WakeService.listening).put("heard", WakeService.heard).toString();
+                    .put("over", Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(act)).put("running", WakeService.running).put("listening", WakeService.listening).put("heard", WakeService.heard)
+                    .put("teaching", WakeService.teaching).put("learned", WakeService.learned).put("knows", WakeService.mine(act).exists()).toString();
         } catch (JSONException e) { return "{}"; }
     }
 
@@ -43,7 +45,8 @@ public final class WakeBridge implements Application.ActivityLifecycleCallbacks 
     public void set(boolean on, boolean always, String lang) {
         WakeService.prefs(act).edit().putBoolean("on", on).putBoolean("always", always).putString("lang", lang == null ? "" : lang).apply();
         act.runOnUiThread(() -> {
-            if (!on) { WakeService.tryUntil = 0; if (WakeService.running) act.stopService(new Intent(act, WakeService.class)); return; }
+            if (!on) { WakeService.tryUntil = 0; WakeService.teaching = false; WakeService.mine(act).delete(); // the pattern of the voice goes with it
+                if (WakeService.running) act.stopService(new Intent(act, WakeService.class)); return; }
             if (WakeService.running) { WakeService.changed(); return; }
             if (WakeService.mic(act)) { WakeService.begin(act); return; }
             ArrayList<String> p = new ArrayList<>(); p.add(Manifest.permission.RECORD_AUDIO);
@@ -58,7 +61,10 @@ public final class WakeBridge implements Application.ActivityLifecycleCallbacks 
     }
 
     @JavascriptInterface
-    public void test(int seconds) { WakeService.tryUntil = seconds > 0 ? SystemClock.elapsedRealtime() + Math.min(60, seconds) * 1000L : 0; WakeService.changed(); }
+    public void test(int seconds) { WakeService.teaching = false; WakeService.tryUntil = seconds > 0 ? SystemClock.elapsedRealtime() + Math.min(60, seconds) * 1000L : 0; WakeService.changed(); }
+
+    @JavascriptInterface
+    public void teach(int seconds) { WakeService.learned = 0; WakeService.teaching = true; WakeService.tryUntil = SystemClock.elapsedRealtime() + Math.min(60, seconds) * 1000L; WakeService.changed(); }
 
     @JavascriptInterface
     public boolean take() {
@@ -67,7 +73,7 @@ public final class WakeBridge implements Application.ActivityLifecycleCallbacks 
     }
 
     @Override public void onActivityResumed(Activity a) { if (a == act) { WakeService.front = true; ((android.app.NotificationManager) act.getSystemService(android.content.Context.NOTIFICATION_SERVICE)).cancel(WakeService.ID_OPEN); if (WakeService.running) WakeService.changed(); else WakeService.begin(act); } }
-    @Override public void onActivityPaused(Activity a) { if (a == act) { WakeService.front = false; WakeService.tryUntil = 0; WakeService.changed(); } }
+    @Override public void onActivityPaused(Activity a) { if (a == act) { WakeService.front = false; WakeService.teaching = false; WakeService.tryUntil = 0; WakeService.changed(); } }
     @Override public void onActivityDestroyed(Activity a) { if (a == act) { WakeService.front = false; act.getApplication().unregisterActivityLifecycleCallbacks(this); } }
     @Override public void onActivityCreated(Activity a, Bundle b) { }
     @Override public void onActivityStarted(Activity a) { }

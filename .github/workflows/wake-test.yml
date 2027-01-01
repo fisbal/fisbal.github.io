@@ -34,8 +34,11 @@ jobs:
       - name: The listener alone, on a computer
         run: |
           javac -d cls gps-os/android/java/com/martinb/shell/WakeNet.java factory/gps-wake/WakeCheck.java
-          java -cp cls com.martinb.shell.WakeCheck gps-os/wake/kelali.bin factory/gps-wake/test/*.raw | tee out.txt
-          [ "$(grep -c '^factory/gps-wake/test/yes[^:]*: [0-9]' out.txt)" = "$(ls factory/gps-wake/test/yes*.raw | wc -l)" ]
+          T=factory/gps-wake/test
+          # any voice first, then after learning the voice in teach.raw
+          java -cp cls com.martinb.shell.WakeCheck gps-os/wake/kelali.bin $T/yes*.raw $T/no*.raw teach=$T/teach.raw $T/yes*.raw $T/no*.raw | tee out.txt
+          grep -q 'teach.raw: 4 words learned' out.txt
+          [ "$(grep -c '^factory/gps-wake/test/yes[^:]*: [0-9]' out.txt)" = "$((2 * $(ls $T/yes*.raw | wc -l)))" ]
           ! grep '^factory/gps-wake/test/no[^:]*: [0-9]' out.txt
       - name: Build the trial app
         run: |

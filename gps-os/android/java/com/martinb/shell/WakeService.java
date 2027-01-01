@@ -42,6 +42,9 @@ public class WakeService extends Service {
     static volatile boolean running, listening, front;
     static volatile long tryUntil, heardAt = -1; // elapsedRealtime
     static volatile int heard;
+    /** Learning the owner's voice: it counts the good ones, LEARN are needed. */
+    static final int LEARN = 4; static volatile boolean teaching; static volatile int learned;
+    static java.io.File mine(Context c) { return new java.io.File(c.getNoBackupFilesDir(), "kelali-mine.bin"); }
 
     private volatile boolean alive;
     private Thread ear;
@@ -130,7 +133,8 @@ public class WakeService extends Service {
             lock.setReferenceCounted(false); lock.acquire(600000);
             r.startRecording();
             if (r.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) return false;
-            net.clear(); listening = true; show();
+            net.clear(); net.load(mine(this)); listening = true; show();
+            java.util.ArrayList<float[][]> words = new java.util.ArrayList<>();
             // Trial copies only (build.py MB_TEST, wake-test.yml): a virtual phone has no voice near it, so a file takes the place of the sound.
             java.io.File f = new java.io.File(getExternalFilesDir(null), "say.raw");
             java.io.InputStream trial = getPackageName().endsWith(".test") && f.exists() ? new java.io.BufferedInputStream(new java.io.FileInputStream(f)) : null;
@@ -139,7 +143,9 @@ public class WakeService extends Service {
                 int n = r.read(s, 0, PIECE);
                 if (n < 0) return false;
                 if (trial != null) for (int i = 0, b; i < n && (b = trial.read()) >= 0; i++) s[i] = (short) (b | trial.read() << 8);
-                if (net.hear(s, n) && SystemClock.elapsedRealtime() > quiet) { quiet = SystemClock.elapsedRealtime() + 3000; net.clear(); said(); }
+                boolean yes = net.hear(s, n);
+                if (teaching) { if (net.caught != null && SystemClock.elapsedRealtime() > quiet) { quiet = SystemClock.elapsedRealtime() + 700; learn(net, words); } net.caught = null; }
+                else if (yes && SystemClock.elapsedRealtime() > quiet) { quiet = SystemClock.elapsedRealtime() + 3000; net.clear(); said(); }
                 if (++turn % 5 == 0 && !may()) break;             // once a second
                 if (turn % 1500 == 0) lock.acquire(600000);      // every 5 minutes
             }
@@ -151,6 +157,22 @@ public class WakeService extends Service {
             if (r != null) { try { r.stop(); } catch (RuntimeException ignored) { } r.release(); }
             if (lock != null && lock.isHeld()) lock.release();
         }
+    }
+
+    /** One more "Kelali" of the owner. One that does not sound like the others (a cough, another word) is dropped. */
+    private void learn(WakeNet net, java.util.ArrayList<float[][]> words) throws java.io.IOException {
+        if (learned == 0) words.clear(); // begun again
+        words.add(net.caught);
+        if (words.size() >= 3) {
+            int odd = -1; float most = .35f;
+            for (int i = 0; i < words.size(); i++) {
+                float f = 0; for (int j = 0; j < words.size(); j++) if (i != j) f += WakeNet.far(words.get(i), words.get(j));
+                if ((f /= words.size() - 1) > most) { most = f; odd = i; }
+            }
+            if (odd >= 0) words.remove(odd);
+        }
+        if (words.size() >= LEARN) { net.keep(mine(this), words.toArray(new float[0][][])); net.load(mine(this)); net.clear(); teaching = false; }
+        learned = words.size(); Log.i("MBWake", "learned " + learned);
     }
 
     private void said() {
