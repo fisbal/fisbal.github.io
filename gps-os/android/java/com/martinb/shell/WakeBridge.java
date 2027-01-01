@@ -66,7 +66,7 @@ public final class WakeBridge implements Application.ActivityLifecycleCallbacks 
         return t > 0 && SystemClock.elapsedRealtime() - t < 30000;
     }
 
-    @Override public void onActivityResumed(Activity a) { if (a == act) { WakeService.front = true; if (WakeService.running) WakeService.changed(); else WakeService.begin(act); } }
+    @Override public void onActivityResumed(Activity a) { if (a == act) { WakeService.front = true; ((android.app.NotificationManager) act.getSystemService(android.content.Context.NOTIFICATION_SERVICE)).cancel(WakeService.ID_OPEN); if (WakeService.running) WakeService.changed(); else WakeService.begin(act); } }
     @Override public void onActivityPaused(Activity a) { if (a == act) { WakeService.front = false; WakeService.tryUntil = 0; WakeService.changed(); } }
     @Override public void onActivityDestroyed(Activity a) { if (a == act) { WakeService.front = false; act.getApplication().unregisterActivityLifecycleCallbacks(this); } }
     @Override public void onActivityCreated(Activity a, Bundle b) { }
