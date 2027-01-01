@@ -94,6 +94,7 @@ try {
 
   // the notification that stays: Android's switch hides it, and the listening goes on without it
   plug(false); await p.run(`MBWake.set(true,false,'en');0`); await wait(2500); check(there(7411), 'the message is there'); launch(); await wait(2500);
+  p = await page(); if (!p) throw Error('no page'); // on the virtual Android 15 the changed battery crashes Android's own system UI, and its restart makes Android start the page again
   await p.run(`document.getElementById('layerMenu').hidden=false;document.getElementById('wakeBox').scrollIntoView({block:'start'});document.getElementById('btnWakeHide').click();0`); await wait(4000); photo('12-switch');
   sh('uiautomator dump /sdcard/u.xml'); const sw = sh('cat /sdcard/u.xml').match(/<node[^>]*(?:class="android.widget.Switch"|resource-id="[^"]*switch[^"]*")[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
   if (sw) sh(`input tap ${(+sw[1] + +sw[3]) >> 1} ${(+sw[2] + +sw[4]) >> 1}`); await wait(2500); photo('13-hidden'); s = await state(p);
