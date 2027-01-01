@@ -14,7 +14,7 @@ export const createKeyboard = (o) => o.onComplete(null, { data: window.spoken })
 export const getLanguage = () => (window.french ? 6 : 2)
 export const localStorage = { getItem: (k) => (k in window.kept ? window.kept[k] : null), setItem: (k, v) => { window.kept[k] = v } }
 export class LocalStorage { constructor(f) { this.f = f } getItem(k) { return localStorage.getItem(this.f + k) } setItem(k, v) { localStorage.setItem(this.f + k, v) } }
-window.kept = { stay: 2 } // check.cjs asks for the background part when it wants it
+window.kept = { stay: 2, ver: '0.4.1' } // check.cjs asks for the background part when it wants it
 export class Vibrator { setMode(o) { this.m = o.mode } start() { window.log.push('buzz ' + this.m) } stop() {} }
 export class Compass { start() {} stop() {} getStatus() { return true } getDirectionAngle() { return 20 } }
 export class Geolocation { start() {} stop() {} getStatus() { return window.gps ? 'A' : 'V' } getLatitude() { return window.gps[0] } getLongitude() { return window.gps[1] } }
@@ -22,7 +22,7 @@ export class Time { getHours() { return 10 } getFormatHour() { return 10 } getMi
 // the parts for the background service
 window.allowed = 0
 export const queryPermission = (o) => o.permissions.map(() => window.allowed), requestPermission = (o) => { window.log.push('permission'); window.allowed = 2; o.callback(o.permissions.map(() => 2)); return 0 }
-export const start = (o) => { window.log.push('service ' + o.file); window.running = [o.file]; import('/' + o.file + '.js').then(() => o.complete_func({ result: true })); return 0 }, getAllAppServices = () => window.running || []
+export const start = (o) => { window.log.push('service ' + o.file); window.running = [o.file]; import('/' + o.file + '.js').then(() => o.complete_func({ result: true })); return 0 }, stop = (o) => { window.log.push('stop ' + o.file); window.running = []; setTimeout(() => o.complete_func({ result: true }), 50); return 0 }, getAllAppServices = () => window.running || []
 export const set = (o) => { window.log.push('alarm ' + o.url + ' ' + o.param); return window.noAlarm ? 0 : 1 }, notify = (o) => { window.log.push('notify ' + o.content); return 1 }
 export const statSync = () => ({ size: 123456 })
 export const getDeviceInfo = () => ({ width: 390, height: 450, deviceSource: 9765120 })

@@ -115,16 +115,18 @@ final class ZeppLink {
         try { q = new JSONObject(new String(b, StandardCharsets.UTF_8)); } catch (JSONException e) { q = new JSONObject(); }
         if (q.optString("c").equals("peek")) { // never a question to the owner, never a sign that the watch app is open
             boolean yes = keys.getBoolean(key, false);
-            if (ready()) shown = trip; // the watch already shows this trip: closed by hand, it stays closed
             reply(c, "200 OK", yes ? "{\"s\":\"yes\",\"trip\":\"" + (trip.equals(shown) ? "" : trip) + "\"}" : "{\"s\":\"no\"}");
             return;
         }
         if (!keys.getBoolean(key, false)) { reply(c, "200 OK", "{\"s\":\"" + permission(key) + "\"}"); return; }
         boolean back = !ready();
         seen = SystemClock.elapsedRealtime();
-        shown = trip;
+        String c1 = q.optString("c");
+        // only the watch's own page says that it shows the trip (opened now, or a trip that began while it was open): closed by hand, it stays closed.
+        // The part in the Zepp app goes on asking for a while when the watch app's goodbye is lost: that alone must not count.
+        if (c1.equals("hello") || c1.equals("seen")) shown = trip;
         if (back) synchronized (queue) { queue.clear(); live = null; }
-        if (q.has("c")) ask.accept(q.toString());
+        if (q.has("c") && !c1.equals("seen")) ask.accept(q.toString());
         StringBuilder o = new StringBuilder("{\"s\":\"yes\",\"m\":[");
         synchronized (queue) {
             String comma = "";

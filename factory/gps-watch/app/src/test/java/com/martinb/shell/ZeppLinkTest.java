@@ -72,6 +72,10 @@ public class ZeppLinkTest {
         assertTrue(ask("POST", HOST + ONE, peek).contains("\"trip\":\"\""));
         z.trip("def");
         assertTrue("the next trip", ask("POST", HOST + ONE, peek).contains("\"def\""));
+        ask("POST", HOST + ONE, "{}");
+        assertTrue("the watch app closed and its goodbye was lost: still told", ask("POST", HOST + ONE, peek).contains("\"def\""));
+        ask("POST", HOST + ONE, "{\"c\":\"seen\"}");
+        assertTrue("a trip that began while it was open", ask("POST", HOST + ONE, peek).contains("\"trip\":\"\""));
         assertEquals("[{\"c\":\"hello\"}]", got.toString());
         z.close();
         Thread.sleep(200);

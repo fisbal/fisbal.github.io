@@ -58,6 +58,7 @@ AppSideService(
       if (q && q.method === 'did') { this.did = q.params.what; return answer(null, {}) }
       if (!q || q.method !== 'peek') return answer(null, {})
       this.looks = (this.looks || 0) + 1; this.looked = Date.now()
+      this.open = 0 // it only asks when the app is closed, also when the app's goodbye was lost
       const until = Date.now() + 50000, turn = (this.turn = (this.turn || 0) + 1)
       const look = async () => {
         let trip = ''
@@ -83,8 +84,8 @@ AppSideService(
       this.tell('state', o)
     },
 
-    /** The watch app is open: it says so once a minute, and goodbye when it closes. */
-    awake() { return Date.now() - this.open < 150000 },
+    /** The watch app is open: it says so every 20 seconds, and goodbye when it closes. */
+    awake() { return Date.now() - this.open < 50000 },
 
     async post(o) {
       const r = await this.fetch({ url: PHONE, method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Kelali': this.key }, body: JSON.stringify(o), timeout: 4000 })
