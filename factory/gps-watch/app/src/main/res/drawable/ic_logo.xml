@@ -1,0 +1,6 @@
+<!-- The pin and the road of the Kelali OS logo in one colour: Android shows the small icons of the clock and of the cards without their colours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M12,16.6 C10.4,13.9 5.8,10.8 5.8,6.5 A6.2,6.2 0 1 1 18.2,6.5 C18.2,10.8 13.6,13.9 12,16.6 Z M12,2.9 A3.6,3.6 0 1 0 12,10.1 A3.6,3.6 0 1 0 12,2.9 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M12,4 L13.9,8.9 L12,7.9 L10.1,8.9 Z M11.5,17.6 h1 v1.7 h-1 Z M11.3,20.6 h1.4 v2.9 h-1.4 Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="1.5" android:strokeLineCap="round" android:pathData="M8.6,15.2 Q4.4,18.4 2,23 M15.4,15.2 Q19.6,18.4 22,23" />
+</vector>
