@@ -951,30 +951,56 @@ function ENGINE() {
       if (proj(q, g.a, g.b).d < halfW(g.cls, g.one, g.ramp) + 0.9) return true; } return false; };
     const sm = t => t * t * (3 - 2 * t);
     const dir = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
-    for (const { pts: bp, s } of lines) {
-      let Lb = 0; for (let i = 1; i < bp.length; i++) Lb += Math.hypot(bp[i][0] - bp[i - 1][0], bp[i][1] - bp[i - 1][1]);
-      if (Lb < 4) continue;
-      const mono = /monorail/.test(s.sub || ''), top = (mono ? 5.6 : 6.8) * s.layer, hw = mono ? 0.55 : 2.6;
-      // how far the tracks really carry on from this end
-      const way = []; // and the line they follow: on a curve the raised track went straight on, beside the real one
-      const E = [[bp[1], bp[0]], [bp[bp.length - 2], bp[bp.length - 1]]].map(([from, to]) => { const full = Math.min(90, top / 0.09); way.push([]); if (mono) return 0; if (Math.hypot(to[0], to[1]) > R - 8) return 0;
-        const w = way[way.length - 1]; let here = to, d = dir(from, to), len = 0; const seen = new Set();
-        while (len < full) { let best = null, bd = 0.85, bq = null; for (const g of rg || []) { if (seen.has(g)) continue; for (const [p, q] of [[g.a, g.b], [g.b, g.a]]) { if (Math.hypot(p[0] - here[0], p[1] - here[1]) > 1.6) continue; const u = dir(p, q), c = u[0] * d[0] + u[1] * d[1]; if (c > bd) { bd = c; best = g; bq = q; } } }
-          if (!best) break; seen.add(best); len += Math.hypot(bq[0] - here[0], bq[1] - here[1]); d = dir(here, bq); here = bq; w.push(bq); if (Math.hypot(here[0], here[1]) > R - 8) return full; }
-        return len < 12 ? 0 : Math.min(full, len); });
-      const dA = dir(bp[1], bp[0]), dB = dir(bp[bp.length - 2], bp[bp.length - 1]);
-      const ext = (p0, d, E, w) => { const o = []; let p = p0, u = d, left = E; // along the tracks, then straight on where the known part ends
-        for (let i = 0; left > 0.01; ) { const q = w[i], l = q ? Math.hypot(q[0] - p[0], q[1] - p[1]) : left; if (q) { i++; if (l < 0.05) continue; u = dir(p, q); }
-          const t = Math.min(5, l, left); if (q && l > t + 0.05) i--; p = [p[0] + u[0] * t, p[1] + u[1] * t]; left -= t; o.push(p); } return o; };
-      const P = [...ext(bp[0], dA, E[0], way[0]).reverse(), ...bp, ...ext(bp[bp.length - 1], dB, E[1], way[1])], cum = [0];
-      for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
-      const d0 = E[0], d1 = E[0] + Lb, L = cum[cum.length - 1];
-      const hAt = d => d < d0 ? top * sm(Math.max(0, d / E[0])) : d > d1 ? top * sm(Math.max(0, (L - d) / E[1])) : top;
-      if (!mono) for (let i = 0, d = 0; i < P.length - 1; i++) for (; d <= cum[i + 1]; d += 6) { const t = (d - cum[i]) / ((cum[i + 1] - cum[i]) || 1), q = toLL([P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t]); tops.push([q[0], q[1], +hAt(d).toFixed(2)]); } // the height of the track, for the 3D train (train.js)
-      let seg = 0;
-      const at = d => { while (seg < cum.length - 2 && cum[seg + 1] < d) seg++; while (seg > 0 && cum[seg] > d) seg--;
-        const a = P[seg], b = P[seg + 1], sl = cum[seg + 1] - cum[seg] || 1, u = [(b[0] - a[0]) / sl, (b[1] - a[1]) / sl], t = (d - cum[seg]) / sl;
-        return { c: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], u, n: [u[1], -u[0]] }; };
+    // Two bridges on the same track, close together (one over each half of an avenue), are one line: each built alone sent its
+    // slope through the other one. So a line follows its track from bridge to bridge, and stays up between them.
+    const taken = new Set(), claim = new Map(), ready = [], near2 = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1.6,
+      // the next piece of a track, also when a few metres are missing at the edge of a map square
+      on2 = (p, h, d) => { const x = p[0] - h[0], y = p[1] - h[1], f = x * d[0] + y * d[1]; return f > -1.6 && f < 5 && Math.abs(x * d[1] - y * d[0]) < 1.2; };
+    const RG = (rg || []).filter(g => Math.hypot(g.a[0] - g.b[0], g.a[1] - g.b[1]) > 1);
+    for (const ln of lines) ln.len = ln.pts.reduce((t, p, i) => i ? t + Math.hypot(p[0] - ln.pts[i - 1][0], p[1] - ln.pts[i - 1][1]) : 0, 0);
+    for (const first of lines) {
+      if (taken.has(first) || first.len < 4) continue; taken.add(first);
+      const mono = /monorail/.test(first.s.sub || ''), high = ln => (mono ? 5.6 : 6.8) * ln.s.layer, hw = mono ? 0.55 : 2.6;
+      // is there another bridge on this track before both slopes would reach the ground?
+      const ahead = (x, dd, cur) => { const s2 = new Set(); for (let far = 0; far < 185; ) { let nx = null, nd = 0.85, nq = null;
+        if (far) for (const l of lines) if (l !== cur && !taken.has(l) && l.len >= 0.5 && (on2(l.pts[0], x, dd) || on2(l.pts[l.pts.length - 1], x, dd))) return true;
+        for (const g of RG) { if (s2.has(g)) continue; for (const [p, q] of [[g.a, g.b], [g.b, g.a]]) { if (!on2(p, x, dd)) continue; const u = dir(p, q), c = u[0] * dd[0] + u[1] * dd[1] - (near2(p, x) ? 0 : 0.05); if (c > nd) { nd = c; nx = g; nq = q; } } }
+        if (!nx || claim.has(nx)) return false; s2.add(nx); far += Math.hypot(nq[0] - x[0], nq[1] - x[1]); dd = dir(x, nq); x = nq; } return false; };
+      // one way along the track: [point, span it belongs to or null, the piece of track], then how the line ends
+      const grow = (from, to) => { const o = []; let here = to, d = dir(from, to), len = 0, cur = first, mine = [], on = false; const seen = new Set();
+        for (;;) { const top = high(cur), full = Math.min(90, top / 0.09); if (mono || Math.hypot(here[0], here[1]) > R - 8) return { o, E: len, h: top, open: true };
+          let best = null, bd = 0.85, bq = null, bl = null;
+          for (const l of lines) { if (l === cur || l.len < 0.5) continue; const q = l.pts, n = q.length; for (const r of [0, 1]) { const p = r ? q[n - 1] : q[0], t = r ? q[n - 2] : q[1]; if (!on2(p, here, d)) continue; const u = dir(p, t), c = u[0] * d[0] + u[1] * d[1] - (near2(p, here) ? 0 : 0.05); if (c > bd) { bd = c; bl = l; best = null; bq = r; } } }
+          for (const g of RG) { if (seen.has(g)) continue; for (const [p, q] of [[g.a, g.b], [g.b, g.a]]) { if (!on2(p, here, d)) continue; const u = dir(p, q), c = u[0] * d[0] + u[1] * d[1] - (near2(p, here) ? 0 : 0.05); if (c > bd) { bd = c; best = g; bl = null; bq = q; } } }
+          if (bl) { if (taken.has(bl)) return { o, E: len, h: high(bl), open: true }; taken.add(bl); const q = bq ? bl.pts.slice().reverse() : bl.pts; for (let i = 1; i < q.length; i++) o.push([q[i], bl, null]); d = dir(q[q.length - 2], q[q.length - 1]); here = q[q.length - 1]; cur = bl; len = 0; continue; }
+          if (!best) { if (len < 12) { o.length -= mine.length; return { o, E: 0, h: top, open: true }; } return { o, E: len, h: 0 }; }
+          if (claim.has(best)) return { o, E: len, h: claim.get(best)(here), open: true }; // this track is already built by its neighbour
+          seen.add(best); let l = Math.hypot(bq[0] - here[0], bq[1] - here[1]), q = bq; d = dir(here, bq); if (len === 0) { mine = []; on = ahead(here, d, cur); }
+          let g = best; if (len + l > full && !on) { l = full - len; q = [here[0] + d[0] * l, here[1] + d[1] * l]; g = null; } // (a piece built only in part stays open to the line that comes from its other end)
+          const e = [q, null, g]; o.push(e); mine.push(e); len += l; here = q;
+          if (len >= full && !on) return { o, E: len, h: 0 }; } };
+      const bp = first.pts, A = grow(bp[1], bp[0]), B = grow(bp[bp.length - 2], bp[bp.length - 1]), P = [], own = []; // own[i]: the span of the piece from P[i] to P[i + 1]
+      for (let i = A.o.length - 1; i >= 0; i--) { P.push(A.o[i][0]); own.push([A.o[i][1], A.o[i][2]]); }
+      bp.forEach((p, i) => { P.push(p); if (i < bp.length - 1) own.push([first, null]); }); for (const [q, l, g] of B.o) { P.push(q); own.push([l, g]); }
+      const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+      const L = cum[cum.length - 1], spans = []; own.forEach(([l], i) => { if (!l) return; const e = spans[spans.length - 1]; if (e && e.l === l) e.d1 = cum[i + 1]; else spans.push({ l, d0: cum[i], d1: cum[i + 1], top: high(l) }); });
+      const raw = d => { let pr = null; for (const s of spans) { if (d < s.d0) { const x0 = pr ? pr.d1 : 0, h0 = pr ? pr.top : A.h; return h0 + (s.top - h0) * sm(Math.max(0, Math.min(1, (d - x0) / ((s.d0 - x0) || 1)))); } if (d <= s.d1) return s.top; pr = s; }
+        return pr.top + (B.h - pr.top) * sm(Math.min(1, (d - pr.d1) / ((L - pr.d1) || 1))); };
+      const where = q => { let bd = 1e9, bx = 0; for (let i = 0; i < P.length - 1; i++) { const l = cum[i + 1] - cum[i] || 1, t = Math.max(0, Math.min(1, ((q[0] - P[i][0]) * (P[i + 1][0] - P[i][0]) + (q[1] - P[i][1]) * (P[i + 1][1] - P[i][1])) / (l * l))), e = Math.hypot(P[i][0] + (P[i + 1][0] - P[i][0]) * t - q[0], P[i][1] + (P[i + 1][1] - P[i][1]) * t - q[1]); if (e < bd) { bd = e; bx = cum[i] + t * l; } } return bx; };
+      for (const [, g] of own) if (g) claim.set(g, q => raw(where(q)));
+      ready.push({ P, cum, L, spans, raw, mono, hw, A, B });
+    }
+    // tracks side by side share one bridge and one bank: the same height, and no wall between them (not two bridges one above the other)
+    const grid = new Map(), cellOf = (x, y) => Math.floor(x / 12) + ',' + Math.floor(y / 12);
+    const walker = (P, cum) => { let seg = 0; return d => { while (seg < cum.length - 2 && cum[seg + 1] < d) seg++; while (seg > 0 && cum[seg] > d) seg--;
+      const a = P[seg], b = P[seg + 1], sl = cum[seg + 1] - cum[seg] || 1, u = [(b[0] - a[0]) / sl, (b[1] - a[1]) / sl], t = (d - cum[seg]) / sl;
+      return { c: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], u, n: [u[1], -u[0]] }; }; };
+    for (const r of ready) { r.at = walker(r.P, r.cum); r.peak = Math.max(...r.spans.map(s => s.top)); if (!r.mono) for (let d = 0; d <= r.L; d += 2) { const { c, u } = r.at(d), k = cellOf(c[0], c[1]); (grid.get(k) || grid.set(k, []).get(k)).push([c[0], c[1], u[0], u[1], r.raw(d), r]); } }
+    const beside = (r, { c, u, n }, f) => { const X = Math.floor(c[0] / 12), Y = Math.floor(c[1] / 12); for (let x = X - 1; x <= X + 1; x++) for (let y = Y - 1; y <= Y + 1; y++) for (const q of grid.get(x + ',' + y) || []) { if (q[5] === r || q[5].peak !== r.peak || Math.abs(q[2] * u[0] + q[3] * u[1]) < 0.9) continue; const dx = q[0] - c[0], dy = q[1] - c[1]; if (Math.abs(dx * u[0] + dy * u[1]) > 1.3) continue; f(dx * n[0] + dy * n[1], q[4]); } };
+    for (const r of ready) {
+      const { P, cum, L, spans, raw, mono, hw, at, A, B } = r, inSpan = d => spans.find(s => d >= s.d0 && d <= s.d1);
+      const hAt = d => { let h = raw(d); if (mono || inSpan(d)) return h; const own = h; beside(r, at(d), (e, hn) => { const w = Math.min(1, Math.max(0, (9 - Math.abs(e)) / 3)); h = Math.max(h, own + (hn - own) * w); }); return h; };
+      if (!mono) for (let d = 0; d <= L; d += 6) { const q = toLL(at(d).c); tops.push([q[0], q[1], +hAt(d).toFixed(2)]); } // the height of the track, for the 3D train (train.js)
       const quad = (d, f, r0, r1) => { const { c, u, n } = at(d); const Q = (ff, r) => [c[0] + u[0] * ff + n[0] * r, c[1] + u[1] * ff + n[1] * r]; return [Q(-f, r0), Q(f, r0), Q(f, r1), Q(-f, r1)]; };
       const sub = (x0, x1) => { const o = []; for (let i = 0; i < P.length - 1; i++) { const a0 = cum[i], a1 = cum[i + 1]; if (a1 < x0 || a0 > x1) continue;
         const pt = x => [P[i][0] + (P[i + 1][0] - P[i][0]) * (x - a0) / ((a1 - a0) || 1), P[i][1] + (P[i + 1][1] - P[i][1]) * (x - a0) / ((a1 - a0) || 1)];
@@ -982,30 +1008,34 @@ function ENGINE() {
         if (!o.length) push(pt(Math.max(x0, a0))); push(pt(Math.min(x1, a1))); } return o; };
       const band = (line, r0, r1) => offset(line, r1).concat(offset(line, r0).reverse());
       const track = (k, r0, r1, b, h, x0, x1) => { const ln = sub(x0, x1); if (ln.length > 1) add(k, band(ln, r0, r1), b, h); };
-      if (mono) { track('bf', -hw, hw, top - 1.2, top, d0, d1); track('br', -hw + 0.12, hw - 0.12, top, top + 0.06, d0, d1);
-        for (let n = Math.max(1, Math.round(Lb / 18)), i = 0; i <= n; i++) for (const sh of [0, 2, -2, 4, -4]) { const d = Math.max(d0 + 0.4, Math.min(d1 - 0.4, d0 + Lb * i / n + sh)); if (onRoad(at(d).c)) continue; add('bc', quad(d, 0.35, -0.35, 0.35), 0, top - 1.2); break; }
-        continue; }
-      // the span: girders, ballast deck, parapets, a thin violet line like the road bridges
-      track('bf', -hw + 0.1, hw - 0.1, top - 1.6, top - 0.35, d0, d1);
-      track('bv', -hw, hw, top - 1.6, top - 1.46, d0, d1);
-      track('bd', -hw, hw, top - 0.35, top, d0, d1);
-      for (const sg of [1, -1]) track('bb', sg * (hw - 0.3), sg * hw, top, top + 0.7, d0, d1);
-      for (const [x, n] of [[d0, 0], [d1 - 0.9, 1]]) if (E[n]) track('bc', -hw, hw, 0, top - 0.35, x, x + 0.9); // abutments
-      // piers between the roads below, every ~22 m
-      const np = Math.max(0, Math.ceil(Lb / 22) - 1);
-      for (let i = 0; i < np; i++) { const dd = d0 + Lb * (i + 1) / (np + 1);
-        for (const sh of [0, 2, -2, 4, -4, 6, -6]) { const d = dd + sh; if (d < d0 + 3 || d > d1 - 3) continue; const { c } = at(d); if (onRoad(c)) continue;
-          add('bc', quad(d, 0.6, -hw + 0.4, hw - 0.4), 0, top - 1.6); break; } }
+      for (const { d0, d1, top } of spans) { const Lb = d1 - d0;
+        if (mono) { track('bf', -hw, hw, top - 1.2, top, d0, d1); track('br', -hw + 0.12, hw - 0.12, top, top + 0.06, d0, d1);
+          for (let n = Math.max(1, Math.round(Lb / 18)), i = 0; i <= n; i++) for (const sh of [0, 2, -2, 4, -4]) { const d = Math.max(d0 + 0.4, Math.min(d1 - 0.4, d0 + Lb * i / n + sh)); if (onRoad(at(d).c)) continue; add('bc', quad(d, 0.35, -0.35, 0.35), 0, top - 1.2); break; }
+          continue; }
+        // the span: girders, ballast deck, parapets on the outside only, a thin violet line like the road bridges
+        track('bf', -hw + 0.1, hw - 0.1, top - 1.6, top - 0.35, d0, d1);
+        track('bv', -hw, hw, top - 1.6, top - 1.46, d0, d1);
+        track('bd', -hw, hw, top - 0.35, top, d0, d1);
+        const nb = Math.max(1, Math.ceil(Lb / 3)), free = [[], []]; for (let i = 0; i < nb; i++) { let l = true, g = true; beside(r, at(d0 + Lb * (i + 0.5) / nb), (e, hn) => { if (Math.abs(hn - top) > 1.5) return; if (e > 0 && e < 6.5) g = false; if (e < 0 && e > -6.5) l = false; }); free[0].push(l); free[1].push(g); }
+        for (const [sg, fr] of [[1, free[0]], [-1, free[1]]]) for (let i = 0; i < nb; i++) { if (!fr[i]) continue; let j = i; while (j < nb && fr[j]) j++; track('bb', sg * (hw - 0.3), sg * hw, top, top + 0.7, d0 + Lb * i / nb, d0 + Lb * j / nb); i = j; }
+        for (const [x, on] of [[d0, d0 > 0.5], [d1 - 0.9, d1 < L - 0.5]]) if (on) track('bc', -hw, hw, 0, top - 0.35, x, x + 0.9); // abutments
+        // piers between the roads below, every ~22 m
+        const np = Math.max(0, Math.ceil(Lb / 22) - 1);
+        for (let i = 0; i < np; i++) { const dd = d0 + Lb * (i + 1) / (np + 1);
+          for (const sh of [0, 2, -2, 4, -4, 6, -6]) { const d = dd + sh; if (d < d0 + 3 || d > d1 - 3) continue; const { c } = at(d); if (onRoad(c)) continue;
+            add('bc', quad(d, 0.6, -hw + 0.4, hw - 0.4), 0, top - 1.6); break; } }
+        // sleepers every 65 cm under two continuous steel rails
+        for (let d = d0 + 0.3; d < d1 - 0.2; d += 0.65) add('bc', quad(d, 0.12, -1.3, 1.3), top, top + 0.1);
+        for (const r of [0.72, -0.72]) track('br', r - 0.04, r + 0.04, top + 0.1, top + 0.25, d0, d1);
+      }
+      if (mono) continue;
       // embankments: earth under a ballast bed, sleepers and rails, in short pieces that each rise a little
-      for (const [x0, x1] of [[0, d0], [d1, L]]) { if (x1 - x0 < 1) continue; const n = Math.max(1, Math.ceil((x1 - x0) / 1.5)), st = (x1 - x0) / n;
+      for (let i = 0; i <= spans.length; i++) { const x0 = i ? spans[i - 1].d1 : 0, x1 = i < spans.length ? spans[i].d0 : L; if (x1 - x0 < 0.3) continue; const n = Math.max(1, Math.ceil((x1 - x0) / 1.5)), st = (x1 - x0) / n;
         for (let j = 0; j < n; j++) { const dm = x0 + (j + 0.5) * st, h = hAt(dm); if (h < 0.15) continue; const f = st / 2 + 0.03;
-          if (h > 0.5) add('be', quad(dm, f, -hw - 1.2, hw + 1.2), 0, h - 0.35);
+          if (h > 0.5) { if (h > 3.6 && onRoad(at(dm).c)) add('bf', quad(dm, f, -hw + 0.1, hw - 0.1), h - 1.6, h - 0.35); else add('be', quad(dm, f, -hw - 1.2, hw + 1.2), 0, h - 0.35); } // never a wall of earth across a street
           add('bd', quad(dm, f, -hw, hw), Math.max(0, h - 0.35), h);
           add('bc', quad(dm, 0.12, -1.3, 1.3), h, h + 0.1);
           for (const r of [0.72, -0.72]) add('br', quad(dm, f, r - 0.04, r + 0.04), h + 0.1, h + 0.25); } }
-      // on the span: sleepers every 65 cm under two continuous steel rails
-      for (let d = d0 + 0.3; d < d1 - 0.2; d += 0.65) add('bc', quad(d, 0.12, -1.3, 1.3), top, top + 0.1);
-      for (const r of [0.72, -0.72]) track('br', r - 0.04, r + 0.04, top + 0.1, top + 0.25, d0, d1);
     }
     return out;
   }

@@ -1,0 +1,4 @@
+The listener (not in this folder, fetched once by worker.js): facebook/wav2vec2-xlsr-53-espeak-cv-ft by Meta, Apache License 2.0,
+https://huggingface.co/facebook/wav2vec2-xlsr-53-espeak-cv-ft, as the 8-bit ONNX copy KraZho/wav2vec2-xlsr-53-espeak-cv-ft-ONNX-int8.
+vocab.json: from the same model. It is run by ONNX Runtime Web (MIT), already in ../lanecam.
+words.txt: words of place names from OpenStreetMap contributors (ODbL) and common words (wordfreq), with their sounds as written by eSpeak NG.
