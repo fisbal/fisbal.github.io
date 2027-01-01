@@ -1199,6 +1199,9 @@ function ENGINE() {
     let VERGE = [], GRAVEL = [];
     const rings = list => { const o = []; for (const pg of list || []) { const [outer, ...isles] = pg.map(r => P(r.map(q => toM(q[0], q[1])))); const w = inter([ccw(outer)], disc); if (w.length) o.push(...(isles.length ? diff(w, isles.map(ccw)) : w)); } return o.length ? union(o) : []; };
     const GREEN = rings(msg.green), RIVER = rings(msg.water), big = S.filter(s => s.rank === 0 && !s.ramp || s.rank === 0);
+    // a strip that touches a lawn or a park is part of it, grass too: between real concrete and a park there is always a road. What the survey measured stays
+    if (M.length && GREEN.length) { const lawn = M.filter(r => C.Clipper.Area(r) > 0 && inter(offClosed([r], 0.6), GREEN).reduce((t, q) => t + C.Clipper.Area(q), 0) > 3 * SC * SC && !(ISL.length && inter([r], ISL).length));
+      if (lawn.length) { const g = inter(lawn, M); MG = MG.length ? union(MG.concat(g)) : g; M = diff(M, g); } }
     if (big.length) {
       const strip = m => union([].concat(...big.map(s => offOpen([P(s.pts)], Math.max(s.hw, halfW(s.cls, s.one, s.ramp)) + m)))), wide = strip(6.5);
       let g = wide; if (GREEN.length) g = union(g.concat(inter(offClosed(offClosed(wide.concat(inter(GREEN, strip(22))), 5), -5), strip(14))));
