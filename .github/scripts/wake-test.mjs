@@ -92,6 +92,15 @@ try {
   plug(false); await p.run(`MBWake.set(true,true,'en');0`); mouth(YES); await other(); check(!!(await until('open', mine, 20)), '"Always": opens without the charger'); mouth(null);
   sh('dumpsys battery set level 15'); mouth(YES); await other(); await wait(9000); check(!mine(), '"Always" under 20 %: rests'); sh('dumpsys battery set level 80'); plug(true); mouth(null); await wait(500);
 
+  // the notification that stays: Android's switch hides it, and the listening goes on without it
+  plug(false); await p.run(`MBWake.set(true,false,'en');0`); await wait(2500); check(there(7411), 'the message is there'); launch(); await wait(2500);
+  await p.run(`document.getElementById('layerMenu').hidden=false;document.getElementById('wakeBox').scrollIntoView({block:'start'});document.getElementById('btnWakeHide').click();0`); await wait(4000); photo('12-switch');
+  sh('uiautomator dump /sdcard/u.xml'); const sw = sh('cat /sdcard/u.xml').match(/<node[^>]*(?:class="android.widget.Switch"|resource-id="[^"]*switch[^"]*")[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  if (sw) sh(`input tap ${(+sw[1] + +sw[3]) >> 1} ${(+sw[2] + +sw[4]) >> 1}`); await wait(2500); photo('13-hidden'); s = await state(p);
+  check(!!sw && s.hidden && s.running && !there(7411), 'hidden with one switch, the service stays ' + JSON.stringify(s));
+  launch(); await wait(2500); check((await p.run(`document.getElementById('btnWakeHide').hidden`)) === true, 'the button goes away then');
+  mouth(YES); await other(); plug(true); check(!!(await until('open', mine, 25)), 'hidden: "Kelali" still opens the app'); check(!there(7411), 'and the message does not come back'); mouth(null);
+
   // dark screen, with and without "display over other apps"
   for (const over of [true, false]) {
     launch(); await wait(3000); sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW ${over ? 'allow' : 'deny'}`); mouth(YES);
