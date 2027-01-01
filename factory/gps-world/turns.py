@@ -21,12 +21,13 @@ def circle(n, r): y, x = np.mgrid[-n:n + 1, -n:n + 1] * PX; return np.hypot(x, y
 RAD = circle(int(21 / PX), 0); RR = np.arange(7, 18.1, .5)
 KIN = [((RAD <= r - .4) & (RAD > max(0, r - 3))).astype('f4') for r in RR]; KOUT = [((RAD > r + .4) & (RAD <= r + 2.4)).astype('f4') for r in RR]
 INN = [(RAD <= r).astype('f4') for r in np.arange(1.5, 12.1, .5)]
-def one(l):
+def one(l): return look(l, 18, 60) or look(l, 2, 13, True) # the circle is sometimes paved later than its street, and darker: then compared with the asphalt at the very end
+def look(l, d0, d1, strict=False):
     kl.start(f'{OUT}/{NAME}-kerbs') if kl.SQ is None else None
     e = l[0]; ls = shapely.LineString(l); n = int(HALF / PX); y, x = np.mgrid[n:-n - 1:-1, -n:n + 1] * PX; m = 2 * n; Y, X = np.mgrid[m:-m - 1:-1, -m:m + 1] * .25; v = kl.sample(e[0] + X, e[1] + Y); ok = np.isfinite(v)
     c = ni.uniform_filter(ok.astype('f4'), 5)[::2, ::2]; v = ni.uniform_filter(np.where(ok, v, 0), 5)[::2, ::2] / np.maximum(c, 1e-6); ok = c > .03; v[~ok] = np.nan
     if ok.mean() < .3: return None
-    f = lambda a, k: signal.fftconvolve(a, k[::-1, ::-1], 'same'); s = np.array([ls.interpolate(d).coords[0] for d in np.arange(18, min(60, ls.length), 1)]) if ls.length > 20 else np.zeros((0, 2))
+    f = lambda a, k: signal.fftconvolve(a, k[::-1, ::-1], 'same'); s = np.array([ls.interpolate(d).coords[0] for d in np.arange(d0, min(d1, ls.length), 1)]) if ls.length > 20 else np.zeros((0, 2))
     if len(s) < 4: return None
     q = np.concatenate([s + [a, b] for a in (-1.5, 0, 1.5) for b in (-1.5, 0, 1.5)]); base = np.nanmedian(kl.sample(q[:, 0], q[:, 1])) # the asphalt of this street
     if not np.isfinite(base): return None
@@ -44,6 +45,7 @@ def one(l):
     for h in np.arange(1.5, r - 2.9, .5):
         m = (dd < h) & ok
         if m.sum() > 6 and a[m].mean() < .35: isl = float(h)
+    if strict and (r < 9.5 or ok[dd < r - .5].mean() < .9 or isl > .6 * r): return None # 125 looked at from above: smaller ones were gardens and parked cars, half hidden ones houses
     m = (dd < r - .5) & (dd > (isl + .5 if isl else 0)) & ok
     if a[m].mean() < .84 or np.nanstd(v[m]) > .3 * base: return None # even grey: asphalt, not a dark garden
     lng, lat = (float(z) for z in TI.transform(*c)); return [round(lng, 6), round(lat, 6), float(r), isl, round(g, 2)]
@@ -54,5 +56,7 @@ if __name__ == '__main__':
     json.dump([[*map(float, TI.transform(*l[0])), r] for l, r in zip(E, R)], open(f'{OUT}/{NAME}-turns.json', 'w'))
     r = [q for q in R if q and (q[2] >= 9.5 or q[3])] # smaller: only the street itself
     r = [q for i, q in enumerate(r) if not any(math.hypot((q[0] - z[0]) * 76000, (q[1] - z[1]) * 111000) < 8 for z in r[:i])] # the ends of two streets in one place
+    NO = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'turns_no.json'))) # looked at from above: parking lots, yards, fields
+    r = [q for q in r if not any(math.hypot((q[0] - z[0]) * 76000, (q[1] - z[1]) * 111000) < 6 for z in NO)]
     json.dump([q[:4] for q in r], open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f'../../gps-os/world/city/{NAME}.turns.json'), 'w'), separators=(',', ':'))
     print(len(E), 'dead ends,', len(r), 'with a turning circle,', sum(q[3] > 0 for q in r), 'with an island; radius', np.percentile([q[2] for q in r], (5, 25, 50, 75, 95)))
