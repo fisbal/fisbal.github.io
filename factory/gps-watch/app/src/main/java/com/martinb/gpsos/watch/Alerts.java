@@ -95,10 +95,11 @@ final class Alerts implements Phone.Ui {
         if (visible || Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         PendingIntent open = PendingIntent.getActivity(app, 0, new Intent(app, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         nm.notify(OPEN, new NotificationCompat.Builder(app, BEGIN)
-                .setSmallIcon(R.drawable.ic_arrow)
+                .setSmallIcon(R.drawable.ic_logo)
                 .setContentTitle(Phone.I.l("Your trip has started", "Votre trajet commence"))
                 .setContentText(Phone.I.l("Tap to see it here", "Touchez pour le voir ici"))
                 .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+                .setColor(0xffd9a941) // the gold of the logo
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(open)
@@ -130,15 +131,16 @@ final class Alerts implements Phone.Ui {
         PendingIntent open = PendingIntent.getActivity(app, 0, new Intent(app, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String words = Words.turn(p, p.type, p.mod);
         NotificationCompat.Builder b = new NotificationCompat.Builder(app, LIVE)
-                .setSmallIcon(R.drawable.ic_arrow)
+                .setSmallIcon(R.drawable.ic_logo)
                 .setContentTitle(words)
                 .setContentText(p.road)
                 .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+                .setColor(0xffd9a941) // the gold of the logo
                 .setOngoing(true)
                 .setSilent(true)
                 .setContentIntent(open);
         new OngoingActivity.Builder(app, ID, b)
-                .setStaticIcon(R.drawable.ic_arrow)
+                .setStaticIcon(R.drawable.ic_logo)
                 .setTouchIntent(open)
                 .setStatus(new Status.Builder().addTemplate(p.road.isEmpty() ? words : p.road).build())
                 .build().apply(app);

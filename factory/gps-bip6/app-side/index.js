@@ -133,7 +133,7 @@ AppSideService(
         this.at = o.nav && o.lat != null ? o : null
         if (o.nav && o.id !== this.trip) { this.trip = o.id; this.way = null; this.out.push({ c: 'trip' }) }
       }
-      if (n === 'live' || n === 'list' || n === 'msg' || n === 'done' || n === 'ok') this.tell(n, o)
+      if (n === 'streets' || n === 'live' || n === 'list' || n === 'msg' || n === 'done' || n === 'ok') this.tell(n, o)
       if (n === 'live') this.near()
     },
 

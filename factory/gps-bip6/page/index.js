@@ -17,6 +17,7 @@ const W = 390, H = 450, MID = 195, EDGE = 90
 const WHITE = 0xffffff, SOFT = 0xc7d2ee, AMBER = 0xffb257, BUTTON = 0x16213f, RED = 0xe5231d, GREEN = 0x3ddc84, GONE = 0x5b6684, DARK = 0x1a0616, PINK = 0xff4fd8
 const KIND = { foot: PINK, bike: 0x2fe6ff }, TAIL = { foot: 0x3a1636, bike: 0x0b3a42, car: 0x3a2008 }
 const ICON = { home: 'home', work: 'work', cafe: 'cafe', bakery: 'bakery', pharmacy: 'pharmacy', hospital: 'pharmacy', clinic: 'pharmacy', restaurant: 'food', fast_food: 'food', food_court: 'food', bar: 'food', pub: 'food', supermarket: 'bag', grocery: 'bag', convenience: 'bag', mall: 'bag' }
+const WIDTH = [3, 9, 12, 15], EDGES = [0x3a4c80, 0x5f7fd0, 0x7f9be6, 0x9db4f0], ROADS = [0x323c56, 0x2a3350, 0x323c56, 0x3b4766] // streets: metres wide, their edges and their inside
 const BACK = 'app-service/trip' // opens the app when a trip begins on the phone
 const RINGS = [50, 100, 200, 500, 1000]
 
@@ -70,7 +71,7 @@ Page(
 
     onInit(param) {
       const s = this.state
-      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.me = null; s.born = Date.now(); s.woken = param === 'trip'
+      s.ws = []; s.screen = 'start'; s.zoom = 1; s.way = null; s.town = {}; s.asked2 = 0; s.me = null; s.born = Date.now(); s.woken = param === 'trip'
       try { P.lang = getLanguage() === 6 ? 'fr' : 'en' } catch (e) { P.lang = 'en' } // 6 = fr-FR, until the phone says its own
       try { ui.setStatusBarVisible(false) } catch (e) {}
       try { setWakeUpRelaunch({ relaunch: true }) } catch (e) {}
@@ -130,6 +131,7 @@ Page(
           if (P.nav && now() && buzzed !== key()) { buzzed = key(); this.buzz(/round|rotary/.test(P.t) || P.m === 'uturn' ? 3 : P.m.includes('left') ? 2 : 1); this.bright(true); if (s.screen !== 'turn' && s.screen !== 'map') s.screen = 'turn' }
           return this.update()
         }
+        case 'streets': s.town[j.k] = j; if (s.screen === 'map') this.update(); return
         case 'way': s.way = j; if (s.screen === 'map') this.update(); return
         case 'list': s.answer = Date.now(); P.list = j.l || []; P.title = j.t || ''; s.page = 0; return this.go('list')
         case 'state': s.st = j; s.stAt = Date.now(); if (s.screen === 'start') this.update(); if (s.screen === 'link') this.go('link'); return
@@ -294,10 +296,10 @@ Page(
       try { run = (getAllAppServices() || []).some((n) => String(n).includes(BACK)) } catch (e) {}
       const ago = o.ago >= 0 ? (o.ago < 100 ? o.ago + ' s' : Math.round(o.ago / 60) + ' min') : ''
       const saw = { trip: L('trip', 'trajet'), none: L('no trip', 'aucun trajet'), closed: L('phone closed', 'téléphone fermé'), no: L('not allowed', 'refusé') }[o.saw] || ''
-      this.line('Kelali OS 0.3.1', 30, 22, 26, false, SOFT)
+      this.line('Kelali OS 0.4.0', 30, 22, 26, false, SOFT)
       row(66, L('Phone', 'Téléphone'), (o.phone === 'yes' ? L('connected', 'relié') : this.linkWord().replace(/^[^:]*: /, '')) + (o.err ? ' (' + o.err.slice(0, 14) + ')' : ''), o.phone === 'yes')
       row(136, L('Opens by itself', 'Ouverture automatique'), !on ? L('not allowed', 'pas autorisée') : run || s.svc === 'on' ? L('on', 'active') : L('stopped ', 'arrêtée ') + (s.svc == null ? '' : s.svc), on && (run || s.svc === 'on'))
-      row(206, L('Last look at the phone', 'Dernier regard au téléphone'), o.looks ? ago + ', ' + saw : L('not yet', 'pas encore'), !!o.looks)
+      row(206, L('Last look at the phone', 'Dernier regard au téléphone'), o.looks ? ago + ', ' + saw + (s.drew == null ? '' : ', ' + s.drew + ' ms') : L('not yet', 'pas encore'), !!o.looks)
       row(276, L('Last opening', 'Dernière ouverture'), o.did || L('none yet', 'aucune'), !!o.did)
       const ok = () => (on ? this.go(P.nav ? 'turn' : 'start') : this.stay(true))
       this.box(MID - 90, 352, 180, 66, 33, BUTTON, ok)
@@ -368,6 +370,31 @@ Page(
       for (const y of [370, 382, 394]) this.box(322, y, 28, 5, 2, WHITE, menu)
       this.area(0, 0, W, 84, () => this.go('turn'))
     },
+    /** The streets under the route: small ones near you, only the bigger ones when the map shows a kilometre. */
+    town(c, px, a, my) {
+      const s = this.state, k = RINGS[s.zoom] > 200 ? 'far' : 'near', o = s.town[k], kx = Math.cos(rad(P.lat)) * 111320
+      const mx = o ? (P.lng - o.lng) * kx : 1e9, mY = o ? (o.lat - P.lat) * 110540 : 1e9
+      if (Math.hypot(mx, mY) > (k === 'far' ? 700 : 170) && Date.now() - s.asked2 > 5000 && !lost()) { s.asked2 = Date.now(); this.ask('streets', { k, lat: P.lat, lng: P.lng }) }
+      if (!o) return
+      const t = Date.now(), cos = Math.cos(a) * px, sin = Math.sin(a) * px, level = s.level || 0, X = [], Y = []
+      for (const l of o.s) { // all points first: both passes use them
+        const x = [], y = []
+        for (let i = 1; i < l.length; i += 2) { const u = l[i] - mx, v = l[i + 1] - mY; x.push(Math.round(MID + u * cos + v * sin)); y.push(Math.round(my - u * sin + v * cos)) }
+        X.push(x); Y.push(y)
+      }
+      const pass = (add, color) => o.s.forEach((l, n) => {
+        const r = l[0], wide = Math.round(Math.max(WIDTH[r] * px, 2 + r)), x = X[n], y = Y[n]
+        if ((level > 1 && r < 1) || (level > 2 && r < 2) || (add < 0 && wide < 6)) return
+        c.setPaint({ color: color[r], line_width: wide + add })
+        for (let i = 1; i < x.length; i++) if (Math.max(x[i - 1], x[i]) > -9 && Math.min(x[i - 1], x[i]) < W + 9 && Math.max(y[i - 1], y[i]) > -9 && Math.min(y[i - 1], y[i]) < 295) c.drawLine({ x1: x[i - 1], y1: y[i - 1], x2: x[i], y2: y[i], color: color[r] })
+      })
+      pass(0, EDGES)
+      if (!level) pass(-4, ROADS) // the dark inside of a wide street
+      // a watch that needs too long draws less from now on
+      s.drew = Date.now() - t
+      if (s.drew > 250 && level < 3) s.level = level + 1
+    },
+
     mapLive() {
       const s = this.state, w = s.w, c = w.map, y0 = s.whole ? s.way : null
       this.set(w.dist, lost() ? '—' : P.ds, 50, true, 170); this.set(w.eta, P.eta, 34, true, 200); this.set(w.km, P.km, 24, false, 200)
@@ -383,6 +410,7 @@ Page(
       }
       const cos = Math.cos(a) * px, sin = Math.sin(a) * px, X = (x, y) => Math.round(MID + (x - cx) * cos + (y - cy) * sin), Y = (x, y) => Math.round(my - (x - cx) * sin + (y - cy) * cos)
       const col = lost() ? GONE : colour()
+      if (!s.whole) this.town(c, px, a, my)
       c.setPaint({ color: col, line_width: 9 })
       for (let i = 0; i + 3 < near.length; i += 2) {
         const x1 = X(near[i], near[i + 1]), y1 = Y(near[i], near[i + 1]), x2 = X(near[i + 2], near[i + 3]), y2 = Y(near[i + 2], near[i + 3])

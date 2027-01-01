@@ -4,6 +4,7 @@ const { chromium } = require('playwright'), http = require('http'), fs = require
 const root = path.join(__dirname, '..'), out = process.argv[2] || root + '/dist/shots', scenes = fs.readFileSync(root + '/../gps-watch/app/src/shared/java/com/martinb/gpsos/watch/Scenes.java', 'utf8')
 fs.mkdirSync(out, { recursive: true })
 const LINE = JSON.parse('"' + scenes.match(/LINE = "(.*)";/)[1] + '"')
+const STREETS = JSON.parse(fs.readFileSync(__dirname + '/streets.json', 'utf8')) // what wear.js sent for the real streets of Québec City
 const fake = ['@zeppos/zml/base-page', '@zeppos/zml/base-side', '@zos/ui', '@zos/display', '@zos/interaction', '@zos/router', '@zos/sensor', '@zos/settings', '@zos/storage', '@zos/app', '@zos/app-service', '@zos/alarm', '@zos/notification']
 const html = (fr) => `<meta charset=utf-8><style>@font-face{font-family:B;src:url(/assets/bip-6/fonts/b.ttf)}@font-face{font-family:M;src:url(/assets/bip-6/fonts/m.ttf)}body{margin:0;background:#333}#w{position:relative;width:390px;height:450px;overflow:hidden;border-radius:90px;background:#000;user-select:none}</style><div id=w></div>
 <script type=importmap>{"imports":{${fake.map((f) => `"${f}":"/tools/fakewatch.js"`).join()},"./widths":"/page/widths.js"}}</script>
@@ -13,6 +14,7 @@ let mode = 'yes', queue = [], heard = [], trip = ''
 const put = (p, o) => queue.push(['/k/' + p, o])
 const answer = (q, fr) => {
   heard.push(q.c)
+  if (q.c === 'streets') put('streets', STREETS[q.k])
   if (q.c === 'trip') put('trip', { id: 'r1', g: LINE })
   if (q.c === 'near' || q.c === 'say') { put('ok', {}); put('list', { t: q.q || (fr ? 'Autour' : 'Nearby'), l: [['Café Krieghoff', '40 m', 'cafe', 46.8042, -71.2252], ['Boulangerie Artisanale Saint-Jean-Baptiste', '60 m', 'bakery', 46.8039, -71.2254], ['Brunet', '60 m', 'pharmacy', 46.8048, -71.226], ['Brasserie Cartier', '90 m', 'restaurant', 46.805, -71.226]].map(([n, s, k, la, lo]) => ({ n, s, k, la, lo })) }) }
   if (q.c === 'home') put('msg', { t: fr ? 'La maison n’est pas enregistrée. Ajoutez-la dans Mes lieux sur votre téléphone.' : 'Home is not saved yet. Add it in My places on your phone.' })
@@ -53,7 +55,8 @@ const answer = (q, fr) => {
     await live({}); ok('trip starts', (await at()) === 'turn'); await shot('06-turn')
     await wait(1200); await tap(195, 200); ok('map', (await at()) === 'map'); await shot('07-map')
     ok('the line has come', heard.includes('trip') && (await p.evaluate(() => page.state.way.near.length)) > 20)
-    await tap(195, 300); ok('zoom out', (await p.evaluate(() => page.state.zoom)) === 2); await shot('08-map-200'); await tap(195, 120)
+    ok('the streets have come', await until(() => p.evaluate(() => page.state.town.near && page.state.town.near.s.length > 50))); await shot('07-map-100')
+    await tap(195, 300); ok('zoom out', (await p.evaluate(() => page.state.zoom)) === 2); await shot('08-map-200'); await tap(195, 300); ok('the bigger streets have come', await until(() => p.evaluate(() => page.state.town.far && page.state.town.far.s.length > 50), 8000)); await shot('08-map-500'); await tap(195, 120); await tap(195, 120)
     await tap(336, 384); ok('menu', (await at()) === 'menu'); await shot('09-menu')
     await tap(107, 140); await wait(100); ok('sound off', await until(() => heard.includes('sound'))); await shot('10-muted')
     await tap(283, 140); ok('full route', await p.evaluate(() => page.state.whole)); await shot('11-whole')
