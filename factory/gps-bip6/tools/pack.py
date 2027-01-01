@@ -12,16 +12,20 @@ def copy(data, change):
             b.writestr(z, change(i.filename, a.read(i)))
     return o.getvalue()
 
-def preview(n, d):  # the scanner takes preview packages only, and those end after two days unless told otherwise
+LIFE = 315360000  # ten years. Seconds from the build time, not a date (zeus writes 172800, two days): build time + this must stay under 2^31
+
+def preview(n, d):  # the scanner takes preview packages only
     if n != 'app.json': return d
-    j = json.loads(d); j.setdefault('packageInfo', {}).update(mode='preview', expiredTime=2147483647)
+    j = json.loads(d); j.setdefault('packageInfo', {}).update(mode='preview', expiredTime=LIFE)
+    assert j['packageInfo']['timeStamp'] + LIFE < 2 ** 31, 'the end date no longer fits in the watch'
     return json.dumps(j, ensure_ascii=False, separators=(',', ':')).encode()
 
 with zipfile.ZipFile(zab) as z:
     zpks = [n for n in z.namelist() if n.endswith('.zpk')]
     assert len(zpks) == 1, zpks
     data = copy(z.read(zpks[0]), lambda n, d: copy(d, preview) if n.endswith('.zip') else d)
-open(f'{out}/{name}.zpk', 'wb').write(data)
-url = f'zpkd1://{base}/{name}.zpk'
+# .zip, like "zeus preview --local" serves it
+open(f'{out}/{name}.zip', 'wb').write(data)
+url = f'zpkd1://{base}/{name}.zip'
 qrcode.make(url, box_size=14, border=4, error_correction=qrcode.constants.ERROR_CORRECT_M).save(f'{out}/{name}-qr.png')
 print(url, len(data))
