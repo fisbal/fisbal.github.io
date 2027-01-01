@@ -75,7 +75,7 @@ public final class MainActivity extends ComponentActivity implements WatchView.H
     }
 
     @Override
-    protected void onNewIntent(Intent i) { super.onNewIntent(i); wake(i); }
+    protected void onNewIntent(Intent i) { super.onNewIntent(i); if (Intent.ACTION_VIEW.equals(i.getAction()) && Alerts.get(this).late()) moveTaskToBack(true); else wake(i); }
 
     /** Opened by the phone at the start of a trip: the screen lights up too. Only for that moment. */
     private void wake(Intent i) {
@@ -95,6 +95,7 @@ public final class MainActivity extends ComponentActivity implements WatchView.H
         super.onStart();
         ph.add(this);
         Alerts.get(this).visible = true;
+        Alerts.get(this).came();
         Alerts.get(this).shown();
         ph.ask("hello");
         if (!ph.nav && view.screen == WatchView.Screen.TURN) view.go(WatchView.Screen.START);

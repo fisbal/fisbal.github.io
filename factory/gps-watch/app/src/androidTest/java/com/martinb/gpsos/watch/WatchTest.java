@@ -135,6 +135,37 @@ public class WatchTest {
         assertTrue("without the link: a card, or the app itself", card || Alerts.get(app).visible);
     }
 
+    private void shell(String c) throws Exception { try (java.io.InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand(c))) { while (in.read() >= 0); } }
+
+    /** The same with the screen off, as on a wrist: at once, without the wait for the phone's link. That link, handed over late, opens nothing twice. */
+    @Test
+    public void aTripWakesTheWatch() throws Exception {
+        home();
+        android.os.PowerManager pm = app.getSystemService(android.os.PowerManager.class);
+        shell("input keyevent KEYCODE_SLEEP");
+        for (int i = 0; i < 50 && pm.isInteractive(); i++) SystemClock.sleep(200);
+        assertFalse("the screen is off", pm.isInteractive());
+        main(() -> Scenes.live(""));
+        long t = SystemClock.uptimeMillis();
+        main(() -> Scenes.tell("/k/open", "{}"));
+        boolean card = false;
+        while (!card && !Alerts.get(app).visible && SystemClock.uptimeMillis() - t < 2500) {
+            for (android.service.notification.StatusBarNotification n : app.getSystemService(NotificationManager.class).getActiveNotifications()) card |= n.getId() == 2;
+            SystemClock.sleep(50);
+        }
+        boolean open = onScreen(5);
+        Log.i("KelaliTest", "screen off: " + (SystemClock.uptimeMillis() - t) + " ms, card=" + card + " open=" + open);
+        assertTrue("screen off: at once", card || open);
+        shell("input keyevent KEYCODE_WAKEUP");
+        SystemClock.sleep(1500);
+        shot("13-woken");
+        if (!open) return;
+        home();
+        shell("am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d kelali://trip");
+        SystemClock.sleep(4000);
+        assertFalse("closed by hand: a late link does not open it again", Alerts.get(app).visible);
+    }
+
     @Test
     public void nearbyAndBack() throws Exception {
         main(() -> { Phone.I.lat = Scenes.LAT; Phone.I.lng = Scenes.LNG; });
