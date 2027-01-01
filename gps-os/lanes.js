@@ -50,6 +50,12 @@ function def(cls, one, ramp) {
     : { ...layout(i, ramp, true, { n: 2, f: 2, b: 0, m: 0 }), unknown: true });
   return DEF.get(k);
 }
+// crosswalks the online map knows and the file does not have yet: [lng, lat, kind], painted by roads3d.js like the others
+const EXTRA = [];
+function addCross(list) { let n = 0;
+  for (const p of list) { const k = Math.cos(p[1] * Math.PI / 180) * 111320, same = q => Math.abs(q[0] - p[0]) * k < 3 && Math.abs(q[1] - p[1]) * 110540 < 3; let has = EXTRA.some(same);
+    if (!has && P) around(p[0], p[1], c => { has = has || c.x.some(same); }); if (!has) { EXTRA.push(p); n++; } }
+  if (EXTRA.length > 3000) EXTRA.splice(0, EXTRA.length - 3000); return n; }
 const covered = (lng, lat) => { if (!P) return false; const [x, y] = tile(lng, lat); return P.wide.has((x >> 2) * 1024 + (y >> 2)); };
 function around(lng, lat, fn) { const [x, y] = tile(lng, lat); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) fn(cell((x + i) * Z + y + j)); }
 // everything within r metres, for the road painter
@@ -61,6 +67,7 @@ function near(lng, lat, r) {
       if (a < lng + dx && e > lng - dx && b < lat + dy && f > lat - dy) w.push(q); }
     for (const p of c.x) if (Math.abs(p[0] - lng) < dx && Math.abs(p[1] - lat) < dy) x.push(p);
   });
+  for (const p of EXTRA) if (Math.abs(p[0] - lng) < dx && Math.abs(p[1] - lat) < dy) x.push(p);
   const defs = {}; for (const c of CLS) for (const one of [true, false]) for (const ramp of [true, false]) defs[c + one + ramp] = def(c, one, ramp);
   return { w, x, defs };
 }
@@ -103,6 +110,6 @@ function apart(p, ux, uy, way, k, ky) {
 }
 // the lane to drive in when nothing else decides: the right-hand one that goes straight on
 function keep(l) { let i = l.n - 1; if (l.turns) { let j = i; while (j >= 0 && l.turns[j] && !(l.turns[j] & 8)) j--; if (j >= 0) i = j; } return l.left + (i + 0.5) * l.lw; }
-window.gpsLanes = { open, near, at, keep, covered, get ready() { return !!P; } };
+window.gpsLanes = { open, near, addCross, at, keep, covered, get ready() { return !!P; } };
 open();
 })();

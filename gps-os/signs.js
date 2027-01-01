@@ -3,12 +3,13 @@
      - looking at the map: every stop sign, one per approach,
      - driving without a trip: only the signs facing you,
      - on a trip: only the signs on your route, in your direction, plus the painted stop line.
-   A sign on the street you cross is never shown while driving: it is not for you.
+     - the signs of the other streets close by are there too, as a driver sees them: from behind (plain grey), turned away from you.
+   Only a red sign with its word is for you. Martin, 2027-01-01: "Most of junctions get not stop signs on map but exist real".
    Quebec signs read ARRÊT; elsewhere STOP, ALTO or PARE. */
 (() => {
 const map = window.gpsMap; if (!map) return;
 const all = new Map();          // OSM node id → { p, dir (way you are driving when it faces you, null = unknown), at (sign position), w (word), hidden }
-let sig = '', routeRef = null, onRoute = new Map(), shown = [];
+let sig = '', routeRef = null, onRoute = new Map(), beside = new Map(), shown = [], others = [];
 const kx = lat => Math.cos(lat * Math.PI / 180) * 111320, KY = 110540;
 const brg = (a, b) => (Math.atan2((b[0] - a[0]) * kx(a[1]), (b[1] - a[1]) * KY) * 180 / Math.PI + 360) % 360;
 const dist = (a, b) => Math.hypot((b[0] - a[0]) * kx(a[1]), (b[1] - a[1]) * KY);
@@ -42,15 +43,27 @@ function icon(text) {
   g.fillText(text, cx, cy + 1);
   return g.getImageData(0, 0, W, H);
 }
+/* The same sign for the traffic of another street: from behind (side = false) or from the side, a grey plate without a word. */
+function back(side) {
+  const W = 72, H = 96, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), cx = W / 2, cy = 34, f = side ? 0.42 : 1;
+  const oct = r => { g.beginPath(); for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; g.lineTo(cx + Math.cos(a) * r * f, cy + Math.sin(a) * r); } g.closePath(); };
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.ellipse(cx, H - 4, 11, 3.5, 0, 0, 7); g.fill();
+  g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 4; g.shadowOffsetY = 1.5; g.fillStyle = '#7d838a'; oct(29); g.fill(); g.shadowColor = 'transparent';
+  const l = g.createLinearGradient(0, 6, 0, 62); l.addColorStop(0, '#c4c9ce'); l.addColorStop(1, '#a2a8af'); g.fillStyle = l; oct(26.5); g.fill();
+  g.fillStyle = '#8b9097'; g.fillRect(cx - 2.5, 12, 5, H - 17); g.fillStyle = '#d3d7db'; g.fillRect(cx - 2.5, 12, 2, H - 17); // the post stands behind the plate: seen from here it is in front
+  return g.getImageData(0, 0, W, H);
+}
 function ensure() {
   for (const t of ['ARRÊT', 'STOP', 'ALTO', 'PARE']) if (!map.hasImage('stop-' + t)) map.addImage('stop-' + t, icon(t), { pixelRatio: 2 });
+  for (const t of [false, true]) if (!map.hasImage('stop-back' + +t)) map.addImage('stop-back' + +t, back(t), { pixelRatio: 2 });
   if (!map.getSource('stopsigns')) map.addSource('stopsigns', { type: 'geojson', data: fc() });
   if (!map.getLayer('stopsigns')) map.addLayer({ id: 'stopsigns', type: 'symbol', source: 'stopsigns', minzoom: 15,
     layout: { 'icon-image': ['concat', 'stop-', ['get', 'w']], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-ignore-placement': false, 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
-      'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.45, 17, 0.8, 19, 1.15] },
+      'symbol-sort-key': ['get', 'b'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, ['*', 0.45, ['get', 's']], 17, ['*', 0.8, ['get', 's']], 19, ['*', 1.15, ['get', 's']]] },
     paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.5, 1] } }, map.getLayer('tlights') ? 'tlights' : undefined);
 }
-const fc = () => ({ type: 'FeatureCollection', features: shown.map(s => ({ type: 'Feature', properties: { w: s.w }, geometry: { type: 'Point', coordinates: s.at } })) });
+const point = (s, w, k, b) => ({ type: 'Feature', properties: { w, s: k, b }, geometry: { type: 'Point', coordinates: s.at } });
+const fc = () => ({ type: 'FeatureCollection', features: [...others.map(([s, t]) => point(s, 'back' + t, 0.8, 0)), ...shown.map(s => point(s, s.w, 1, 1))] });
 
 /* ---------- reading OpenStreetMap: which way does each sign face? ---------- */
 const RANK = ['service', 'living_street', 'residential', 'unclassified', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
@@ -74,7 +87,10 @@ function read(s, ways) {
   if (arms.length > 2) { // mapped on the junction itself (4 in 10 in Quebec City): one sign on each road that must stop there
     // everybody at an all-way stop or where all the roads are equal; else the smaller road, or the one that ends there
     const top = Math.max(...arms.map(a => a.k)), equal = arms.every(a => a.k === top), stem = a => arms.length === 3 && !arms.some(o => o !== a && diff(o.b, a.b) > 140);
-    const must = arms.filter(a => a.in && (t.stop === 'all' || a.k < top || (equal && (stem(a) || (arms.length > 3 && t.stop !== 'minor')))));
+    // only driveways besides the road itself: the sign is on the road, for everybody (seen from above at 9 such places in Quebec City, 2027-01-01)
+    const main = arms.filter(a => a.k === top).sort((a, b) => a.L - b.L), drive = t.stop !== 'minor' && t.stop !== 'all' && top > 0 && main.length === 2 && arms.every(a => a.k === top || a.k === 0);
+    if (drive && main[0].L < 35 && main[1].L > main[0].L * 1.5) main.shift(), arms.splice(0, arms.length, ...main); // just before the end of the road: only for who arrives there
+    const must = arms.filter(a => a.in && (t.stop === 'all' || drive || a.k < top || (equal && (stem(a) || (arms.length > 3 && t.stop !== 'minor')))));
     if (!must.length) return [{ p, dir: null, at: p, w, hidden: true }]; // not sure who stops: on the map, never while driving
     return must.map(a => { const q = go(p, a.b, Math.min(9, a.L / 2)), d = (a.b + 180) % 360; return { p: q, dir: d, at: go(q, d + 90, 5.2), w }; });
   }
@@ -120,32 +136,44 @@ function facesRoute(s, S, near) { // is this sign on our road, for our direction
   if (!b || s.hidden) return false;
   if (s.dir != null) return true;
   let best = null; for (const x of cross) { const d = dist(s.p, x); if (d < 40 && (!best || d < best.d)) best = { d, x }; }
-  return best && best.d > 1 ? diff(brg(s.p, best.x), b.h) < 90 : false; // the junction must be ahead of us, not behind; not sure = not shown
+  const ours = !!best && best.d > 1 && diff(brg(s.p, best.x), b.h) < 90; if (ours) s.way = b.h; return ours; // the junction must be ahead of us, not behind; not sure = not shown
+}
+// 1 = seen from the side, 0 = from behind; one that faces us but is not for us (a street beside ours) stays away: it could be taken for ours
+const turned = (o, s, h) => { const d = diff(s.dir, h); if (d > 50) o.push([s, d < 125 ? 1 : 0]); };
+const here = S => S.pos ? Math.round(S.pos.lng * 400) + ',' + Math.round(S.pos.lat * 500) : ''; // a new answer about every 200 m
+const AROUND = 400; // metres around the car where the signs of the other streets stand too
+function besideRoute(s, S, near) { // does this sign stand at a junction of our trip?
+  const c = S.route.geometry.coordinates, k = kx(s.p[1]);
+  for (const i of near) { const ax = (c[i][0] - s.p[0]) * k, ay = (c[i][1] - s.p[1]) * KY; if (ax > 3000 || ax < -3000 || ay > 3000 || ay < -3000) continue;
+    const dx = (c[i + 1][0] - c[i][0]) * k, dy = (c[i + 1][1] - c[i][1]) * KY, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0; if (Math.hypot(ax + t * dx, ay + t * dy) < 35) return Math.round(brg(c[i], c[i + 1])); }
+  return -1;
 }
 function refresh() {
   const S = window.gpsS; if (!S) return;
   const nav = !!(S.nav && S.route), car = S.mode === 'car', free = !nav && car && S.follow && S.movedOnce && S.heading != null;
-  if ((S.nav ? S.route : null) !== routeRef) { routeRef = S.nav ? S.route : null; onRoute = new Map(); cross = nav ? crossings(S) : []; }
-  const k = nav ? 'n' + (S.pos ? Math.round(S.pos.lng * 100) + ',' + Math.round(S.pos.lat * 100) : '') : free ? 'f' + Math.round(S.heading / 30) % 12 : 'a';
+  if ((S.nav ? S.route : null) !== routeRef) { routeRef = S.nav ? S.route : null; onRoute = new Map(); beside = new Map(); cross = nav ? crossings(S) : []; }
+  const k = nav ? 'n' + here(S) : free ? 'f' + Math.round(S.heading / 30) % 12 + here(S) : 'a';
   const now = k + '|' + all.size + '|' + S.mode; if (now === sig && routeRef === refresh.ref) return;
   sig = now; refresh.ref = routeRef;
-  const list = []; let part = null; // the pieces of the trip near the car, found once: a long trip has 100,000 of them
+  const list = [], rest = []; let part = null; // the pieces of the trip near the car, found once: a long trip has 100,000 of them
   const near = () => { if (part) return part; const c = S.route.geometry.coordinates, k = S.pos ? kx(S.pos.lat) : 0; part = [];
     for (let i = 0; i < c.length - 1; i++) if (!S.pos || (Math.abs(c[i][0] - S.pos.lng) * k < 7500 && Math.abs(c[i][1] - S.pos.lat) * KY < 7500)) part.push(i); return part; };
   for (const [id, s] of all) {
     if (nav) {
       if (!car || (S.pos && dist(s.p, [S.pos.lng, S.pos.lat]) > 4000)) continue;
-      if (!onRoute.has(id)) onRoute.set(id, facesRoute(s, S, near())); if (!onRoute.get(id)) continue;
-    } else if (free && (s.dir == null ? s.hidden : diff(s.dir, S.heading) > 60)) continue;
+      if (!onRoute.has(id)) onRoute.set(id, facesRoute(s, S, near()));
+      if (!onRoute.get(id)) { if (s.dir != null && !s.hidden && S.pos && dist(s.p, [S.pos.lng, S.pos.lat]) < AROUND) { if (!beside.has(id)) beside.set(id, besideRoute(s, S, near())); const h = beside.get(id); if (h >= 0) turned(rest, s, h); } continue; }
+    } else if (free && (s.dir == null ? s.hidden : diff(s.dir, S.heading) > 60)) { if (s.dir != null && S.pos && dist(s.p, [S.pos.lng, S.pos.lat]) < AROUND) turned(rest, s, S.heading); continue; }
     list.push(s);
   }
-  if (list.length === shown.length && list.every((s, i) => s === shown[i])) return; // same signs: leave the map alone
-  shown = list; map.getSource('stopsigns')?.setData(fc());
+  const same = list.length === shown.length && list.every((s, i) => s === shown[i]);
+  if (same && rest.length === others.length && rest.every((s, i) => s[0] === others[i][0] && s[1] === others[i][1])) return; // same signs: leave the map alone
+  shown = list; others = rest; map.getSource('stopsigns')?.setData(fc()); if (same) return;
   dispatchEvent(new CustomEvent('gps-stops', { detail: nav ? shown : [] })); // navui paints the stop lines
 }
 map.on('style.load', () => setTimeout(ensure, 350));
 if (map.isStyleLoaded()) ensure(); else map.once('idle', ensure);
 // while driving the map moves every frame: look at most once a second
 let t = 0; map.on('moveend', () => { if (!t) t = setTimeout(() => { t = 0; refresh(); }, 1000); });
-window.gpsStops = { add, put, packed, refresh, word, shown: () => shown, list: () => [...all.values()], count: () => all.size };
+window.gpsStops = { add, put, packed, refresh, word, shown: () => shown, others: () => others, list: () => [...all.values()], count: () => all.size };
 })();
