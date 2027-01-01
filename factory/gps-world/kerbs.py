@@ -29,10 +29,11 @@ def raster(k, q): # the ground from above: light sent back, height, number of po
         except Exception: time.sleep(5 * n)
     x0, y1 = np.floor(q[0]), np.ceil(q[3]); w, h = int((q[2] - x0) / RES) + 2, int((y1 - q[1]) / RES) + 2; I = np.zeros(w * h, 'f4'); Z = I.copy(); N = I.copy()
     with laspy.open(io.BytesIO(b)) as f:
-        oz = f.header.z_min
+        oz = f.header.z_min; m = 0
         for p in f.chunk_iterator(4_000_000):
             c = np.asarray(p.classification); g = (c == 2) | (c == 11); i = ((y1 - np.asarray(p.y)[g]) / RES).astype(int) * w + ((np.asarray(p.x)[g] - x0) / RES).astype(int)
-            v = np.asarray(p.intensity)[g].astype('f4'); I += np.bincount(i, 20 * np.exp((v - 25000) / 12000) if v.size and np.median(v) > 5000 else v, len(I)).astype('f4'); Z += np.bincount(i, np.asarray(p.z)[g] - oz, len(I)).astype('f4'); N += np.bincount(i, minlength=len(I)).astype('f4')
+            v = np.asarray(p.intensity)[g].astype('f4'); m = m or (np.median(v) if v.size else 0) # one scale for the whole square
+            I += np.bincount(i, 20 * np.exp((v - 25000) / 12000) if m > 12000 else v / 60 if m > 1000 else v, len(I)).astype('f4'); Z += np.bincount(i, np.asarray(p.z)[g] - oz, len(I)).astype('f4'); N += np.bincount(i, minlength=len(I)).astype('f4')
     return I.reshape(h, w), Z.reshape(h, w), N.reshape(h, w), x0, y1
 def sections(I, Z, N, x0, y1, line): # across the street: usual light and height at every quarter metre, over 16 m along it
     n = max(2, int(line.length) + 1); d = np.linspace(0, line.length, n); at = lambda v: shapely.get_coordinates(shapely.line_interpolate_point(line, np.clip(v, 0, line.length)))
@@ -81,6 +82,8 @@ def job(a):
             r = sections(I, Z, N, x0, y1, l)
             if r: o.append((i, shapely.line_locate_point(L, shapely.points(r[0])).astype('f4'), edges(r[2], r[3]).astype('f4')))
     v = np.where(N > 0, np.clip(I / np.maximum(N, 1), 1, 255), 0).astype('u1'); pickle.dump(o, open(out + '~', 'wb')); os.rename(out + '~', out)
+    from rasterio.features import rasterize; from rasterio.transform import from_origin; b2 = shapely.box(q[0] - 60, q[1] - 60, q[2] + 60, q[3] + 60)
+    v = v * rasterize([(shapely.buffer(shapely.union_all(shapely.intersection(G[TR.query(b2, predicate='intersects')], b2)), 60), 1)], v.shape, transform=from_origin(x0, y1, RES, RES), dtype='u1') # only what lies near a street: a third of the room on disk
     import zlib; open(out[:-4] + '.img', 'wb').write(struct.pack('<4d', x0, y1, *v.shape) + zlib.compress(v.tobytes(), 1)) # the picture from above, to look at
     return len(o)
 if __name__ == '__main__':
