@@ -24,6 +24,7 @@ import java.util.ArrayList;
  *   MBWake.over()                  Android's page "Display over other apps", needed to open while another app is used
  *   MBWake.test(seconds)           listens for a moment with the app open, 0 = stop
  *   MBWake.teach(seconds)          learns the owner's voice: state() has teaching, learned (of 4) and knows
+ *   MBWake.hide()                  Android's switch for the notification that stays; state() has hidden
  *   MBWake.take()                  true once, just after the word opened the app
  */
 public final class WakeBridge implements Application.ActivityLifecycleCallbacks {
@@ -37,7 +38,7 @@ public final class WakeBridge implements Application.ActivityLifecycleCallbacks 
         try {
             return new JSONObject().put("on", WakeService.wanted(act)).put("always", WakeService.prefs(act).getBoolean("always", false)).put("mic", WakeService.mic(act))
                     .put("over", Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(act)).put("running", WakeService.running).put("listening", WakeService.listening).put("heard", WakeService.heard)
-                    .put("teaching", WakeService.teaching).put("learned", WakeService.learned).put("knows", WakeService.mine(act).exists()).toString();
+                    .put("teaching", WakeService.teaching).put("learned", WakeService.learned).put("knows", WakeService.mine(act).exists()).put("hidden", WakeService.hidden(act)).toString();
         } catch (JSONException e) { return "{}"; }
     }
 
@@ -65,6 +66,9 @@ public final class WakeBridge implements Application.ActivityLifecycleCallbacks 
 
     @JavascriptInterface
     public void teach(int seconds) { WakeService.learned = 0; WakeService.teaching = true; WakeService.tryUntil = SystemClock.elapsedRealtime() + Math.min(60, seconds) * 1000L; WakeService.changed(); }
+
+    @JavascriptInterface
+    public void hide() { act.runOnUiThread(() -> { try { act.startActivity(WakeService.hide(act)); } catch (RuntimeException ignored) { } }); }
 
     @JavascriptInterface
     public boolean take() {

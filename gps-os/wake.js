@@ -23,10 +23,10 @@ setTimeout(opened, 1500); // the app was closed: the word started it
 const at = document.getElementById('voiceBox'); if (!at) return;
 const box = el('div'); box.id = 'wakeBox';
 const h = el('h3'), p = el('p', 'muted'), r1 = el('label', 'row'), on = el('input'), t1 = el('span'), more = el('div'), f = el('label', 'field'), ft = el('span'), when = el('select'), note = el('p', 'muted small'),
-  over = el('button', 'wide'), overNote = el('p', 'muted small'), teach = el('button', 'wide'), teachNote = el('p', 'muted small'), test = el('button', 'ghost wide'), ear = el('p');
-on.type = 'checkbox'; on.id = 'optWake'; when.id = 'optWakeWhen'; over.type = test.type = teach.type = 'button'; teach.id = 'btnWakeTeach'; over.id = 'btnWakeOver'; test.id = 'btnWakeTest'; ear.id = 'wakeEar'; ear.setAttribute('role', 'status');
+  over = el('button', 'wide'), overNote = el('p', 'muted small'), teach = el('button', 'wide'), teachNote = el('p', 'muted small'), hide = el('button', 'ghost wide'), hideNote = el('p', 'muted small'), test = el('button', 'ghost wide'), ear = el('p');
+on.type = 'checkbox'; on.id = 'optWake'; when.id = 'optWakeWhen'; hide.type = over.type = test.type = teach.type = 'button'; teach.id = 'btnWakeTeach'; hide.id = 'btnWakeHide'; over.id = 'btnWakeOver'; test.id = 'btnWakeTest'; ear.id = 'wakeEar'; ear.setAttribute('role', 'status');
 for (const v of ['charge', 'always']) { const o = el('option'); o.value = v; when.append(o); }
-r1.append(on, t1); f.append(ft, when); more.append(teach, teachNote, f, note, over, overNote, test, ear); box.append(h, p, r1, more); at.after(box);
+r1.append(on, t1); f.append(ft, when); more.append(teach, teachNote, f, note, over, overNote, hide, hideNote, test, ear); box.append(h, p, r1, more); at.after(box);
 let T = null;
 function words(s) {
   h.textContent = L('Open by voice', 'Ouvrir à la voix');
@@ -42,17 +42,20 @@ function words(s) {
     : L('Good for the car: it listens only while the phone is charging. Android shows its green microphone sign then.', 'Idéal en auto : l’écoute marche seulement quand le téléphone se recharge. Android affiche alors son signe vert du micro.');
   over.textContent = L('Let it open over other apps', 'Permettre d’ouvrir par-dessus les autres applis');
   overNote.textContent = L('Without this, you get a card to tap when you are using another app. On Android’s page, choose Kelali OS and turn it on. If Android says “Restricted setting”: open the phone’s settings, Apps, Kelali OS, the three dots at the top, “Allow restricted settings”, then try again.', 'Sans cela, vous aurez une carte à toucher quand vous utilisez une autre appli. Sur la page d’Android, choisissez Kelali OS et activez. Si Android dit « Paramètre restreint » : ouvrez les paramètres du téléphone, Applications, Kelali OS, les trois points en haut, « Autoriser les paramètres restreints », puis réessayez.');
+  hide.textContent = L('Hide the message in my notifications', 'Masquer le message dans mes notifications');
+  hideNote.textContent = L('Android’s page opens: turn off the switch for this message. It keeps listening for “Kelali”.', 'La page d’Android s’ouvre : désactivez l’interrupteur de ce message. L’écoute du mot « Kelali » continue.');
   test.textContent = T && !T.teach ? L('Stop', 'Arrêter') : L('Try it now', 'Essayer maintenant');
 }
 function show() {
   const s = read(), yes = !!s.on && !!s.mic; words(s);
-  on.checked = yes; more.hidden = !yes; when.value = s.always ? 'always' : 'charge'; over.hidden = overNote.hidden = !!s.over;
+  on.checked = yes; more.hidden = !yes; when.value = s.always ? 'always' : 'charge'; over.hidden = overNote.hidden = !!s.over; hide.hidden = hideNote.hidden = !B.hide || !!s.hidden;
   return s;
 }
 function stop(msg) { clearInterval(T?.i); T = null; B.test(0); if (msg != null) ear.textContent = msg; show(); }
 on.addEventListener('change', () => { if (T) stop(''); B.set(on.checked, when.value === 'always', lang()); ear.textContent = ''; if (!on.checked) more.hidden = true; else setTimeout(show, 400); });
 when.addEventListener('change', () => { B.set(true, when.value === 'always', lang()); show(); });
 over.addEventListener('click', () => B.over());
+hide.addEventListener('click', () => B.hide());
 teach.addEventListener('click', () => {
   if (T) { const was = T.teach; stop(''); if (was) return; }
   teach.after(ear); ear.textContent = L('Opening the microphone…', 'Ouverture du micro…');

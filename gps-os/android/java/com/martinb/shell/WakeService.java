@@ -196,20 +196,35 @@ public class WakeService extends Service {
                 .setContentIntent(p).setAutoCancel(true).setCategory(Notification.CATEGORY_REMINDER).build());
     }
 
-    /** The notification that stays. It must be there within seconds of the start, or Android ends the app. */
+    /** The notification Android wants as long as the service is there (it must come within seconds of the start, or Android ends the app).
+     *  Written once and then left alone: writing it again would bring it back after the owner swiped it away. "Hide this" opens Android's own
+     *  switch for it; the listening goes on without it, and Android's microphone sign still shows when the microphone is open. */
     private synchronized boolean show() {
-        String t = listening ? say(this, "Listening for “Kelali”", "J’attends le mot « Kelali »") : prefs(this).getBoolean("always", false) ? say(this, "Resting", "En pause") : say(this, "Resting: listens on the charger", "En pause : écoute sur le chargeur");
         if (running && !alive) return false;
+        String t = say(this, "Say “Kelali” to open the app", "Dites « Kelali » pour ouvrir l’application");
         if (t.equals(shown)) return true;
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         channel(nm, QUIET, say(this, "Listening for “Kelali”", "Écoute du mot « Kelali »"), NotificationManager.IMPORTANCE_LOW);
         PendingIntent p = PendingIntent.getActivity(this, 1, app(this), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = card(this, QUIET).setContentTitle(t).setContentText(say(this, "Only on this phone. Nothing is kept or sent.", "Seulement sur ce téléphone. Rien n’est gardé ni envoyé.")).setContentIntent(p).setOngoing(true).build();
+        Notification.Builder b = card(this, QUIET).setContentTitle(t).setContentText(say(this, "Only on this phone. No sound is kept or sent.", "Seulement sur ce téléphone. Aucun son n’est gardé ni envoyé."))
+                .setContentIntent(p).setOngoing(true).setShowWhen(false).setVisibility(Notification.VISIBILITY_SECRET); // not on the lock screen
+        if (Build.VERSION.SDK_INT >= 26) b.addAction(new Notification.Action.Builder(null, say(this, "Hide this", "Masquer"), PendingIntent.getActivity(this, 4, hide(this), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        Notification n = b.build();
         if (!shown.isEmpty()) { nm.notify(ID, n); shown = t; return true; }
         try {
             if (Build.VERSION.SDK_INT >= 30) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE); else startForeground(ID, n);
             shown = t; return true;
         } catch (RuntimeException e) { Log.w("MBWake", "refused", e); ask(this); return false; }
+    }
+
+    /** Android's page with the switch of this one notification (the cards to tap have their own). */
+    static Intent hide(Context c) {
+        return new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID, QUIET).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+    static boolean hidden(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return true; // no such switch there
+        NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE); NotificationChannel ch = nm.getNotificationChannel(QUIET);
+        return !nm.areNotificationsEnabled() || ch != null && ch.getImportance() == NotificationManager.IMPORTANCE_NONE;
     }
 
     /** After a restart of the phone or an update Android wants one tap before the microphone may be used again. */
