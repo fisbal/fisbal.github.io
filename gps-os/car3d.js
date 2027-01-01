@@ -59,9 +59,13 @@ const v3 = () => new THREE.Vector3();
 const draco = new DRACOLoader().setDecoderPath(BASE + 'three/addons/draco/');
 const loader = new GLTFLoader().setDRACOLoader(draco);
 const cache = {}, RIDE = { train: 1, coach: 1, railcar: 1, 'railcar-mid': 1, plane: 1 };
-function loadModel(name) {
-  if (!cache[name]) cache[name] = loader.loadAsync(BASE + `models/${name}.glb`).then(g => name === 'walker' ? person(g) : RIDE[name] ? ride(g.scene, name) : normalise(g.scene, name));
-  return cache[name];
+/* The three heaviest cars (150 000 to 360 000 triangles, most of the whole picture) have a light copy (32 000 to 80 000) for
+   slower devices, made by factory/gps-vehicles/lite.mjs: the same car at the size it has on the map. */
+const LITE = { ferrari: 1, jeep: 1, concept: 1 }, light = name => !!LITE[name] && (window.gpsPerf?.level || 0) > 1;
+function loadModel(name, small = light(name)) {
+  const file = small ? name + '-lite' : name;
+  if (!cache[file]) cache[file] = loader.loadAsync(BASE + `models/${file}.glb`).catch(e => { if (!small) throw e; return loader.loadAsync(BASE + `models/${name}.glb`); }).then(g => name === 'walker' ? person(g) : RIDE[name] ? ride(g.scene, name) : normalise(g.scene, name));
+  return cache[file];
 }
 let aoTex;
 const ao = () => aoTex || (aoTex = new THREE.TextureLoader().load(BASE + 'models/ferrari_ao.png'));
@@ -468,7 +472,7 @@ function create(map) {
     st.kind = KINDS[kind] ? kind : 'sport';
     const ticket = ++want, sort = k => KINDS[k].ride || KINDS[k].person ? k : 'car';
     if (car && st.of && sort(st.of) !== sort(st.kind)) { scene?.remove(car); car = null; st.car = null; } // a train is never shown as the car it was a moment ago
-    const base = await loadModel(KINDS[st.kind].model);
+    const small = light(KINDS[st.kind].model), base = await loadModel(KINDS[st.kind].model, small);
     if (ticket !== want) return;
     const tow = KINDS[st.kind].tow ? await loadModel(KINDS[st.kind].tow) : null; if (ticket !== want) return;
     let next = dress(base, st.kind, false, tow); st.axle = null;
@@ -477,10 +481,11 @@ function create(map) {
       const all = new THREE.Group(); all.userData = { ...next.userData }; all.add(next, dress(mid, 'train'), dress(mid, 'train'), dress(base, 'train', true)); next = all; st.lit = null;
     }
     if (scene) { if (car) scene.remove(car); scene.add(next); }
-    car = next; st.car = car; st.of = st.kind; st.flashing = false; st.lamps = [];
+    car = next; st.car = car; st.of = st.kind; st.small = small; st.flashing = false; st.lamps = [];
     car.traverse(o => { const u = o.userData; if (u.flash != null) st.flashing = true; if (u.flash != null || u.dark || u.signal) st.lamps.push(o); });
     window.gpsCarRing?.(); map.triggerRepaint();
   }
+  addEventListener('gps-perf', () => { if (car && st.of === st.kind && light(KINDS[st.kind].model) !== st.small) setKind(st.kind).catch(e => console.warn('car3d', e)); });
   return {
     layer, st, setKind,
     repaint(kind) { // a new colour for what is on screen, at once and without loading anything
@@ -507,7 +512,7 @@ async function thumbnails(size = 320, only, paint) { // paint: all of them in th
   const out = {};
   for (const k of Object.keys(KINDS).filter(k => !KINDS[k].person && !KINDS[k].ride && (!only || only.includes(k)))) {
     const was = mine[k]; if (paint != null) mine[k] = paint;
-    const K = KINDS[k], v = dress(await loadModel(K.model), k, false, K.tow && await loadModel(K.tow)), L = v.userData.length; mine[k] = was;
+    const K = KINDS[k], v = dress(await loadModel(K.model, false), k, false, K.tow && await loadModel(K.tow)), L = v.userData.length; mine[k] = was;
     if (K.flip) v.scale.x = -1; // made mirrored for the map
     const cam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 200);
     cam.position.set(L * 1.1, L * 0.62, L * 1.2); cam.lookAt(0, 0.45, 0);
