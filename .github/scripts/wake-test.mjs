@@ -45,6 +45,7 @@ const why = (p) => { try {
   say('   why: ' + [g(pw, /mWakefulness=\w+/), 'top ' + top(), g(sh('dumpsys window'), /mCurrentFocus=.*/), g(sh('dumpsys activity activities'), /KeyguardShowing=\w+/i), g(sh('dumpsys activity services ' + PKG), /isForeground=\w+/)].join(' | '));
   say(adb('logcat', '-d', '-v', 'time').split('\n').filter((l) => /MBWake|AndroidRuntime|ackground activity|ActivityTaskManager: START|BackgroundStart|fullScreenIntent|Waking up|Going to sleep|RecordActivity|chromium.*rror/i.test(l)).slice(-22).map((l) => '     ' + l.slice(0, 260)).join('\n'));
 } catch (e) { say('   why: ' + e.message); } };
+const there = (id) => new RegExp(`NotificationRecord\\([^\\n]*pkg=${PKG} [^\\n]*id=${id}\\b`).test(notes()); // on the phone now, not in its history
 const notes = () => sh('dumpsys notification --noredact');
 // the sound file lies there the moment the microphone opens: silence, the word, silence
 const DIR = `/sdcard/Android/data/${PKG}/files`;
@@ -94,9 +95,9 @@ try {
   }
   launch(); await wait(3000); sh('input keyevent SLEEP'); await wait(8000);
   check(!/mWakefulness=Awake/.test(sh('dumpsys power')), 'screen turned off afterwards, nothing said: it stays dark'); sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); await wait(1500);
-  launch(); await wait(2500); mouth(YES); await other(); await until('a card', () => new RegExp(`${PKG}\\|7413`).test(notes()), 12); photo('8-card');
-  check(!mine() && new RegExp(`${PKG}\\|7413`).test(notes()), 'another app, not allowed over it: a card to tap'); mouth(null);
-  await wait(1000); sh('input keyevent SLEEP'); await wait(12000); check(!/mWakefulness=Awake/.test(sh('dumpsys power')) && !new RegExp(`${PKG}\\|7413`).test(notes()), 'the card goes away by itself and does not light the screen later'); sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); await wait(1500);
+  launch(); await wait(2500); mouth(YES); await other(); await until('a card', () => there(7413), 12); photo('8-card');
+  check(!mine() && there(7413), 'another app, not allowed over it: a card to tap'); mouth(null);
+  await wait(1000); sh('input keyevent SLEEP'); await wait(12000); check(!/mWakefulness=Awake/.test(sh('dumpsys power')) && !there(7413), 'the card goes away by itself and does not light the screen later'); sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); await wait(1500);
 
   // locked with a code: never around the lock
   sh('locksettings set-pin 1234'); sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW allow`); launch(); await wait(3000); mouth(YES); sh('input keyevent SLEEP'); await wait(1000);
@@ -109,7 +110,7 @@ try {
   sh('locksettings clear --old 1234'); sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); await wait(1000);
 
   // an update ends the service: one tap brings it back
-  sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); adb('install', '-r', 'app.apk'); await wait(6000); check(/wake_ask/.test(notes()), 'after an update: a card asks for one tap'); photo('11-ask');
+  sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); adb('install', '-r', 'app.apk'); await wait(6000); check(there(7412), 'after an update: a card asks for one tap'); photo('11-ask');
   launch(); p = await page(); if (!p) { why(); throw Error('no page after the update'); } await wait(2000); check((await state(p)).running, 'opening the app is enough too');
   await p.run(`document.getElementById('optWake').click();0`); await wait(2000); s = await state(p);
   check(!s.on && !s.running && !/WakeService/.test(sh(`dumpsys activity services ${PKG}`)), 'turned off: the service is gone');
