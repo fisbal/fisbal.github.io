@@ -1894,7 +1894,8 @@ function stopTick(me, r) {
   const k = r.steps.findIndex(s => s.stop), at = r.steps[k]?.maneuver?.location, d = Math.min(hav(me, [v.lng, v.lat]), at ? hav(me, at) : 1e9), spd = S.pos.spd || 0;
   v.min = Math.min(v.min ?? 1e9, d);
   const still = S.parkAt && hav(me, S.parkAt) < 12 ? (Date.now() - (S.parkT || Date.now())) / 1000 : 0;
-  if (k < 0 || S.stepIdx > k || (d < 60 && spd < 8) || (d < 150 && still >= 60)) {
+  const to = k < 0 ? null : (r.turnAt || (r.turnAt = turnsAt(r)))[k], far = to != null && roadLeft(r, to) > 120; // beside it, across the other lanes: the way in is still to come
+  if (k < 0 || S.stepIdx > k || (d < 60 && spd < 8 && !far) || (d < 150 && still >= 60)) {
     r.stop = null; r.traffic = r.traffic || { delay: 0, live: false, works: 0, features: [] }; S.backup = S.backup || { list: [] }; // faster ways and missed turns are watched again
     if (k >= 0 && S.stepIdx <= k) { if (S.stepIdx < k || !S.spoken[k + 'now']) say(stepText(r.steps[k])); S.stepIdx = Math.min(k + 2, r.steps.length - 1); showStep(); }
   } else if ((v.miss || 0) >= 2 && d > v.min + 4000) {
@@ -2075,6 +2076,22 @@ function skipCount(step, prev, d) {
   }
   return n >= 1 && n <= 3 ? n + 1 : 0;
 }
+/* Metres still to drive to point `to` of the route (metres from its start; its end when not given), or null when that
+   can't be told: not on the route, or facing against it. Walkers cross where they like: for them the straight line decides. */
+function roadLeft(r, to) {
+  if ((S.mode !== 'car' && S.mode !== 'bike') || r.trip || !S.snapped || !S.snapPt || S.routeIdx == null || S.wrong || S.aside || S.wrongN || S.asideN) return null;
+  if (!r.cum) turnsAt(r);
+  return Math.max(0, (to ?? r.cum.at(-1)) - r.cum[S.routeIdx] - gDist(r.geometry.coordinates[S.routeIdx], S.snapPt));
+}
+/* Beside a place is not at the place: on a street with a strip in the middle the door passes by 25 m away, across the other
+   lanes, with the turn back still to come (Martin's drive of 2027-01-01: the trip ended there at 29 km/h). So the road that
+   is left decides. Off the route (a lot, a driveway, another way in) the car must be slowing down to stop. */
+function atDoor(r, dD) {
+  if (dD >= 30) return false;
+  if (S.mode !== 'car' && S.mode !== 'bike') return true;
+  const left = roadLeft(r), slow = !(S.pos.spd > 2.5);
+  return left == null ? slow : left < 15 || (left < 35 && slow);
+}
 /* End the trip by itself once you are really there: at the door (30 m), or parked near it. Parked = stopped for a
    while AND either off the road (a parking lot or driveway) or long enough that it can't be a red light or a jam.
    A stop at a light or in traffic close to the destination keeps the trip going. */
@@ -2088,7 +2105,7 @@ function arrivedCheck(me, r) {
   const offRoad = distToLine(S.raw ? [S.raw.lng, S.raw.lat] : me, r.geometry.coordinates) > Math.max(15, Math.min(S.pos.acc || 0, 40));
   const timed = !bySched() && S.mode !== 'plane';
   const end = r.dest.hub && r.geometry.coordinates[r.geometry.coordinates.length - 1]; // a station or an airport is big: the end of the road is its door (depot.js)
-  const done = dD < 30 || (end && !(spd > 4) && hav(me, end) < 40) || timed && ((dD < 150 && still >= 30 && offRoad) || (dD < 120 && still >= 90) || (dD < 300 && still >= 180));
+  const done = atDoor(r, dD) || (end && !(spd > 4) && hav(me, end) < 40 && !(roadLeft(r) > 80)) || timed && ((dD < 150 && still >= 30 && offRoad) || (dD < 120 && still >= 90) || (dD < 300 && still >= 180));
   if (!done) return false;
   const door = !r.trip && window.gpsHouses?.arriveText(), t = (window.gpsI18n ? gpsI18n.t('arrived') : 'You have arrived') + (door ? '. ' + door : ''); say(door && toldTurn(r.steps.at(-1).maneuver.location)?.now ? t.slice(0, t.length - door.length - 2) : t); toast(t, door ? 8000 : 5000); // the house was named a moment ago
   window.gpsWear?.arrived(r, door); S.parkAt = null; endRoute(); window.gpsParking?.arrived(r.dest); window.gpsDepot?.arrived(r.dest); return true;
@@ -2197,7 +2214,7 @@ function navTick() {
   if (r.stop && !S.pos.est) { if (!(S.parkAt && hav(me, S.parkAt) < 12 && !(S.pos.spd > 1.5))) { S.parkAt = me; S.parkT = Date.now(); } stopTick(me, r); }
   const step = r.steps[S.stepIdx];
   if (step) {
-    const d = hav(me, step.maneuver.location);
+    const d = step.maneuver.type === 'arrive' && !r.trip ? window.gpsToTurn(r, S.stepIdx) : hav(me, step.maneuver.location); // the end is as far as the road to it, not as the strip in the middle
     const hit = window.gpsModes?.reached?.(step, d) ?? turnPassed(r, S.stepIdx);
     if (hit ?? d < Math.max(S.mode === 'plane' && step.flight ? 3000 : S.mode === 'foot' ? 10 : 20, Math.min(S.pos.acc || 0, 35))) { // a poor fix (parking lot, garage) must not skip the next turn
       S.stepIdx = Math.min(S.stepIdx + 1, r.steps.length - 1); showStep(); return; }
