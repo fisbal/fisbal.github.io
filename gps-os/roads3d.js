@@ -12,6 +12,7 @@
   let DECKS = []; // bridge pieces [lng, lat, ux, uy, half length, half width, height, slope, bridge number, 1 on the span / 0 on a ramp] for lifting the car onto a bridge
   // height of the bridge deck the car drives on here (0 when not on a bridge): the piece must contain the point and
   // run the same way as the car, so a car passing UNDER a bridge stays on the ground
+  let under = []; // where the route passes below one of its own bridges: [lng, lat, metres]
   let MINE = new Set(), mineOf = null; // the bridges the route drives along (their numbers), and the DECKS they belong to
   // the bridge pieces around a point, from a grid of about 25 m squares (a city view has thousands of pieces)
   let gridOf = null, grid = null, gkx = 1; const none = [];
@@ -28,6 +29,17 @@
       const x = (lng - d[0]) * k, y = (lat - d[1]) * 110540, f = x * d[2] + y * d[3], r = Math.abs(x * d[3] - y * d[2]);
       if (Math.abs(f) <= d[4] + 0.5 && r <= d[5]) { h = Math.max(h, d[6] + (d[7] || 0) * f); side = Math.min(side, r / d[5]); } }
     return [h, side];
+  };
+  /* How many metres of deck are there to the right of this place, for a road running toward hdg? null: not on a deck. `span`: the
+     road is on a bridge here; if not, only the slopes count, since a bridge over our head says nothing about our road. */
+  window.gpsDeckRoom = (lng, lat, hdg, span) => {
+    if (!on || !DECKS.length) return null;
+    const k = Math.cos(lat * Math.PI / 180) * 111320, hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180), near = around(lng, lat); let room = null;
+    for (let go = 0; go < 4; go++) { const had = room; for (const d of near) { if (d[9] && !span) continue; const cos = hx * d[2] + hy * d[3]; if (Math.abs(cos) < 0.9) continue;
+        const x = (lng - d[0]) * k + hy * (had || 0), y = (lat - d[1]) * 110540 - hx * (had || 0); if (Math.abs(x * d[2] + y * d[3]) > d[4] + 0.5) continue;
+        const r = (x * d[3] - y * d[2]) * Math.sign(cos); if (Math.abs(r) <= d[5] + 0.05) room = Math.max(room || 0, (had || 0) + d[5] - r); }
+      if (room === had || room - (had || 0) < 0.1) break; } // the deck beside it (a ramp that joins) carries on from there
+    return room;
   };
   window.gpsDeckAt = (lng, lat, hdg, only) => {
     if (!on || !DECKS.length) return 0;
@@ -61,7 +73,7 @@
     if (!on || !DECKS.length) { own = deckTrack(null); ownD = null; last = null; return { h: 0, under: !on && !!window.gpsFlatOver?.(lng, lat) }; } // flat roads: bridges.js
     if (last && last.D === DECKS && last.lng === lng && last.lat === lat && last.hdg === hdg) return last;
     if (!ownD) own = deckTrack(null); ownD = DECKS;
-    let h = own(lng, lat, hdg); if (h < 0.05 && mineOf === DECKS && MINE.size) h = window.gpsDeckAt(lng, lat, hdg, MINE); // the route is known to run over this one
+    let h = own(lng, lat, hdg); if (h < 0.05 && mineOf === DECKS && MINE.size && !under.some(u => Math.hypot((lng - u[0]) * Math.cos(lat * Math.PI / 180) * 111320, (lat - u[1]) * 110540) < u[2])) h = window.gpsDeckAt(lng, lat, hdg, MINE); // the route is known to run over this one
     let near = false, ramp = false;
     if (h < 0.05) {
       const k = Math.cos(lat * Math.PI / 180) * 111320, hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180);
@@ -1560,7 +1572,7 @@ function ENGINE() {
     if (!gj || !map.getSource(SRC)) return;
     DECKS = gj.decks || []; window.gpsRailH = gj.rails || []; const nm = gj.names || [], mk = gj.marks || [], n = gj.features.length; hand({ type: gj.type, features: gj.features });
     setTimeout(() => { try { deckNames(nm); arrowKeep(mk); lowBuildings(); } catch (e) { console.warn('bridge names', e); } }, 0);
-    setVisible(wanted());
+    setVisible(wanted()); setTimeout(() => dispatchEvent(new Event('gps-decks')), 0);
     window.gpsRoads3d.ms = Math.round(performance.now() - t0); window.gpsRoads3d.n = n;
   }
   /* The decks cover the map's own street names, and cut the names of streets and rivers below in half. Along every deck lie
@@ -1807,6 +1819,16 @@ function ENGINE() {
       // a stretch on somebody else's ramp counts when it reaches the middle of that ramp, not when a road beside it only touches its edge
       for (let k = 0; k < sl.length; k++) { if (sl[k].rh <= 0.002) continue; let e = k, m = 1; for (;;) { m = Math.min(m, sl[e].side); if (next(e) && sl[e + 1].rh > 0.002) e++; else break; }
         if (m < 0.6) for (let q = k; q <= e; q++) sl[q].h = sl[q].rh; k = e; }
+      // a ramp and its highway share the deck where they join, and often only one of the two goes on down to the ground: the line
+      // stays up as long as there is a deck at the same height right under its next metre, whichever of the two it belongs to
+      const carry = (k, p) => { if (sl[k].h > 0.002 || sl[p].h < 0.3) return; const o = sl[k], f = (o.f0 + o.f1) / 2 * o.len, h = window.gpsDeckAt(me.lng + (o.X + o.ux * f) / kx, me.lat + (o.Y + o.uy * f) / ky, Math.atan2(o.ux, o.uy) * 180 / Math.PI); if (h > 0.002 && Math.abs(h - sl[p].h) < 0.4) o.h = h; };
+      for (let k = 1; k < sl.length; k++) if (next(k - 1)) carry(k, k - 1);
+      for (let k = sl.length - 2; k >= 0; k--) if (next(k)) carry(k, k + 1);
+      // the route can run over a bridge and, at another time, under that same bridge at a small angle: a stretch that is suddenly up
+      // there and suddenly down again is the road below (no slope on either side), and stays on the ground
+      under = [];
+      for (let k = 0; k < sl.length; k++) { if (sl[k].h <= 0.002) continue; let e = k; while (next(e) && sl[e + 1].h > 0.002) e++;
+        if (k && next(k - 1) && next(e) && sl[k].h > 2 && sl[e].h > 2) { for (let q = k; q <= e; q++) sl[q].h = 0; under.push([me.lng + (sl[k].X + sl[e].X) / 2 / kx, me.lat + (sl[k].Y + sl[e].Y) / 2 / ky, sl[e].e - sl[k].s]); } k = e; }
       // off the side of a ramp the line comes down in a short slope, never a step
       for (let k = 1; k < sl.length; k++) if (next(k - 1)) sl[k].h = Math.max(sl[k].h, sl[k - 1].h - 0.2 * (sl[k].s - sl[k - 1].s));
       for (let k = sl.length - 2; k >= 0; k--) if (next(k)) sl[k].h = Math.max(sl[k].h, sl[k + 1].h - 0.2 * (sl[k + 1].s - sl[k].s));
