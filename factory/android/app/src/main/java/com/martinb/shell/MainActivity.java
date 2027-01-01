@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
     private boolean mail = false;
     private boolean voice = false;
     private boolean watch = false;
+    private boolean wear = false;
     private boolean vpn = false;
     // Apps that use the device position (mb-config.json location:true, e.g. GPS OS). Off for every other app.
     private boolean location = false;
@@ -137,6 +138,7 @@ public class MainActivity extends Activity {
         mail = cfg.optBoolean("mail", false);
         voice = cfg.optBoolean("voice", false);
         watch = cfg.optBoolean("watch", false);
+        wear = cfg.optBoolean("wear", false);
         vpn = cfg.optBoolean("vpn", false);
         location = cfg.optBoolean("location", false);
         keepOn = cfg.optBoolean("keepScreenOn", false);
@@ -433,6 +435,12 @@ public class MainActivity extends Activity {
             web.addJavascriptInterface(tv, "MBTv");
         }
         if (local && camera) web.addJavascriptInterface(new HeatBridge(), "MBHeat");
+        // Kelali OS only (mb-config.json wear:true): the line to its app on a Wear OS watch (gps-os/android). Found by name, as below.
+        if (local && wear) {
+            try {
+                web.addJavascriptInterface(Class.forName("com.martinb.shell.WearLink").getConstructor(Activity.class, WebView.class).newInstance(this, web), "MBWear");
+            } catch (ReflectiveOperationException | LinkageError ignored) { }
+        }
         // VirusFix only (mb-config.json vpn:true): its VPN. The class exists only in that app's build, so it is found by name.
         if (local && vpn) {
             try {

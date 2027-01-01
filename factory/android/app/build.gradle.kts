@@ -80,4 +80,6 @@ dependencies {
     implementation("com.sun.mail:android-activation:1.6.7")
     // VirusFix only (apps.json android.vpn): the official WireGuard tunnel library, about 3 MB per processor type.
     if (prop("mbVpn", "false") == "true") implementation("com.wireguard.android:tunnel:1.0.20260102")
+    // Kelali OS only (apps.json android.wear): Google's link to a Wear OS watch.
+    if (prop("mbWear", "false") == "true") implementation("com.google.android.gms:play-services-wearable:18.2.0")
 }
