@@ -55,7 +55,7 @@ when.addEventListener('change', () => { B.set(true, when.value === 'always', lan
 over.addEventListener('click', () => B.over());
 teach.addEventListener('click', () => {
   if (T) { const was = T.teach; stop(''); if (was) return; }
-  teach.after(ear);
+  teach.after(ear); ear.textContent = L('Opening the microphone…', 'Ouverture du micro…');
   const end = Date.now() + 45000; B.teach(45);
   T = { teach: true, i: setInterval(() => {
     const s = read(), n = s.learned || 0;
@@ -67,7 +67,7 @@ teach.addEventListener('click', () => {
 });
 test.addEventListener('click', () => {
   if (T) { const was = T.teach; stop(''); if (!was) return; }
-  test.after(ear);
+  test.after(ear); ear.textContent = L('Opening the microphone…', 'Ouverture du micro…');
   const from = read().heard || 0, end = Date.now() + 20000; B.test(20);
   T = { i: setInterval(() => {
     const s = read();

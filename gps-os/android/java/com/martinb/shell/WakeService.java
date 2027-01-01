@@ -50,7 +50,11 @@ public class WakeService extends Service {
     private Thread ear;
     private String shown = "";
     private final Object bell = new Object();
-    private final BroadcastReceiver power = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { look(); } };
+    private final BroadcastReceiver power = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) {
+        look();
+        // "on the charger" can arrive a moment before the battery itself says so
+        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper()); h.postDelayed(WakeService.this::look, 1500); h.postDelayed(WakeService.this::look, 5000);
+    } };
 
     /** Opens the app itself, as its icon does. */
     static Intent app(Context c) { return c.getPackageManager().getLaunchIntentForPackage(c.getPackageName()).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP); }
