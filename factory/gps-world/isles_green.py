@@ -10,8 +10,7 @@ f = os.path.join(os.path.dirname(os.path.abspath(__file__)), f'../../gps-os/worl
 def light(g, n): # middle light of the ground inside g
     x0, y0, x1, y1 = g.bounds; n = min(400000, int(n * (x1 - x0) * (y1 - y0) / max(g.area, 1)) + 50); x, y = r.uniform(x0, x1, n), r.uniform(y0, y1, n); k = shapely.contains_xy(g, x, y); v = kerbs_lines.sample(x[k][:, None], y[k][:, None]); return np.nanmedian(v) if np.isfinite(v).sum() > 7 else np.nan
 if name.startswith('toronto'): # where streetcars run in the middle it is concrete
-    import pyarrow.parquet as pq; t = pq.read_table(f'{out}/{name}-r.parquet').to_pydict(); c = lambda g: shapely.transform(g, lambda c: np.c_[T.transform(c[:, 0], c[:, 1])])
-    RAIL = np.array([c(shapely.from_wkb(g)) for g, k, f in zip(t['geometry'], t['class'], t['rail_flags']) if k in ('tram', 'light_rail') and not any('is_tunnel' in (v['values'] or []) for v in f or [])]); TR = shapely.STRtree(RAIL)
+    from tracks import tracks; RAIL = tracks(out, name, T); TR = shapely.STRtree(RAIL)
 for q in L:
     p = np.cumsum(np.array(q[1:]).reshape(-1, 2), 0) / 1e6; g = shapely.make_valid(shapely.Polygon(np.c_[T.transform(p[:, 0], p[:, 1])])); s = light(g, 400) / light(g.buffer(3).difference(g.buffer(1)), 400)
     if name.startswith('toronto'): q[0] = int(s >= 1.9 and 2 * g.area / g.length >= 2.9 and light(g.buffer(-.4), 400) >= (252 if 2 * g.area / g.length < 3.3 else 238) and shapely.length(shapely.intersection(RAIL[TR.query(g, predicate='intersects')], g)).sum() < .2 * g.length); continue
