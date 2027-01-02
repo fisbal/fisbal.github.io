@@ -378,7 +378,7 @@ function ENGINE() {
       for (const { e, l, r } of t) { const big = Math.max(Math.abs(l), Math.abs(r)), D = Math.min(two ? (n - 1) / 2 : n - 1, Math.max(25, Math.min(120, big * 25)));
         for (let j = 0; j < D; j++) { const i = e ? n - 1 - j : j, x = 1 - j / D, k = x * x * (3 - 2 * x); dm[i] += (l + r) / 2 * k * (e ? -1 : 1); H[i] += (l - r) / 2 * k; } }
       for (let i = 0; i < n; i++) { H[i] = Math.max(H[i], 2.2); low = Math.min(low, H[i]); }
-      s.away = [s.s[0], s.s[n - 1]]; s.hw = low; s.w = low * 2; s.ex = Array.from(H, v => v - low); s.s = s.sm = along(s.s, dm); s.bb = bbox(s.s); }
+      s.away = s.away || [s.s[0], s.s[n - 1]]; s.hw = low; s.w = low * 2; s.ex = Array.from(H, v => v - low); s.s = s.sm = along(s.s, dm); s.bb = bbox(s.s); }
     /* Around such a split the map's lines swing out and the street would get a belly there. The outer kerb runs smoothly from the
        undivided part (16 m before) to the divided one (48 m behind), as on the ground. */
     const cut = new Map();
