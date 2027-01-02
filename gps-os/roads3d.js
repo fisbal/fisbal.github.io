@@ -1340,7 +1340,10 @@ function ENGINE() {
         else { const n = Math.max(2, Math.round(2 * e / 1.1)), st = 2 * e / n; for (let j = 0; j < n; j++) put(yel && !sig ? flatY : flatW, F, box(-1.5, 1.5, -e + (j + 0.25) * st, -e + (j + 0.75) * st)); }
         if (sig) { // at traffic lights the stop line is 1 m before the crosswalk, on the side the cars arrive from
           let ahead = 0; for (let d = 2; d < 25 && !ahead; d++) { if (i + d < s.s.length && !clear(s, i + d, 0)) ahead = 1; else if (i - d >= 0 && !clear(s, i - d, 0)) ahead = -1; }
-          for (const dir of ahead ? [ahead] : [1, -1]) stopLine(s, i - dir * 3, dir); } }
+          for (const dir of ahead ? [ahead] : [1, -1]) stopLine(s, i - dir * 3, dir);
+          // the middle of a junction with traffic lights has no lines of any street, seen from above: from this crosswalk to the far side of the last street that comes across
+          if (ahead) { let end = 0; for (let d = 2, free = 0; d < 48 && free < 10; d++) { const j = i + ahead * d; if (j < 0 || j >= s.s.length) break; if (clear(s, j, 0)) free += end ? 1 : 0; else { end = d; free = 0; } }
+            if (end) { const a = i - ahead * 2, b = i + ahead * (end + 1), m = Math.max(0, Math.min(s.s.length - 1, Math.round((a + b) / 2))); (s.lit = s.lit || []).push({ F: frame(s, m), h: Math.abs(b - a) / 2 }); } } } }
       for (const [x, y, d] of msg.lanes.stops || []) { const u = [Math.sin(d * Math.PI / 180), Math.cos(d * Math.PI / 180)], way = (s, i) => { const a = s.s[Math.max(0, i - 2)], b = s.s[Math.min(s.s.length - 1, i + 2)]; return ((b[0] - a[0]) * u[0] + (b[1] - a[1]) * u[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1); };
         const h = onRoad(toM(x, y), 4, (s, i) => Math.abs(way(s, i)) > 0.8); if (!h || h.s.rank >= 5) continue; const { s } = h, dir = way(s, h.i) > 0 ? 1 : -1; let i = h.i;
         const xw = XW.find(q => q.s === s && !q.stop && Math.abs(q.i - i) < 9); if (xw) i = xw.i - dir * 3; else for (let n = 0; n < 12 && i > 0 && i < s.s.length - 1 && !clear(s, i, 1.2); n++) i -= dir;
@@ -1393,6 +1396,8 @@ function ENGINE() {
       // centre lines stop 1 m before a road of the same or higher class; lane lines also before the next class down
       // (so two roads' dashes never cross in an X where they merge)
       const solid = l => l.length > 1 && Math.hypot(l[l.length - 1][0] - l[0][0], l[l.length - 1][1] - l[0][1]) > 4;
+      const lit = l => { if (!s.lit) return [l]; const o = []; let cur = []; for (const p of l) { if (s.lit.some(({ F, h }) => { const c = F(0, 0), u = F(1, 0), x = p[0] - c[0], y = p[1] - c[1]; return Math.abs(x * (u[0] - c[0]) + y * (u[1] - c[1])) < h && Math.abs(x * (u[1] - c[1]) - y * (u[0] - c[0])) < 22; })) { if (cur.length > 1) o.push(cur); cur = []; } else cur.push(p); } if (cur.length > 1) o.push(cur); return o; };
+      if (s.lit) for (const A of [Y, Wd]) { const o = A.flatMap(l => solid(l) ? lit(l).filter(c => c.length > 6) : lit(l)); A.length = 0; for (const l of o) A.push(l); }
       for (const f of [solid, l => !solid(l)]) { yellow.push(...keep((s.cut && !s.real ? Y.flatMap(l => outside(l, s.cut)) : Y).filter(f), s, 1.0, s.rank)); white.push(...keep(Wd.filter(f), s, 1.0, s.rank + 1)); }
     });
     // a big street whose two directions touch (no room left for a median) keeps a double yellow line between them

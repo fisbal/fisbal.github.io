@@ -69,7 +69,7 @@ def clean(G, C, FL, tree, i, d, e, why, sure=False, one=False):
         t = shapely.line_locate_point(o, shapely.points(P)); ins = (t > .5) & (t < o.length - .5)
         if not ins.any(): continue
         Q = shapely.get_coordinates(shapely.line_interpolate_point(o, t)); v = head(o, t); side = ((Q - P) * left).sum(1); par = ins & (abs((u * v).sum(1)) > .93)
-        if one: k = par & (side > 0) & ((u * v).sum(1) < 0) & ~(h < side / 2); h[k] = side[k] / 2
+        if one and C[i] not in ('motorway', 'trunk'): k = par & (side > 0) & (side < 26) & ((u * v).sum(1) < 0) & ~(h < side / 2); h[k] = side[k] / 2
         same = par & (side > 1) & ((u * v).sum(1) < 0) & np.where(np.isfinite(e[:, 0]), e[:, 0] > side + 1, False); shared |= same; twin[same] = side[same]
         r = par & (side < -1) & np.where(np.isfinite(e[:, 1]), e[:, 1] > -side, False); e[r, 1] = np.nan # something parallel on the right on the same asphalt: a ramp or a service lane
         f = par & (side > 1) & ((u * v).sum(1) > 0) & np.where(np.isfinite(e[:, 0]), e[:, 0] > side, False); e[f, 0] = np.nan
@@ -109,7 +109,7 @@ def clean(G, C, FL, tree, i, d, e, why, sure=False, one=False):
         for z in ni.find_objects(lab):
             for a in (Lf, R): a[z] = ni.gaussian_filter1d(ni.median_filter(a[z], min(7, len(a[z]) | 1), mode='nearest'), 1.2, mode='nearest')
     k = np.flatnonzero(np.isfinite(Ro))
-    if i in HALF and len(k) > 2: R = np.maximum(ni.gaussian_filter1d(ni.median_filter(np.interp(x, k, Ro[k]), min(7, n | 1), mode='nearest'), 1.2, mode='nearest') - h, 1.5)
+    if i in HALF and len(k) > 2: R = np.maximum(ni.gaussian_filter1d(ni.median_filter(np.interp(x, k, Ro[k]), min(7, n | 1), mode='nearest'), 1.2, mode='nearest') - h, 1.5); R = np.where(Lf + R > 1.35 * big, np.maximum(np.minimum(R, 1.35 * big - Lf), 1.5), R)
     far = near > 14; why['kept'] += (~far).sum() # 70 m without anything seen: leave it as it was
     return P, Lf, R, sh, far
 def share(res, C, LN): # two directions side by side with no median between them: one asphalt, each has its share by its lanes
