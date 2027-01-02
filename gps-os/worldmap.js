@@ -294,7 +294,7 @@ async function run(id) {
     job = { id, n, p: 0 };
     w.onmessage = ({ data }) => { if (data.id !== n) return; alive(); if (data.p != null) { job.p = data.p; paint(); return; } clearTimeout(t); res(data); };
     w.onerror = e => { clearTimeout(t); w.terminate(); worker = null; res({ ok: false, error: e.message || 'worker failed' }); };
-    w.postMessage({ id: n, ...p, tpl, v: latest, conns: tripGo ? 8 : [10, 4, 2, 2][window.gpsPerf?.level || 0] }); // slower devices save maps gently, so the app stays quick
+    w.postMessage({ id: n, ...p, tpl, v: latest, conns: tripGo ? 8 : [10, 4, 2, 2, 2][window.gpsPerf?.level || 0] }); // slower devices save maps gently, so the app stays quick
   });
 }
 const halt = () => { if (job && worker) worker.postMessage({ stop: job.n }); };

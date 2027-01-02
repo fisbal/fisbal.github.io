@@ -12,6 +12,7 @@
   let DECKS = []; // bridge pieces [lng, lat, ux, uy, half length, half width, height, slope, bridge number, 1 on the span / 0 on a ramp] for lifting the car onto a bridge
   // height of the bridge deck the car drives on here (0 when not on a bridge): the piece must contain the point and
   // run the same way as the car, so a car passing UNDER a bridge stays on the ground
+  let under = []; // where the route passes below one of its own bridges: [lng, lat, metres]
   let MINE = new Set(), mineOf = null; // the bridges the route drives along (their numbers), and the DECKS they belong to
   // the bridge pieces around a point, from a grid of about 25 m squares (a city view has thousands of pieces)
   let gridOf = null, grid = null, gkx = 1; const none = [];
@@ -28,6 +29,17 @@
       const x = (lng - d[0]) * k, y = (lat - d[1]) * 110540, f = x * d[2] + y * d[3], r = Math.abs(x * d[3] - y * d[2]);
       if (Math.abs(f) <= d[4] + 0.5 && r <= d[5]) { h = Math.max(h, d[6] + (d[7] || 0) * f); side = Math.min(side, r / d[5]); } }
     return [h, side];
+  };
+  /* How many metres of deck are there to the right of this place, for a road running toward hdg? null: not on a deck. `span`: the
+     road is on a bridge here; if not, only the slopes count, since a bridge over our head says nothing about our road. */
+  window.gpsDeckRoom = (lng, lat, hdg, span) => {
+    if (!on || !DECKS.length) return null;
+    const k = Math.cos(lat * Math.PI / 180) * 111320, hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180), near = around(lng, lat); let room = null;
+    for (let go = 0; go < 4; go++) { const had = room; for (const d of near) { if (d[9] && !span) continue; const cos = hx * d[2] + hy * d[3]; if (Math.abs(cos) < 0.9) continue;
+        const x = (lng - d[0]) * k + hy * (had || 0), y = (lat - d[1]) * 110540 - hx * (had || 0); if (Math.abs(x * d[2] + y * d[3]) > d[4] + 0.5) continue;
+        const r = (x * d[3] - y * d[2]) * Math.sign(cos); if (Math.abs(r) <= d[5] + 0.05) room = Math.max(room || 0, (had || 0) + d[5] - r); }
+      if (room === had || room - (had || 0) < 0.1) break; } // the deck beside it (a ramp that joins) carries on from there
+    return room;
   };
   window.gpsDeckAt = (lng, lat, hdg, only) => {
     if (!on || !DECKS.length) return 0;
@@ -61,7 +73,7 @@
     if (!on || !DECKS.length) { own = deckTrack(null); ownD = null; last = null; return { h: 0, under: !on && !!window.gpsFlatOver?.(lng, lat) }; } // flat roads: bridges.js
     if (last && last.D === DECKS && last.lng === lng && last.lat === lat && last.hdg === hdg) return last;
     if (!ownD) own = deckTrack(null); ownD = DECKS;
-    let h = own(lng, lat, hdg); if (h < 0.05 && mineOf === DECKS && MINE.size) h = window.gpsDeckAt(lng, lat, hdg, MINE); // the route is known to run over this one
+    let h = own(lng, lat, hdg); if (h < 0.05 && mineOf === DECKS && MINE.size && !under.some(u => Math.hypot((lng - u[0]) * Math.cos(lat * Math.PI / 180) * 111320, (lat - u[1]) * 110540) < u[2])) h = window.gpsDeckAt(lng, lat, hdg, MINE); // the route is known to run over this one
     let near = false, ramp = false;
     if (h < 0.05) {
       const k = Math.cos(lat * Math.PI / 180) * 111320, hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180);
@@ -79,7 +91,7 @@
 
   const styleName = () => (window.gpsS && window.gpsS.style) || 'streets';
   // every map style with road data gets the 3D roads (the plain satellite photo has no roads to build from)
-  const wanted = () => map.getZoom() >= 15 && styleName() !== 'satellite' && !(window.gpsPerf?.level > 2); // the fastest picture keeps the flat roads
+  const wanted = () => map.getZoom() >= 15 && styleName() !== 'satellite' && !(window.gpsPerf?.level > 3); // only the plain picture keeps the flat roads
 
 /* The geometry engine runs in a background worker (so the car keeps gliding while roads are built); it is plain
    functions with no map access, and also runs in the page if workers are unavailable. */
@@ -1457,7 +1469,7 @@ function ENGINE() {
   // ---------- layers ----------
   // bridges go on top of the layer stack: above the route line and the 3D car, so both are seen passing under them
   const symBefore = () => undefined;
-  const BRIDGE_IDS = ['r3d-bridge-steel', 'r3d-bridge-tower', 'r3d-bridge-cable', 'r3d-bridge-earth', 'r3d-bridge-pillar', 'r3d-bridge-band', 'r3d-bridge-violet', 'r3d-bridge-rail', 'r3d-bridge', 'r3d-bridge-median', 'r3d-bridge-side', 'r3d-bridge-white', 'r3d-bridge-yellow', 'route-top'];
+  const BRIDGE_IDS = ['r3d-bridge-steel', 'r3d-bridge-tower', 'r3d-bridge-cable', 'r3d-bridge-earth', 'r3d-bridge-pillar', 'r3d-bridge-band', 'r3d-bridge-violet', 'r3d-bridge-rail', 'r3d-bridge', 'r3d-bridge-median', 'r3d-bridge-side', 'r3d-bridge-white', 'r3d-bridge-yellow', 'route-top', 'route-top-flash'];
   function ensureLayers() {
     if (map.getLayer('r3d-asph')) return true;
     if (!map.getStyle()) return false;
@@ -1512,6 +1524,8 @@ function ENGINE() {
       bex('r3d-bridge-yellow', 'by', N ? '#ff9a2e' : '#f2c230', false);
       if (!map.getSource('route-top')) map.addSource('route-top', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({ id: 'route-top', type: 'fill-extrusion', source: 'route-top', minzoom: 15, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': false } }, symBefore());
+      map.addLayer({ id: 'route-top-flash', type: 'fill-extrusion', source: 'route-top', minzoom: 15, paint: { 'fill-extrusion-color': N ? '#fff1d0' : '#e2f3ff', 'fill-extrusion-opacity': 0, 'fill-extrusion-opacity-transition': { duration: 380, delay: 0 }, // lights up before a turn (turnview.js)
+        'fill-extrusion-base': ['+', ['get', 'b'], 0.14], 'fill-extrusion-height': ['+', ['get', 'h'], 0.14], 'fill-extrusion-vertical-gradient': false } }, symBefore());
       ex('r3d-yellow', 'y', N ? '#ff9a2e' : '#f2c230', H + 0.005, H + PAINT, false);
     } catch (e) { console.warn(e); return false; }
     return true;
@@ -1560,7 +1574,7 @@ function ENGINE() {
     if (!gj || !map.getSource(SRC)) return;
     DECKS = gj.decks || []; window.gpsRailH = gj.rails || []; const nm = gj.names || [], mk = gj.marks || [], n = gj.features.length; hand({ type: gj.type, features: gj.features });
     setTimeout(() => { try { deckNames(nm); arrowKeep(mk); lowBuildings(); } catch (e) { console.warn('bridge names', e); } }, 0);
-    setVisible(wanted());
+    setVisible(wanted()); setTimeout(() => dispatchEvent(new Event('gps-decks')), 0);
     window.gpsRoads3d.ms = Math.round(performance.now() - t0); window.gpsRoads3d.n = n;
   }
   /* The decks cover the map's own street names, and cut the names of streets and rivers below in half. Along every deck lie
@@ -1707,7 +1721,7 @@ function ENGINE() {
     // the real lanes, crosswalks and stop signs around here
     const lanes = window.gpsLanes ? gpsLanes.near(c.lng, c.lat, radius + 60) : null;
     if (lanes) { const kx = 111320 * Math.cos(c.lat * Math.PI / 180); lanes.x = lanes.x.map(p => [...p, window.gpsStops?.word(p) === 'ARRÊT' ? 1 : 0]); // Québec paints them yellow where there are no lights
-      lanes.stops = window.gpsStops ? gpsStops.list().filter(s => s.dir != null && !s.hidden && Math.abs(s.p[0] - c.lng) * kx < radius && Math.abs(s.p[1] - c.lat) * 110540 < radius).map(s => [s.p[0], s.p[1], s.dir]) : []; }
+      lanes.stops = window.gpsStops ? gpsStops.list().filter(s => (s.dir ?? s.way) != null && !s.hidden && Math.abs(s.p[0] - c.lng) * kx < radius && Math.abs(s.p[1] - c.lat) * 110540 < radius).map(s => [s.p[0], s.p[1], s.dir ?? s.way]) : []; }
     busy = true; lastRun = performance.now(); origin = c;
     const msg = { id: ++seq, o: [c.lng, c.lat], radius, feats, flow, lanes, kerbs: lanes && window.gpsKerbs ? gpsKerbs.near(c.lng, c.lat, radius + 60) : null, isles: lanes && window.gpsKerbs?.isles ? gpsKerbs.isles(c.lng, c.lat, radius) : [], turns: lanes && window.gpsKerbs?.turns ? gpsKerbs.turns(c.lng, c.lat, radius) : [], quiet: !!window.gpsKerbs?.inside(c.lng, c.lat), walks, bwalks, water, green, lots: window.gpsLots ? gpsLots.near(c.lng, c.lat, radius).map(l => ({ k: l.k, c: l.c })) : [], bs: bridgeTypes(c) }; window.gpsRoads3d && (window.gpsRoads3d.types = msg.bs.length);
     pending = { id: msg.id, t: performance.now() };
@@ -1772,7 +1786,7 @@ function ENGINE() {
     const flat = !on || !!map.getTerrain?.(), z = map.getZoom(), c = map.getCenter(), px = 512 * 2 ** z / (40075016.7 * Math.cos(c.lat * Math.PI / 180));
     const want = flat ? 0 : LIFT * Math.tan(Math.min(80, map.getPitch()) * Math.PI / 180) * px, have = map.getLayer('route-line') && map.getPaintProperty('route-line', 'line-translate') ? lifted : 0;
     if (Math.abs(want - have) < Math.max(0.5, 0.04 * px) && (want || !have)) return;
-    lifted = want; for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flow']) if (map.getLayer(id)) { map.setPaintProperty(id, 'line-translate-anchor', 'viewport'); map.setPaintProperty(id, 'line-translate', [0, -want]); }
+    lifted = want; for (const id of ['route-glow', 'route-casing', 'route-line', 'route-flash', 'route-flow']) if (map.getLayer(id)) { map.setPaintProperty(id, 'line-translate-anchor', 'viewport'); map.setPaintProperty(id, 'line-translate', [0, -want]); }
   }
   // the stretches of the route that run on a bridge, redrawn above the bridge deck (once a second while a route is up)
   const routeTop = () => {
@@ -1807,6 +1821,16 @@ function ENGINE() {
       // a stretch on somebody else's ramp counts when it reaches the middle of that ramp, not when a road beside it only touches its edge
       for (let k = 0; k < sl.length; k++) { if (sl[k].rh <= 0.002) continue; let e = k, m = 1; for (;;) { m = Math.min(m, sl[e].side); if (next(e) && sl[e + 1].rh > 0.002) e++; else break; }
         if (m < 0.6) for (let q = k; q <= e; q++) sl[q].h = sl[q].rh; k = e; }
+      // a ramp and its highway share the deck where they join, and often only one of the two goes on down to the ground: the line
+      // stays up as long as there is a deck at the same height right under its next metre, whichever of the two it belongs to
+      const carry = (k, p) => { if (sl[k].h > 0.002 || sl[p].h < 0.3) return; const o = sl[k], f = (o.f0 + o.f1) / 2 * o.len, h = window.gpsDeckAt(me.lng + (o.X + o.ux * f) / kx, me.lat + (o.Y + o.uy * f) / ky, Math.atan2(o.ux, o.uy) * 180 / Math.PI); if (h > 0.002 && Math.abs(h - sl[p].h) < 0.4) o.h = h; };
+      for (let k = 1; k < sl.length; k++) if (next(k - 1)) carry(k, k - 1);
+      for (let k = sl.length - 2; k >= 0; k--) if (next(k)) carry(k, k + 1);
+      // the route can run over a bridge and, at another time, under that same bridge at a small angle: a stretch that is suddenly up
+      // there and suddenly down again is the road below (no slope on either side), and stays on the ground
+      under = [];
+      for (let k = 0; k < sl.length; k++) { if (sl[k].h <= 0.002) continue; let e = k; while (next(e) && sl[e + 1].h > 0.002) e++;
+        if (k && next(k - 1) && next(e) && sl[k].h > 2 && sl[e].h > 2) { for (let q = k; q <= e; q++) sl[q].h = 0; under.push([me.lng + (sl[k].X + sl[e].X) / 2 / kx, me.lat + (sl[k].Y + sl[e].Y) / 2 / ky, sl[e].e - sl[k].s]); } k = e; }
       // off the side of a ramp the line comes down in a short slope, never a step
       for (let k = 1; k < sl.length; k++) if (next(k - 1)) sl[k].h = Math.max(sl[k].h, sl[k - 1].h - 0.2 * (sl[k].s - sl[k - 1].s));
       for (let k = sl.length - 2; k >= 0; k--) if (next(k)) sl[k].h = Math.max(sl[k].h, sl[k + 1].h - 0.2 * (sl[k + 1].s - sl[k].s));
@@ -1859,7 +1883,7 @@ function ENGINE() {
     return out;
   };
   // while your car passes under a bridge the bridge turns partly see-through, so the car stays in view
-  const seeThrough = (v, train) => { for (const id of BRIDGE_IDS) if (map.getLayer(id)) try { map.setPaintProperty(id, 'fill-extrusion-opacity', v ? (train ? 0.62 : 0.8) : 1); } catch {} };
+  const seeThrough = (v, train) => { for (const id of BRIDGE_IDS) if (id !== 'route-top-flash' && map.getLayer(id)) try { map.setPaintProperty(id, 'fill-extrusion-opacity', v ? (train ? 0.62 : 0.8) : 1); } catch {} };
   window.gpsRoads3d = { seeThrough, rebuild: () => { origin = null; lastRun = 0; schedule(0); }, engine: ENGINE, get on() { return on; } };
   schedule(500);
 })();
