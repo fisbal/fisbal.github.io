@@ -33,6 +33,7 @@ def fetch(): # what Overture knows, kept in the work folder
                              ('s', 'theme=transportation/type=segment/', F('class').isin(list(HALF)), ['class', 'road_flags', 'geometry']),
                              ('o', 'theme=transportation/type=segment/', F('class').isin(list(HALF)), ['access_restrictions', 'geometry']),
                              ('v', 'theme=transportation/type=segment/', F('class').isin(list(HALF)), ['speed_limits', 'geometry']),
+                             ('r', 'theme=transportation/type=segment/', F('class').isin(['tram', 'light_rail']), ['class', 'rail_flags', 'geometry']),
                              ('a', 'theme=addresses/type=address/', None, ['number', 'geometry']),
                              ('w', 'theme=base/type=water/', F('subtype').isin(['river', 'lake', 'stream', 'canal', 'reservoir', 'ocean', 'pond', 'water', 'human_made']), ['subtype', 'geometry']),
                              ('l', 'theme=base/type=infrastructure/', F('class') == 'parking', ['class', 'geometry']),

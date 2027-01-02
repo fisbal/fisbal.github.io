@@ -262,7 +262,7 @@ if __name__ == '__main__':
     if name in line_kind.BARE: # streets with no middle line in real life
         W = [[(i, back) for i, back in ch] for ch in chains(res, G, C, ONE) if C[ch[0][0]] == 'tertiary' and not ONE[ch[0][0]]]; m = 0
         big = lambda i: (lambda P, u: np.array([count(LN, P[k], u[k], 2)[0] > 2 if k % 4 == 0 else False for k in range(len(P))])[np.arange(len(P)) // 4 * 4])(res[i][0], head(G[i], shapely.line_locate_point(G[i], shapely.points(res[i][0]))))
-        for ch, o in zip(W, line_kind.none([[(res[i][0], res[i][5], V[i], back, big(i)) for i, back in ch] for ch in W], f'{out}/{name}-kerbs')):
+        for ch, o in zip(W, line_kind.none([[(res[i][0], res[i][5], V[i], back, big(i)) for i, back in ch] for ch in W], f'{out}/{name}-kerbs', line_kind.BARE[name])):
             for (i, _), b in zip(ch, o): r = list(res[i]); r[6] = np.where(b, 1., r[6]); r[5] = np.where(b, 0, r[5]); res[i] = tuple(r); K[i] = np.where(b, 1, K[i]); m += int(5 * b.sum())
         print(m, 'm of through streets without a middle line')
     n = collections.Counter(); [n.update({k: int(5 * (K[i] == k).sum()) for k in (1, 2, 3)}) for i in J]; print('metres with one line, double, dashed', dict(n))

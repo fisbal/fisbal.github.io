@@ -47,14 +47,14 @@ def sharp(a): # every 20 m along a street: how much brighter than the asphalt it
         with np.errstate(all='ignore'): m = np.nanmean(z, 0) / np.nanmedian(z)
         ok = np.isfinite(m); m = np.interp(OFF, OFF[ok], m[ok]); e = ni.uniform_filter1d(m - ni.median_filter(m, 17, mode='nearest'), 3); e[abs(OFF) > 1.2] = -1; o.append(e.max())
     return np.array(o), np.interp(np.arange(len(o)) * 20 + 10, d, np.arange(len(P)))
-BARE = {'ottawa', 'gatineau'} # cities looked at from above where many through streets (tertiary) have no middle line at all
-def none(J, name): # J: one list per whole street, [(points, middle, speed limit, turned round?, more than two lanes?)]; True for every point with no line painted
+BARE = dict(ottawa=.3, gatineau=.3, toronto=.15, torontoest=.15) # cities looked at from above where many through streets (tertiary) have no middle line at all: how clear it must be up to 40 km/h
+def none(J, name, slow=.3): # J: one list per whole street, [(points, middle, speed limit, turned round?, more than two lanes?)]; True for every point with no line painted
     """100 streets of Ottawa seen from above beside the survey of 2020. Up to 40 km/h a faint line of then is gone today, only a
     strong one (.3) is still there; from 50 km/h and where the limit is not known there is a line wherever the survey saw any (.055)."""
     flat = [q[:2] for ch in J for q in ch]; out = []; z = 0
     with ProcessPoolExecutor(3, initializer=K.start, initargs=(name,)) as ex: S = list(ex.map(sharp, flat, chunksize=20))
     for ch in J:
-        s = S[z:z + len(ch)]; z += len(ch); v = np.concatenate([(a[::-1] if q[3] else a) / (.3 if 0 < q[2] <= 40 else .055) for (a, _), q in zip(s, ch)]); ok = np.isfinite(v)
+        s = S[z:z + len(ch)]; z += len(ch); v = np.concatenate([(a[::-1] if q[3] else a) / (slow if 0 < q[2] <= 40 else .055) for (a, _), q in zip(s, ch)]); ok = np.isfinite(v)
         if not ok.any(): out.append([np.zeros(len(q[0]), bool) for q in ch]); continue
         v = np.interp(np.arange(len(v)), np.flatnonzero(ok), v[ok]); b = ni.median_filter(v, 9, mode='nearest') < 1
         while True: # no stretch shorter than 160 m: a line does not come and go

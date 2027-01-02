@@ -1,5 +1,6 @@
 /* GPS OS real streets: how wide the asphalt really is and where it really lies, kerb to kerb, measured every few metres in
    the Government of Canada's laser survey from the air (CanElevation point clouds, Open Government Licence - Canada).
+   Toronto: the City's own "Edge of Road" map (Open Government Licence - Toronto).
    One small file per city (world/city/*.kerbs, made by factory/gps-world/kerbs.py and kerbs_pack.py). roads3d.js draws the
    streets from it, and lanes.js puts the route line and the car on the same asphalt. Elsewhere nothing changes. */
 (() => {
