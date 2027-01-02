@@ -7,7 +7,7 @@ from concurrent.futures import ProcessPoolExecutor
 from scipy import ndimage as ni
 import kerbs_lines
 BRIGHT, GRASS = False, 1.75 # see SURVEY
-SURVEY = dict.fromkeys(('montreal', 'rivenord', 'rivesudest', 'vaudreuil', 'rivesud', 'sherbrooke', 'magog', 'ottawa', 'gatineau'), (True, 1.95)) # the paint shines there, and grass is brighter against its asphalt (looked at from above, 20 places)
+SURVEY = dict.fromkeys(('montreal', 'rivenord', 'rivesudest', 'vaudreuil', 'rivesud', 'sherbrooke', 'magog', 'ottawa', 'gatineau', 'toronto', 'torontoest'), (True, 1.95)) # the paint shines there, and grass is brighter against its asphalt (looked at from above, 20 places)
 def way(L, d): a = shapely.get_coordinates(shapely.line_interpolate_point(L, np.maximum(d - 2, 0))); b = shapely.get_coordinates(shapely.line_interpolate_point(L, np.minimum(d + 2, L.length))); u = b - a; return u / np.maximum(np.hypot(*u.T), 1e-9)[:, None]
 def zone(A, B): # the ground between two directions of the same street: from where to where along the first one, and how far over the other one lies
     d = np.arange(0, A.length + .5, 1.).clip(0, A.length); P = shapely.get_coordinates(shapely.line_interpolate_point(A, d)); u = way(A, d); t = shapely.line_locate_point(B, shapely.points(P)); Q = shapely.get_coordinates(shapely.line_interpolate_point(B, t)); v = way(B, t)
@@ -34,7 +34,9 @@ def look(a): # one stretch, laid out straight: along the street in rows, across 
     for z, q in enumerate(ni.find_objects(lab), 1):
         k = lab[q] == z; long = k.any(1).sum() / 4; big = k.sum() / 16
         if big < 7 or long < 5.5: continue
-        c = O[q[1]]; i = np.arange(q[0].start, q[0].stop); y = k.any(1); lo = np.where(y, c[k.argmax(1)], np.nan); hi = np.where(y, c[len(c) - 1 - k[:, ::-1].argmax(1)], np.nan); x = np.flatnonzero(y); s = min(10, len(x) / 6); lo, hi = (ni.gaussian_filter1d(ni.median_filter(np.interp(np.arange(len(y)), x, e[x]), 9, mode='nearest'), s, mode='nearest') for e in (lo, hi)); r = float(np.median((l / base)[q][k & ~blind[q]])) if (k & ~blind[q]).any() else 1.5
+        c = O[q[1]]; i = np.arange(q[0].start, q[0].stop); y = k.any(1); lo = np.where(y, c[k.argmax(1)], np.nan); hi = np.where(y, c[len(c) - 1 - k[:, ::-1].argmax(1)], np.nan); x = np.flatnonzero(y); s = min(10, len(x) / 6); lo, hi = (ni.median_filter(np.interp(np.arange(len(y)), x, e[x]), 9, mode='nearest') for e in (lo, hi)); z2 = w[i] / 2; size = min(61, len(y) // 2 | 1)
+        bump = lambda e: ni.grey_opening(np.pad(e, size, constant_values=np.median(e)), size)[size:-size] # a strip does not get wide for less than 15 m: that is an arrow, a stop line or a pale patch beside it
+        hi = bump(hi - z2) + z2; lo = z2 - bump(z2 - lo); hi = np.maximum(hi, lo); lo, hi = (ni.gaussian_filter1d(e, s, mode='nearest') for e in (lo, hi)); r = float(np.median((l / base)[q][k & ~blind[q]])) if (k & ~blind[q]).any() else 1.5
         if (hi - lo).mean() < .7: continue
         g = shapely.make_valid(shapely.Polygon(np.r_[P[i] + le[i] * (lo - .12)[:, None], (P[i] + le[i] * (hi + .12)[:, None])[::-1]])); e = min(.45 * (hi - lo).mean(), 1.2); o += [(p, r) for p in shapely.get_parts(g.buffer(-e).buffer(e)) if p.geom_type == 'Polygon' and p.area > 6]
     return o

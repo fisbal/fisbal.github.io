@@ -45,9 +45,17 @@ def raw(out, name):
         for i, d, e in pickle.load(open(f, 'rb')): A[i].append((d, e))
     for i, v in A.items(): d = np.concatenate([a for a, _ in v]); e = np.concatenate([b for _, b in v]); o = np.argsort(d); yield i, d[o].astype(float), e[o].astype(float)
 def head(L, d): a = shapely.get_coordinates(shapely.line_interpolate_point(L, np.maximum(d - 3, 0))); b = shapely.get_coordinates(shapely.line_interpolate_point(L, np.minimum(d + 3, L.length))); u = b - a; return u / np.maximum(np.hypot(*u.T), 1e-9)[:, None]
-def clean(G, C, FL, tree, i, d, e, why):
+def exact(out, name): # pieces whose edges come from the city's own map (kerbs_city.py): they can be trusted further than the survey's
+    o = set()
+    for f in glob.glob(f'{out}/{name}-kerbs/*.laser'):
+        if not os.path.exists(f[:-6] + '.pkl'): continue
+        for (i, d, e), (_, _, z) in zip(pickle.load(open(f[:-6] + '.pkl', 'rb')), pickle.load(open(f, 'rb'))):
+            if len(d) and (~((e == z) | (np.isnan(e) & np.isnan(z))).all(1)).mean() > .6: o.add(i)
+    return o
+HALF = {} # piece: how far the middle between the two directions lies to its left
+def clean(G, C, FL, tree, i, d, e, why, sure=False, one=False):
     L = G[i]; n = len(d); u = head(L, d); P = shapely.get_coordinates(shapely.line_interpolate_point(L, d)); left = np.c_[-u[:, 1], u[:, 0]]
-    e = e.copy(); shared = np.zeros(n, bool); twin = np.full(n, np.nan); busy = np.zeros(n, bool)
+    e = e.copy(); shared = np.zeros(n, bool); twin = np.full(n, np.nan); busy = np.zeros(n, bool); h = np.full(n, np.nan)
     for f in FL[i] or []: # no ground to see on a bridge
         if 'is_bridge' in (f['values'] or []): a, b = f['between'] or (0, 1); busy |= (d > a * L.length - 12) & (d < b * L.length + 12)
     for j in tree.query(L, predicate='dwithin', distance=26):
@@ -61,11 +69,22 @@ def clean(G, C, FL, tree, i, d, e, why):
         t = shapely.line_locate_point(o, shapely.points(P)); ins = (t > .5) & (t < o.length - .5)
         if not ins.any(): continue
         Q = shapely.get_coordinates(shapely.line_interpolate_point(o, t)); v = head(o, t); side = ((Q - P) * left).sum(1); par = ins & (abs((u * v).sum(1)) > .93)
+        if one: k = par & (side > 0) & ((u * v).sum(1) < 0) & ~(h < side / 2); h[k] = side[k] / 2
         same = par & (side > 1) & ((u * v).sum(1) < 0) & np.where(np.isfinite(e[:, 0]), e[:, 0] > side + 1, False); shared |= same; twin[same] = side[same]
         r = par & (side < -1) & np.where(np.isfinite(e[:, 1]), e[:, 1] > -side, False); e[r, 1] = np.nan # something parallel on the right on the same asphalt: a ramp or a service lane
         f = par & (side > 1) & ((u * v).sum(1) > 0) & np.where(np.isfinite(e[:, 0]), e[:, 0] > side, False); e[f, 0] = np.nan
-    R = e[:, 1]; Lf = e[:, 0]; Lf[busy] = np.nan; R[busy] = np.nan; big = MAX[C[i]]
-    wide = Lf + R; bad = (wide > np.where(shared, 1.6 * big, big)) | (wide < 4.2); Lf[bad] = np.nan; R[bad] = np.nan
+    # Where a street splits into its two directions the map's lines swing out within a few metres, the kerbs run straight on: the
+    # outer kerb is cleaned as seen from the middle between the two directions
+    if np.isfinite(h).sum() > 2:
+        k = np.flatnonzero(np.isfinite(h))
+        for end, z in ((0, 0), (n - 1, L.length)): # the two lines meet at the node
+            p = L.interpolate(z)
+            q = [(ONE_[j], head(G[j], np.array([G[j].line_locate_point(p)]))[0] @ u[end]) for j in tree.query(p, predicate='dwithin', distance=.2) if j != i and C[j] == C[i]]
+            if any(w and v < .6 for w, v in q) and (any(not w for w, _ in q) or any(w and v < -.5 for w, v in q)): h[end] = 0
+        k = np.flatnonzero(np.isfinite(h)); h = np.interp(np.arange(n), k, h[k]); HALF[i] = h
+    else: h = np.zeros(n)
+    R = e[:, 1]; Lf = e[:, 0]; Lf[busy] = np.nan; R[busy] = np.nan; R0 = R + h; big = MAX[C[i]] * (1.35 if sure else 1) # seven lanes between two divided parts of Dufferin Street in Toronto: 27 m
+    wide = Lf + R; bad = (wide > np.where(shared, 1.6 * big, big)) | (wide < (4.2 if not sure else 3 if one else 3.4)); Lf[bad] = np.nan; R[bad] = np.nan
     if len(d) > 5: # a stretch far wider than the rest of the same street is an open parking lot beside it
         for own in (~shared, shared):
             w = (Lf + R)[own & np.isfinite(Lf + R)]
@@ -76,6 +95,9 @@ def clean(G, C, FL, tree, i, d, e, why):
             b = np.zeros(len(k), bool)
             for v in (Lf[k], R[k]): b |= abs(v - ni.median_filter(v, min(9, len(k)), mode='nearest')) > 1.8
             Lf[k[b]] = np.nan; R[k[b]] = np.nan
+    if i in HALF and np.isfinite(R0).sum() > 4: # one kerb counts also where the other one was not clear
+        k = np.flatnonzero(np.isfinite(R0)); g = np.flatnonzero(np.isfinite(R)); v = R0[k]; m = np.median((R + h)[g]) if len(g) > 4 else np.percentile(v, 40); b = (abs(v - ni.median_filter(v, min(9, len(k)), mode='nearest')) < 1.2) & (abs(v - m) < 2.5) & (v > h[k] + 1.5); Ro = np.full(n, np.nan); Ro[k[b]] = v[b]
+    else: Ro = R + h
     ok = np.isfinite(Lf + R); why['stations'] += n; why['seen'] += ok.sum()
     if ok.sum() < max(3, .3 * (~busy).sum()): why['streets not clear enough'] += 1; return None
     x = np.arange(n); near = np.abs(x[:, None] - np.flatnonzero(ok)[None]).min(1); sh = shared[np.flatnonzero(ok)[np.abs(x[:, None] - np.flatnonzero(ok)[None]).argmin(1)]]
@@ -86,6 +108,8 @@ def clean(G, C, FL, tree, i, d, e, why):
         lab, m = ni.label(own)
         for z in ni.find_objects(lab):
             for a in (Lf, R): a[z] = ni.gaussian_filter1d(ni.median_filter(a[z], min(7, len(a[z]) | 1), mode='nearest'), 1.2, mode='nearest')
+    k = np.flatnonzero(np.isfinite(Ro))
+    if i in HALF and len(k) > 2: R = np.maximum(ni.gaussian_filter1d(ni.median_filter(np.interp(x, k, Ro[k]), min(7, n | 1), mode='nearest'), 1.2, mode='nearest') - h, 1.5)
     far = near > 14; why['kept'] += (~far).sum() # 70 m without anything seen: leave it as it was
     return P, Lf, R, sh, far
 def share(res, C, LN): # two directions side by side with no median between them: one asphalt, each has its share by its lanes
@@ -114,7 +138,7 @@ def share(res, C, LN): # two directions side by side with no median between them
 def neck(res): # a street that gets narrow and wide again within 35 m, or wide and narrow within 20 m, is a car, a driveway or a painted line, not the kerb
     for i, (P, L, R, sh, far) in res.items():
         if len(L) < 9: continue
-        f = lambda a: ni.gaussian_filter1d(ni.grey_opening(ni.grey_closing(np.pad(a, 8, mode='edge'), 7), 5)[8:-8], 1, mode='nearest'); res[i] = P, f(L), f(R), sh, far
+        f = lambda a: ni.gaussian_filter1d(ni.grey_opening(ni.grey_closing(np.pad(a, 8, mode='edge'), 7), 5)[8:-8], 1, mode='nearest'); res[i] = P, f(L), f(R + HALF.get(i, 0)) - HALF.get(i, 0), sh, far
 def meet(res, G, C, last=False): # last: with the finished edges, bigger steps too, eased out over 10 m for every metre; where a street goes on as another piece, or splits into its two directions, the kerb goes on without a step
     N = collections.defaultdict(list); n = 0
     for i in res:
@@ -137,7 +161,7 @@ def meet(res, G, C, last=False): # last: with the finished edges, bigger steps t
             if len(o) == 2: x = o[0][2]; y = o[1][2]; o = o if x[0] * y[1] - x[1] * y[0] > 0 else o[::-1] # seen from the node into them: first the one on the right
             for right, b in ((True, o[-1]), (False, o[0])): # my right hand walking away is their left hand
                 e, f = edge(a[0], a[1], right), edge(b[0], b[1], not right)
-                if .15 < abs(e - f) < 4.5: m = (e + f) / 2; fix(a[0], a[1], right, m); fix(b[0], b[1], not right, m); n += 1
+                if .15 < abs(e - f) < 4.5: m = e if len(o) == 2 else (e + f) / 2; fix(a[0], a[1], right, m); fix(b[0], b[1], not right, m); n += 1
                 elif last and 4.5 <= abs(e - f) < 16: # one of them was cut short by bright paint: the one whose street further on agrees with the other one gives in
                     g = lambda i, end, right: (lambda v: v[min(12, len(v) - 1)] if end == 0 else v[-1 - min(12, len(v) - 1)])(res[i][2 if right == (end == 0) else 1]); x = abs(g(a[0], a[1], right) - f) < 3; y = abs(g(b[0], b[1], not right) - e) < 3; m = f if x and not y else e if y and not x else max(e, f) if x else (e + f) / 2
                     fix(a[0], a[1], right, m); fix(b[0], b[1], not right, m); n += 1
@@ -210,13 +234,26 @@ def straight(P, L, R, far, c, w, N, one, FB, old, keep):
     F = ni.gaussian_filter1d(F, 2, mode='nearest'); Z = ref + nl * F[:, None]; Z = np.stack([np.interp(d, g, Z[:, k]) for k in (0, 1)], 1); T = ((Z - P) * left).sum(1) - sh
     half = np.where(N > 0, N, 1 if one else 2) * lw / 2 + .25; a, b = L - T, R + T; s = np.flatnonzero(known); z = np.interp(d, d[s], a[s]); a = np.where(known, a, z); z = np.interp(d, d[s], b[s]); b = np.where(known, b, z)
     pos = np.searchsorted(d[s], d); lo = np.where(pos > 0, d - d[s][np.clip(pos - 1, 0, len(s) - 1)], 1e9); hi = np.where(pos < len(s), d[s][np.clip(pos, 0, len(s) - 1)] - d, 1e9); lost = ~known & (np.where((lo < 1e8) & (hi < 1e8), lo + hi, 2.5 * np.minimum(lo, hi)) > 400) | keep & far
+    half = np.where(known, np.minimum(half, np.maximum((a + b) / 2, np.where(N > 0, N, 1 if one else 2) * 1.375)), half) # where both kerbs were seen the lanes are as narrow as they are in real life, down to 2.75 m
+    if one: # the outer kerb of a divided street was seen clearly: what the lanes still need lies on the inner side, unless a whole lane is missing
+        miss = 2 * half - a - b; k = known & (b < half) & (miss < 3.2); need = np.where(k, np.maximum(miss, 0), 0); a = np.where(k, np.maximum(a, 0) + need, np.maximum(a, half)); b = np.where(k, b, np.maximum(b, half)); mv = np.where(k & (w <= 2), (a - b) / 2, 0); mv = ni.gaussian_filter1d(mv, 4, mode='nearest')
+        return T + sh + mv, T + a, b - T, lost, np.where(w > 2, w, 2.)
     return T + sh, T + np.maximum(a, half), np.maximum(b, half) - T, lost, np.where(w > 2, w, 2.)
 if __name__ == '__main__':
     out, name, epsg = sys.argv[1], sys.argv[2], int(sys.argv[3]); G, s, T = load(out, name, epsg); C, FL = s['class'], s['road_flags']; tree = shapely.STRtree(G); b = shapely.bounds(shapely.from_wkb(s['geometry'])); BOX = (b[:, 0].min(), b[:, 1].min(), b[:, 2].max(), b[:, 3].max()); LN = lanes(T); print(len(LN[1]), 'one-way pieces with lanes'); why = collections.Counter(); res = {}; half = f'{out}/{name}-kerbs.half'
     if 'lines' in sys.argv: res = pickle.load(open(half, 'rb')) # only the painted lines again
     else:
-        for i, d, e in raw(out, name):
-            r = clean(G, C, FL, tree, i, d, e, why)
+        EX, W1 = exact(out, name), oneway(out, name, s); ONE_ = W1
+        A = {i: (d, e) for i, d, e in raw(out, name)}; J = [] # main streets whose edge may be paint
+        for i, (d, e) in A.items():
+            if i in EX or C[i] not in ('primary', 'secondary', 'tertiary') or len(d) < 5: continue
+            P = shapely.get_coordinates(shapely.line_interpolate_point(G[i], d)); u = head(G[i], d); N = [count(LN, P[k], u[k], 2)[0] for k in (len(d) // 4, len(d) // 2, 3 * len(d) // 4)]; J.append((i, P, u, e, max(2 if not W1[i] else 1, sorted(N)[1]), W1[i]))
+        J.sort(key=lambda q: (q[1][0, 0] // 1000, q[1][0, 1] // 1000)); PAST = []
+        for i, e, k in kerbs_lines.passed(J, f'{out}/{name}-kerbs'):
+            if k: PAST.append((int(i), k)); A[i] = A[i][0], e
+        print(sum(k for _, k in PAST), 'places in', len(PAST), 'main streets where paint was taken for the kerb'); json.dump(PAST, open(f'{out}/{name}-past.json', 'w'))
+        for i, (d, e) in A.items():
+            r = clean(G, C, FL, tree, i, d, e, why, i in EX, W1[i])
             if r: res[i] = r
         order = sorted(res, key=lambda i: (res[i][0][0, 0] // 1000, res[i][0][0, 1] // 1000)); g = 0
         for i, L, R, far, k in kerbs_lines.grown([(i, *res[i][:3], res[i][4]) for i in order if not res[i][3].any()], f'{out}/{name}-kerbs'): res[i] = res[i][0], L, R, res[i][3], far; g += k
@@ -262,7 +299,7 @@ if __name__ == '__main__':
     if name in line_kind.BARE: # streets with no middle line in real life
         W = [[(i, back) for i, back in ch] for ch in chains(res, G, C, ONE) if C[ch[0][0]] == 'tertiary' and not ONE[ch[0][0]]]; m = 0
         big = lambda i: (lambda P, u: np.array([count(LN, P[k], u[k], 2)[0] > 2 if k % 4 == 0 else False for k in range(len(P))])[np.arange(len(P)) // 4 * 4])(res[i][0], head(G[i], shapely.line_locate_point(G[i], shapely.points(res[i][0]))))
-        for ch, o in zip(W, line_kind.none([[(res[i][0], res[i][5], V[i], back, big(i)) for i, back in ch] for ch in W], f'{out}/{name}-kerbs')):
+        for ch, o in zip(W, line_kind.none([[(res[i][0], res[i][5], V[i], back, big(i)) for i, back in ch] for ch in W], f'{out}/{name}-kerbs', line_kind.BARE[name])):
             for (i, _), b in zip(ch, o): r = list(res[i]); r[6] = np.where(b, 1., r[6]); r[5] = np.where(b, 0, r[5]); res[i] = tuple(r); K[i] = np.where(b, 1, K[i]); m += int(5 * b.sum())
         print(m, 'm of through streets without a middle line')
     n = collections.Counter(); [n.update({k: int(5 * (K[i] == k).sum()) for k in (1, 2, 3)}) for i in J]; print('metres with one line, double, dashed', dict(n))

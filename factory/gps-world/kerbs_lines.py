@@ -119,5 +119,26 @@ def grow(a): # where the edge found is much nearer than on the rest of the same 
     return i, new[0], new[1], near, int(hit.sum())
 def grown(J, d):
     with ProcessPoolExecutor(4, initializer=start, initargs=(d,)) as e: return list(e.map(grow, J, chunksize=60))
+def past(a): # bright paint in the middle of a wide street (a double yellow line, hatched paint) was taken for its kerb: behind it the asphalt goes on, and the lanes on the map need it
+    i, P, U, e, N, one = a; n = len(P); e = e.copy(); le = np.c_[-U[:, 1], U[:, 0]]; O = np.arange(-17, 17.01, .25); tot = e.sum(1); need = N * 3.3; hit = np.zeros(n, bool); roof = N * 3.6 + (1.5 if one else 6)
+    want = [np.isfinite(e[:, g]) & (e[:, g] < 6.5) & ((tot < .85 * need) | (not one) & (N > 2) & (e[:, g] < 3.1) & (e[:, 1 - g] > e[:, g] + 2)) for g in (0, 1)]
+    if n < 5 or not (want[0] | want[1]).any(): return i, e, 0
+    t = np.arange(-7, 7.1, 1); v = np.stack([sample(P[:, :1] + U[:, :1] * k + le[:, :1] * O, P[:, 1:] + U[:, 1:] * k + le[:, 1:] * O) for k in t]); V = np.where(np.isfinite(v).sum(0) > 3, np.nanmedian(v, 0), np.nan); c = O.size // 2
+    far = V[:, abs(O) > 9]; grass = np.nanpercentile(far, 65) if np.isfinite(far).any() else 0
+    for g in (0, 1):
+        W = V[:, c:] if g == 0 else V[:, c::-1]; X = V[:, c::-1] if g == 0 else V[:, c:]; found = np.full(n, np.nan)
+        for k in np.flatnonzero(want[g]):
+            base = np.nanmedian(np.r_[W[k][:max(4, int(e[k, g] * 4) - 2)], X[k][:max(4, int(min(np.nan_to_num(e[k, 1 - g], nan=3), 12) * 4) - 2)]])
+            if not base > 0: continue
+            r = W[k]; mid = base + .42 * (max(grass, base * 1.6) - base); dark = np.where(np.isfinite(r), r < mid, False); j = j0 = int(e[k, g] * 4)
+            while j < j0 + 15 and not dark[j:j + 6].all(): j += 1 # over the paint
+            if j == j0 + 15: continue
+            z = j + 6
+            while z < len(r) - 8 and not (np.isfinite(r[z:z + 7]).mean() > .5 and np.nanmean(r[z:z + 7]) > mid * 1.12 and np.nanmean(r[z:z + 3]) > mid): z += 1
+            if z < len(r) - 8 and z - j >= 10 and dark[j:z].mean() > .85 and z * .25 + (e[k, 1 - g] if np.isfinite(e[k, 1 - g]) else 0) <= roof: found[k] = z * .25
+        ok = np.isfinite(found); med = np.array([np.median(q) if len(q := found[max(0, k - 5):k + 6][ok[max(0, k - 5):k + 6]]) >= 4 else np.nan for k in range(n)]); good = ok & (abs(found - med) < 1); e[good, g] = found[good]; hit |= good
+    return i, e, int(hit.sum())
+def passed(J, d):
+    with ProcessPoolExecutor(4, initializer=start, initargs=(d,)) as e: return list(e.map(past, J, chunksize=60))
 def run(J, d): # J in map order, so that the pictures are read once
     with ProcessPoolExecutor(4, initializer=start, initargs=(d,)) as e: return list(e.map(work, J, chunksize=60))

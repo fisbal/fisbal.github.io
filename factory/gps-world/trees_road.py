@@ -1,6 +1,7 @@
 """No tree stands on a road. After kerbs_pack.py: takes gps-os/world/city/<id>.pack and looks where every tree stands on the
 measured asphalt. One just inside the kerb (the laser sees the top of a tree, and a crown leans over the street) goes back
-behind the kerb; one further in goes away; one on a middle strip (kerbs_isles.py) stays.
+behind the kerb; one further in goes away; one on a middle strip (kerbs_isles.py) stays, but not on a
+streetcar track (the survey takes the poles of its wires for small trees).
   python3 factory/gps-world/trees_road.py /tmp/city quebec 2960"""
 import collections, json, math, os, pickle, struct, sys
 import numpy as np, shapely
@@ -25,6 +26,8 @@ if __name__ == '__main__':
     f = f'{D}/{name}.isles.json'; isle = []
     for q in json.load(open(f)) if os.path.exists(f) else []: c = np.cumsum(np.array(q[1:]).reshape(-1, 2), 0) / 1e6; isle.append(shapely.Polygon(np.c_[T.transform(c[:, 0], c[:, 1])]))
     it = shapely.STRtree(isle) if isle else None; gone = np.zeros(len(P), bool); moved = np.zeros(len(P), bool)
+    from tracks import tracks; rail = tracks(out, name, T)
+    if len(rail): gone[shapely.STRtree(rail).query(shapely.points(P), predicate='dwithin', distance=2.6)[0]] = True; print(int(gone.sum()), 'poles and trees on streetcar tracks gone')
     for turn in range(3): # behind one kerb can be another street
         pt = shapely.points(P); i, j = tr.query(pt, predicate='dwithin', distance=17); u = B[j] - A[j]; l = np.hypot(*u.T); u /= l[:, None]; d = P[i] - A[j]; t = (d * u).sum(1) / l; s = d[:, 1] * u[:, 0] - d[:, 0] * u[:, 1]; k = np.clip(t, 0, 1)
         e = np.where(s >= 0, L0[j] + (L1[j] - L0[j]) * k, R0[j] + (R1[j] - R0[j]) * k); deep = e - abs(s); on = (t > -.02) & (t < 1.02) & (deep > -.3) & ~gone[i]
