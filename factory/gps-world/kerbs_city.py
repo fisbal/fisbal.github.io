@@ -10,7 +10,7 @@ from pyproj import Transformer
 from rasterio.features import rasterize
 from rasterio.transform import from_origin
 from scipy import ndimage as ni
-RES = .2; S = np.arange(0, 20.01, RES)
+RES = .2; S = np.arange(0, 32.01, RES)
 def polygons(f, epsg):
     c = sqlite3.connect(f); t, srs = c.execute('select table_name, srs_id from gpkg_contents').fetchone(); T = Transformer.from_crs(srs, epsg, always_xy=True)
     g = np.array([shapely.from_wkb(b[8 + [0, 32, 48, 48, 64][b[3] >> 1 & 7]:]) for b, in c.execute(f'select geom from "{t}"') if b]); return shapely.make_valid(shapely.transform(shapely.force_2d(g), lambda c: np.c_[T.transform(c[:, 0], c[:, 1])]))
